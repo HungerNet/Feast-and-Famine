@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "faf_boottest",
+  "version": "1.0.0",
+  "name": "FAF boot test helper",
+  "environment": "server",
+  "entrypoints": { "server": ["fafboottest.BootTest"] },
+  "depends": { "fabricloader": ">=0.16" }
+}

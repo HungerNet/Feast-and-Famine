@@ -1,0 +1,259 @@
+# Feast and Famine configuration (customization).
+#
+# Balancing (probabilities, escalation, roll interval) is NOT configured here: it comes from
+# a schema-v1 generated_config.json in this folder. Generate it with config_generator.py; see
+# docs/generated-config.md for options and state mapping. Everything in this file can be changed
+# at runtime with /faf reload; no restart or recompilation is needed.
+#
+# Text: '&' colour/format codes (&a green, &c red, &l bold, &r reset, ...) and placeholders:
+#   {prefix}          messages.prefix
+#   {state}           display name of the current state, in its colour
+#   {state_plain}     display name without colour
+#   {state_id}        plenty | balance | famine_1 | famine_2 | famine_3 | blight
+#   {previous_state}  display name of the previous state (transitions only)
+#   {stage}           famine stage: 0 (Plenty/Balance), 1-3 (Famine I-III), 4 (Blight)
+#   {player}          the receiving player's name
+#   {next_roll}       minutes until the next scheduled roll ("-" when the scheduler is inactive)
+# An empty string disables that individual line.
+#
+# debug:
+#   Log every roll (draw, table, outcome) and webhook delivery. Default false.
+
+debug: false
+
+scheduler:
+  # Automatic rolls. When false the state only changes through /faf state commands.
+  # The roll interval itself comes from generated_config.json.
+  enabled: true
+
+persistence:
+  # How often the scheduler timer is written to <world>/feastandfamine/state.json, in seconds.
+  # Rolls and transitions are always saved immediately; this only bounds how much timer
+  # progress a crash can lose.
+  autosave-seconds: 60
+
+# Operator level required for each command (0 = every player, 1-4 = vanilla op levels).
+# The server console can always run every command.
+permissions:
+  state: 0
+  info: 0
+  state-set: 2
+  state-advance: 2
+  reload: 3
+  debug: 3
+
+messages:
+  prefix: "&8[&6Feast &7& &cFamine&8]&r "
+
+# Sent to every online player when the state changes. Per-state text is under states.<id>.announcement.
+announcements:
+  chat: true
+  title: true
+  subtitle: true
+  actionbar: false
+  sound: true
+  title-fade-in-ticks: 10
+  title-stay-ticks: 70
+  title-fade-out-ticks: 20
+
+# Sent to a player when they join. Per-state text is under states.<id>.join.
+join:
+  enabled: true
+  delay-ticks: 40
+  chat: true
+  actionbar: true
+  title: false
+  subtitle: false
+  sound: false
+
+# A boss bar showing the current state to every player. Per-state look is under states.<id>.bossbar.
+bossbar:
+  enabled: true
+  # roll-timer: the bar fills up until the next scheduled roll. full: always full.
+  progress: roll-timer
+
+# Gameplay effects shared by all states.
+effects:
+  # How often potion effects and passive hunger drain are applied, in seconds.
+  apply-interval-seconds: 5
+
+# Per-state settings. Every state (including each famine stage) is configured independently.
+#
+# effects:
+#   exhaustion-multiplier     scales all food exhaustion (sprinting, mining, jumping, healing).
+#   hunger-drain-per-minute   extra exhaustion added to each survival player per minute
+#                             (4.0 exhaustion = 1 hunger point). Not scaled by exhaustion-multiplier.
+#   nutrition-multiplier      scales hunger points restored by eating.
+#   saturation-multiplier     scales saturation restored by eating.
+#   regeneration-multiplier   scales natural (food-based) health regeneration; 0 disables it.
+#   potion-effects            bonuses or penalties kept on every player while the state is active:
+#                             { effect: <id>, amplifier: <0..>, show-particles: <bool>, show-icon: <bool> }
+#
+# sound: { id: <sound id>, volume: <float>, pitch: <float> }  (empty id = no sound)
+# bossbar.color: pink | blue | red | green | yellow | purple | white
+# bossbar.overlay: progress | notched_6 | notched_10 | notched_12 | notched_20
+states:
+  plenty:
+    display-name: "Plenty"
+    color: "&a"
+    announcement:
+      chat: "{prefix}&aThe harvest is bountiful. The world enters {state}&a."
+      title: "{state}"
+      subtitle: "&7Food is plentiful and nourishing"
+      actionbar: "{state} &7- food restores more"
+      sound: { id: "minecraft:entity.player.levelup", volume: 1.0, pitch: 1.2 }
+    join:
+      chat: "{prefix}&7The world is in a time of {state}&7."
+      actionbar: "{state}"
+      title: "{state}"
+      subtitle: "&7Food is plentiful"
+      sound: { id: "", volume: 1.0, pitch: 1.0 }
+    bossbar: { enabled: true, text: "{state} &7- next roll in {next_roll} min", color: green, overlay: progress }
+    effects:
+      exhaustion-multiplier: 0.8
+      hunger-drain-per-minute: 0.0
+      nutrition-multiplier: 1.25
+      saturation-multiplier: 1.25
+      regeneration-multiplier: 1.2
+      potion-effects: []
+
+  balance:
+    display-name: "Balance"
+    color: "&f"
+    announcement:
+      chat: "{prefix}&fThe world returns to {state}&f."
+      title: "{state}"
+      subtitle: "&7The land is at peace"
+      actionbar: "{state}"
+      sound: { id: "minecraft:block.note_block.chime", volume: 1.0, pitch: 1.0 }
+    join:
+      chat: "{prefix}&7The world is in {state}&7."
+      actionbar: "{state}"
+      title: "{state}"
+      subtitle: "&7The land is at peace"
+      sound: { id: "", volume: 1.0, pitch: 1.0 }
+    bossbar: { enabled: true, text: "{state} &7- next roll in {next_roll} min", color: white, overlay: progress }
+    effects:
+      exhaustion-multiplier: 1.0
+      hunger-drain-per-minute: 0.0
+      nutrition-multiplier: 1.0
+      saturation-multiplier: 1.0
+      regeneration-multiplier: 1.0
+      potion-effects: []
+
+  famine_1:
+    display-name: "Famine I"
+    color: "&e"
+    announcement:
+      chat: "{prefix}&eCrops wither. The world falls into {state}&e."
+      title: "{state}"
+      subtitle: "&7Hunger comes faster"
+      actionbar: "{state} &7- stage {stage}"
+      sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.8 }
+    join:
+      chat: "{prefix}&7The world suffers {state}&7 (stage {stage})."
+      actionbar: "{state}"
+      title: "{state}"
+      subtitle: "&7Hunger comes faster"
+      sound: { id: "", volume: 1.0, pitch: 1.0 }
+    bossbar: { enabled: true, text: "{state} &7- next roll in {next_roll} min", color: yellow, overlay: notched_6 }
+    effects:
+      exhaustion-multiplier: 1.2
+      hunger-drain-per-minute: 0.5
+      nutrition-multiplier: 0.9
+      saturation-multiplier: 0.8
+      regeneration-multiplier: 0.9
+      potion-effects: []
+
+  famine_2:
+    display-name: "Famine II"
+    color: "&6"
+    announcement:
+      chat: "{prefix}&6Granaries run dry. The famine deepens to {state}&6."
+      title: "{state}"
+      subtitle: "&7Food nourishes less"
+      actionbar: "{state} &7- stage {stage}"
+      sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.6 }
+    join:
+      chat: "{prefix}&7The world suffers {state}&7 (stage {stage})."
+      actionbar: "{state}"
+      title: "{state}"
+      subtitle: "&7Food nourishes less"
+      sound: { id: "", volume: 1.0, pitch: 1.0 }
+    bossbar: { enabled: true, text: "{state} &7- next roll in {next_roll} min", color: yellow, overlay: notched_10 }
+    effects:
+      exhaustion-multiplier: 1.4
+      hunger-drain-per-minute: 1.0
+      nutrition-multiplier: 0.8
+      saturation-multiplier: 0.6
+      regeneration-multiplier: 0.75
+      potion-effects: []
+
+  famine_3:
+    display-name: "Famine III"
+    color: "&c"
+    announcement:
+      chat: "{prefix}&cStarvation spreads. The famine reaches {state}&c."
+      title: "{state}"
+      subtitle: "&7Every meal counts"
+      actionbar: "{state} &7- stage {stage}"
+      sound: { id: "minecraft:entity.wither.ambient", volume: 0.6, pitch: 1.0 }
+    join:
+      chat: "{prefix}&7The world suffers {state}&7 (stage {stage})."
+      actionbar: "{state}"
+      title: "{state}"
+      subtitle: "&7Every meal counts"
+      sound: { id: "", volume: 1.0, pitch: 1.0 }
+    bossbar: { enabled: true, text: "{state} &7- next roll in {next_roll} min", color: red, overlay: notched_12 }
+    effects:
+      exhaustion-multiplier: 1.6
+      hunger-drain-per-minute: 1.5
+      nutrition-multiplier: 0.7
+      saturation-multiplier: 0.5
+      regeneration-multiplier: 0.5
+      potion-effects:
+        - { effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }
+
+  blight:
+    display-name: "Blight"
+    color: "&4&l"
+    announcement:
+      chat: "{prefix}&4The {state}&4 has come. Nothing grows."
+      title: "{state}"
+      subtitle: "&7Survive until the land recovers"
+      actionbar: "{state}"
+      sound: { id: "minecraft:entity.wither.spawn", volume: 0.5, pitch: 0.8 }
+    join:
+      chat: "{prefix}&4The {state}&4 grips the world."
+      actionbar: "{state}"
+      title: "{state}"
+      subtitle: "&7Survive until the land recovers"
+      sound: { id: "", volume: 1.0, pitch: 1.0 }
+    bossbar: { enabled: true, text: "{state} &7- next roll in {next_roll} min", color: purple, overlay: notched_20 }
+    effects:
+      exhaustion-multiplier: 2.0
+      hunger-drain-per-minute: 2.0
+      nutrition-multiplier: 0.5
+      saturation-multiplier: 0.25
+      regeneration-multiplier: 0.25
+      potion-effects:
+        - { effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }
+        - { effect: "minecraft:hunger", amplifier: 0, show-particles: false, show-icon: true }
+
+# Webhooks: HungerCore-compatible events (POST JSON {"event": ..., ...} with an
+# x-webhook-token header), consumed by HungerNet Bot at its /webhook endpoint.
+webhooks:
+  enabled: false
+  # Identifies this server to receivers: sent as "faf_id"; set the same value as faf-id
+  # in HungerNet Bot's server.yaml.
+  server-id: "smp"
+  timeout-seconds: 5
+  max-attempts: 3
+  retry-delay-seconds: 2
+  endpoints:
+    - url: "http://127.0.0.1:8000/webhook"
+      # HungerNet Bot: webhook-secrets.hungercore in data/config.yaml
+      token: "CHANGE_ME"
+      # Event names to send to this endpoint; empty = all
+      # (faf_state_changed, faf_webhook_test).
+      events: []

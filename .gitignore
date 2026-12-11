@@ -1,0 +1,8 @@
+.gradle/
+**/build/
+boot-server/
+/config/
+/generated_config.json
+__pycache__/
+*.py[cod]
+.venv/

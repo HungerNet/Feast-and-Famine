@@ -1,0 +1,59 @@
+plugins {
+    id 'java'
+}
+
+java {
+    toolchain {
+        // common is embedded in every Fabric jar; Java 21 bytecode runs on all targets
+        // (Minecraft 1.21.x requires Java 21, 26.x requires Java 25).
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+// Autogen runtime templates are bundled at /autogen/* inside the jar and copied to
+// config/FeastAndFamine/ when missing (HungerBridge's seeding convention).
+tasks.processResources {
+    from(rootProject.file("autogen/FeastAndFamine")) {
+        into "autogen"
+    }
+}
+
+dependencies {
+    // Provided at runtime by Minecraft (gson, log4j); SnakeYAML is shaded into the Fabric jars.
+    implementation 'org.yaml:snakeyaml:2.3'
+    implementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'org.apache.logging.log4j:log4j-core:2.25.1'
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.test {
+    useJUnitPlatform()
+    def generatedConfig = project.findProperty('faf.generatedConfig')
+    if (generatedConfig != null) {
+        systemProperty 'faf.generatedConfig', project.file(generatedConfig).absolutePath
+    }
+    testLogging {
+        events "failed"
+        exceptionFormat "full"
+    }
+}
+
+// Sends one faf_state_changed webhook with the real publisher, for cross-language tests against
+// HungerNet Bot:  ./gradlew :common:sendTestWebhook -Pfaf.url=http://127.0.0.1:8000/webhook -Pfaf.token=...
+tasks.register('sendTestWebhook', JavaExec) {
+    group = 'verification'
+    description = 'Posts one faf_state_changed event with the production WebhookPublisher.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.feastandfamine.common.testing.SendTestWebhook'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    systemProperty 'faf.url', (findProperty('faf.url') ?: 'http://127.0.0.1:8000/webhook')
+    systemProperty 'faf.token', (findProperty('faf.token') ?: '')
+    systemProperty 'faf.id', (findProperty('faf.id') ?: 'smp')
+}

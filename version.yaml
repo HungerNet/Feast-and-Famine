@@ -1,0 +1,9 @@
+run: false
+version: 1.0-dev.1
+description: |
+  Dev 1:
+  - Initial Fabric implementation of the Feast and Famine world-state system
+  - Targets 1.21.1, 1.21.11, 26.1.2, 26.2 and 26.3
+  - Loads generated_config.json (balancing) and config.yaml (customization)
+  - Persistent tick-based roll scheduler, gameplay effects, player display, /faf commands
+  - HungerCore-compatible webhooks for HungerNet Bot

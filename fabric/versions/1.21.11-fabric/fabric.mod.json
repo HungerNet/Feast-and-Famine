@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "feastandfamine",
+  "version": "${version}",
+  "name": "Feast and Famine",
+  "description": "A global world-state system: Plenty, Balance, Famine I-III and Blight shape hunger for the whole server.",
+  "authors": ["iFamished"],
+  "license": "GPL-3.0-only",
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "com.feastandfamine.fabric.FeastAndFamineFabric"
+    ]
+  },
+  "mixins": [
+    "feastandfamine.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.2",
+    "minecraft": "~1.21.11",
+    "java": ">=21"
+  }
+}

@@ -1,0 +1,44 @@
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'org.yaml:snakeyaml:2.2'
+    }
+}
+
+import org.yaml.snakeyaml.Yaml
+
+plugins {
+    id 'java'
+}
+
+def versionYaml = new Yaml().load(file("version.yaml").text)
+def fafVersion = versionYaml["version"]?.toString()?.trim()
+if (!fafVersion) {
+    throw new GradleException("version.yaml must define a non-empty version")
+}
+
+version = fafVersion
+allprojects {
+    ext.fafVersion = fafVersion
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(21)
+        }
+    }
+
+    // Per-target projects are named "<minecraft>-fabric" (e.g. 26.2-fabric). Their jars are
+    // released as FeastAndFamine-fabric-<minecraft>-<version>.jar (HungerBridge's naming).
+    def target = project.name =~ /^(\d+\.\d+(?:\.\d+)?)-(fabric)$/
+    if (target.matches()) {
+        base {
+            archivesName = "FeastAndFamine-${target.group(2)}-${target.group(1)}"
+        }
+    }
+}
