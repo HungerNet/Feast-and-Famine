@@ -40,9 +40,13 @@ class WorldStateEngineTest {
     }
 
     void generated(long intervalSeconds, String initial, String states) throws Exception {
+        generated(intervalSeconds, initial, 3, states);
+    }
+
+    void generated(long intervalSeconds, String initial, int famineStageCount, String states) throws Exception {
         Files.writeString(configDir.resolve(GeneratedConfig.FILE_NAME), """
-                {"schema_version": 1, "scheduler": {"roll_interval_seconds": %d, "initial_state": "%s"}, "states": {%s}}
-                """.formatted(intervalSeconds, initial, states));
+                {"schema_version": 2, "scheduler": {"roll_interval_seconds": %d, "initial_state": "%s", "famine_stage_count": %d}, "states": {%s}}
+                """.formatted(intervalSeconds, initial, famineStageCount, states));
     }
 
     static String all(String state, String transitions) {
@@ -69,7 +73,9 @@ class WorldStateEngineTest {
         e.start();
         assertEquals(WorldState.FAMINE_1, e.currentState());
         assertTrue(Files.exists(worldDir.resolve(StateStore.FILE_NAME)));
-        assertTrue(Files.exists(configDir.resolve(FafConfig.FILE_NAME)), "config.yaml is seeded");
+        assertTrue(Files.exists(configDir.resolve(FafConfig.FILE_NAME)), "settings.yaml is seeded");
+        assertTrue(Files.exists(configDir.resolve(FafConfig.STATES_FILE_NAME)), "states.yaml is seeded");
+        assertTrue(Files.exists(configDir.resolve(FafConfig.WEBHOOKS_FILE_NAME)), "webhooks.yaml is seeded");
         assertTrue(e.schedulerActive());
     }
 
@@ -206,7 +212,22 @@ class WorldStateEngineTest {
         assertEquals(List.of(WorldState.BALANCE, WorldState.FAMINE_1, WorldState.FAMINE_2, WorldState.FAMINE_3, WorldState.BLIGHT), path);
         assertFalse(e.advance("Admin").ok());
         assertTrue(e.setState(WorldState.BALANCE, "Admin").ok(), "Blight returns to Balance");
-        for (Transition t : transitions) assertTrue(t.from().canTransitionTo(t.to()));
+        for (Transition t : transitions) assertTrue(t.from().canTransitionTo(t.to(), e.famineStageCount()));
+    }
+
+    @Test
+    void configuredFourStagesAdvanceThroughFamineFour() throws Exception {
+        generated(3600, "balance", 4, all("balance", "\"famine_1\": 0.1"));
+        WorldStateEngine e = engine();
+        e.start();
+
+        assertTrue(e.setState(WorldState.FAMINE_1, "Admin").ok());
+        assertTrue(e.advance("Admin").ok());
+        assertTrue(e.advance("Admin").ok());
+        assertTrue(e.advance("Admin").ok());
+        assertEquals(WorldState.FAMINE_4, e.currentState());
+        assertTrue(e.advance("Admin").ok());
+        assertEquals(WorldState.BLIGHT, e.currentState());
     }
 
     @Test
@@ -236,7 +257,7 @@ class WorldStateEngineTest {
 
     @Test
     void reloadIsAllOrNothing() throws Exception {
-        Files.writeString(configDir.resolve(FafConfig.FILE_NAME), "states: { famine_1: { display-name: Drought } }\n");
+        Files.writeString(configDir.resolve(FafConfig.STATES_FILE_NAME), "states: { famine_1: { display-name: Drought } }\n");
         generated(60, "balance", all("balance", "\"famine_1\": 0.1"));
         WorldStateEngine e = engine();
         int[] applied = {0};
@@ -247,11 +268,11 @@ class WorldStateEngineTest {
         assertEquals("Drought", e.displayName(WorldState.FAMINE_1));
         assertEquals(1, applied[0]);
 
-        Files.writeString(configDir.resolve(FafConfig.FILE_NAME), "states: { famine_1: { display-name: Dearth, effects: { nutrition-multiplier: -5 } } }\n");
+        Files.writeString(configDir.resolve(FafConfig.STATES_FILE_NAME), "states: { famine_1: { display-name: Dearth, effects: { nutrition-multiplier: -5 } } }\n");
         assertFalse(e.reload().ok());
-        assertEquals("Drought", e.displayName(WorldState.FAMINE_1), "invalid config.yaml keeps the previous values");
+        assertEquals("Drought", e.displayName(WorldState.FAMINE_1), "invalid states.yaml keeps the previous values");
 
-        Files.writeString(configDir.resolve(FafConfig.FILE_NAME), "states: { famine_1: { display-name: Dearth } }\n");
+        Files.writeString(configDir.resolve(FafConfig.STATES_FILE_NAME), "states: { famine_1: { display-name: Dearth } }\n");
         generated(60, "balance", all("balance", "\"famine_3\": 0.1"));
         assertFalse(e.reload().ok(), "an invalid generated_config.json fails the whole reload");
         assertEquals("Drought", e.displayName(WorldState.FAMINE_1));

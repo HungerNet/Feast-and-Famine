@@ -90,7 +90,7 @@ final class EffectApplier implements EngineListener {
     private Optional<Holder<MobEffect>> resolve(String id) {
         return effectCache.computeIfAbsent(id, key -> {
             Optional<Holder<MobEffect>> found = FabricCompat.mobEffect(key);
-            if (found.isEmpty()) logger.warn("config.yaml: '" + key + "' is not a known potion effect; it is ignored");
+            if (found.isEmpty()) logger.warn("states.yaml: '" + key + "' is not a known potion effect; it is ignored");
             return found;
         });
     }

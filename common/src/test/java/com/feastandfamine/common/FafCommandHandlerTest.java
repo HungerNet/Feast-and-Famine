@@ -37,7 +37,7 @@ class FafCommandHandlerTest {
         Path config = root.resolve("config");
         FafConfig.seed(config, Logger.NOOP);
         Files.writeString(config.resolve("generated_config.json"), """
-                {"schema_version": 1, "scheduler": {"roll_interval_seconds": 600},
+                {"schema_version": 2, "scheduler": {"roll_interval_seconds": 600, "famine_stage_count": 3},
                  "states": {"balance": {"progression": [{"from_roll": 0, "transitions": {"famine_1": 1.0}}]}}}""");
         engine = new WorldStateEngine(config, new StateStore(root.resolve("world")), Logger.NOOP, Clock.systemUTC());
         engine.start();
@@ -65,7 +65,7 @@ class FafCommandHandlerTest {
 
     @Test
     void administrativeCommandsArePermissionProtected() {
-        for (String[] args : new String[][] {{"state", "set", "famine_1"}, {"state", "advance"}, {"reload"}, {"debug"}, {"debug", "roll"}}) {
+        for (String[] args : new String[][] {{"state", "set", "famine_1"}, {"state", "advance"}, {"state", "roll"}, {"reload"}, {"debug"}, {"debug", "roll"}}) {
             List<FafMessage> out = FafCommandHandler.handle(ctx, PLAYER, args);
             assertTrue(text(out).contains("You do not have permission"), String.join(" ", args) + "\n" + text(out));
         }
@@ -89,6 +89,20 @@ class FafCommandHandlerTest {
         assertEquals(WorldState.FAMINE_1, engine.currentState());
         assertFalse(hasError(FafCommandHandler.handle(ctx, CONSOLE, "state", "advance")));
         assertEquals(WorldState.FAMINE_2, engine.currentState());
+    }
+
+    @Test
+    void stateRollRunsOneNormalRollAndRestartsTimer() {
+        for (int i = 0; i < 40; i++) engine.tick();
+
+        List<FafMessage> out = FafCommandHandler.handle(ctx, OP, "state", "roll");
+
+        assertFalse(hasError(out), text(out));
+        assertTrue(text(out).contains("Moved to Famine I"), text(out));
+        assertTrue(text(out).contains("Next roll timer: restarted"), text(out));
+        assertEquals(WorldState.FAMINE_1, engine.currentState());
+        assertEquals(1, engine.snapshot().rollIndex);
+        assertEquals(0, engine.snapshot().ticksSinceLastRoll);
     }
 
     @Test

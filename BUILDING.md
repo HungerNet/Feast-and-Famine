@@ -4,8 +4,8 @@
 
 ```
 common/                          loader-independent core (Java 21) + JUnit tests
-  state/       WorldState: the six states and the legal transition graph
-  config/      FafConfig (config.yaml), GeneratedConfig (generated_config.json), YamlNode
+  state/       WorldState: core states and configurable famine-stage transitions
+  config/      FafConfig (settings.yaml, states.yaml, webhooks.yaml), GeneratedConfig (generated_config.json)
   scheduler/   RollScheduler: deterministic per-roll draw and table lookup
   persistence/ PersistedState, StateStore (atomic state.json + .bak)
   engine/      WorldStateEngine: ticks, rolls, transitions, reload, listeners
@@ -17,7 +17,7 @@ fabric/src/main/java             Fabric mod: lifecycle/food/join mixins, PlayerD
 fabric/compat/mc1_21_1|mc1_21_11|mc26/java
                                  per-era seam (FabricCompat) for API differences
 fabric/versions/<mc>-fabric/     per-version build (Loom) + fabric.mod.json
-autogen/FeastAndFamine/          config.yaml template, bundled into the jar, copied only when missing
+autogen/FeastAndFamine/          split YAML templates, bundled into the jar, copied only when missing
 docs/                            generated_config.json contract and example
 ci/                              boot_test.py (real servers) and its helpers
 ```
@@ -58,8 +58,8 @@ On Windows PowerShell, use `$env:FAF_TARGET="26.3-fabric"; .\gradlew.bat ...`.
 ## Tests
 
 `:common:test` covers:
-* the transition graph;
-* both config parsers, including the shipped template and the docs example;
+* the transition graph and configured famine-stage limits;
+* split YAML and schema-v2 balancing parsing, including shipped templates and the docs example;
 * the deterministic scheduler: draw distribution, no bursts, crash replay;
 * atomic persistence with `.bak` fallback and corrupt-file handling;
 * engine restart, resume and all-or-nothing reload;
@@ -82,7 +82,7 @@ test-only helper mod, and boots it. On the real console it then checks:
 * `/faf state`, `state set`, `state advance`, `info`, `debug` and `debug webhook`;
 * an illegal `state set` is refused;
 * on 26.x, `FoodData` nutrition and exhaustion follow each state's multipliers;
-* an invalid `config.yaml` is rejected by `/faf reload`, and a valid reload applies a new roll
+* an invalid split YAML file is rejected by `/faf reload`, and a valid reload applies a new roll
   interval;
 * rolls happen on real server ticks;
 * with `--receiver-python`, the HungerNet Bot's real webhook app receives the in-game webhook
@@ -103,7 +103,7 @@ Run it for a target:
 python ci/boot_test.py --minecraft 26.3 --functional \
     --jar fabric/versions/26.3-fabric/build/libs/FeastAndFamine-fabric-26.3-1.0-dev.1.jar \
     --helper ci/boottest-mod/faf-boottest.jar --java /path/to/jdk25/bin/java \
-    --workdir boot-server --template autogen/FeastAndFamine/config.yaml \
+    --workdir boot-server --templates autogen/FeastAndFamine \
     --generated docs/generated_config.example.json \
     [--receiver-python ../HungerBot/Bot/.venv/bin/python --receiver ci/bot_receiver.py]
 ```

@@ -34,7 +34,7 @@ import java.util.UUID;
 /**
  * Everything players see: transition announcements and join notifications (chat, title,
  * subtitle, actionbar, sound) and the state boss bar. All text and switches come from
- * config.yaml, per state. Runs on the server thread.
+ * states.yaml, per state. Runs on the server thread.
  */
 final class PlayerDisplay implements EngineListener {
 
@@ -137,7 +137,7 @@ final class PlayerDisplay implements EngineListener {
     private void playSound(ServerPlayer player, FafConfig.Sound sound) {
         Holder<SoundEvent> holder = FabricCompat.sound(sound.id());
         if (holder == null) {
-            if (warnedSounds.add(sound.id())) logger.warn("config.yaml: '" + sound.id() + "' is not a valid sound id");
+            if (warnedSounds.add(sound.id())) logger.warn("states.yaml: '" + sound.id() + "' is not a valid sound id");
             return;
         }
         player.connection.send(new ClientboundSoundPacket(holder, SoundSource.MASTER, player.getX(), player.getY(), player.getZ(),

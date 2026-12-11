@@ -74,8 +74,8 @@ class WebhookPublisherTest {
     WorldStateEngine engine(String token) throws Exception {
         Path config = root.resolve("config");
         Files.createDirectories(config);
-        Files.writeString(config.resolve("config.yaml"), """
-                states: { famine_1: { display-name: "Famine I" } }
+        Files.writeString(config.resolve(FafConfig.STATES_FILE_NAME), "states: { famine_1: { display-name: \"Famine I\" } }\n");
+        Files.writeString(config.resolve(FafConfig.WEBHOOKS_FILE_NAME), """
                 webhooks:
                   enabled: true
                   server-id: smp
@@ -85,7 +85,7 @@ class WebhookPublisherTest {
                     - { url: "http://127.0.0.1:%d/webhook", token: "%s" }
                 """.formatted(server.getAddress().getPort(), token));
         Files.writeString(config.resolve(GeneratedConfig.FILE_NAME),
-                "{\"schema_version\": 1, \"scheduler\": {\"roll_interval_seconds\": 60}, \"states\": {}}");
+                "{\"schema_version\": 2, \"scheduler\": {\"roll_interval_seconds\": 60, \"famine_stage_count\": 3}, \"states\": {}}");
         return new WorldStateEngine(config, new StateStore(root.resolve("world")), Logger.NOOP, Clock.systemUTC());
     }
 
@@ -165,7 +165,7 @@ class WebhookPublisherTest {
         awaitCondition(() -> received.size() == 1);
         assertEquals("faf_webhook_test", received.get(0).body().get("event").getAsString());
 
-        Files.writeString(root.resolve("config/config.yaml"), "webhooks: { enabled: false }\n");
+        Files.writeString(root.resolve("config/webhooks.yaml"), "webhooks: { enabled: false }\n");
         assertTrue(engine.reload().ok());
         engine.advance("Admin");
         assertEquals(0, publisher.sendTest("Admin"));

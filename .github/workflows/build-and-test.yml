@@ -166,7 +166,7 @@ jobs:
           python3 ci/boot_test.py --minecraft "${{ matrix.minecraft }}" \
             --jar "$(find jar -name 'FeastAndFamine-*.jar' -print -quit)" \
             --helper ci/boottest-mod/faf-boottest.jar --java "$JAVA" \
-            --workdir boot-server --template autogen/FeastAndFamine/config.yaml \
+            --workdir boot-server --templates autogen/FeastAndFamine \
             --generated docs/generated_config.example.json "${EXTRA_ARGS[@]}"
 
       - name: Server console

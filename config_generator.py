@@ -1,4 +1,4 @@
-"""Optimize balancing values and write Feast and Famine's schema-v1 config."""
+"""Optimize balancing values and write Feast and Famine's schema-v2 config."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from multiprocessing import cpu_count
 from pathlib import Path
 from typing import Any
 
-GENERATOR_VERSION = "3.0.0"
+GENERATOR_VERSION = "4.0.0"
 # =====================================================
 # CONFIG
 # =====================================================
@@ -26,6 +26,7 @@ TARGET_BLIGHT_MINUTES = 30.0
 
 ROLL_INTERVAL_SECONDS = 600
 INITIAL_STATE = "balance"
+FAMINE_STAGE_COUNT = 3
 
 POPULATION_SIZE = 2000
 GENERATIONS = 500
@@ -72,18 +73,29 @@ SEARCH_BOUNDS = {
 
 GENE_NAMES = tuple(GENE_RANGES)
 
-STATE_IDS = ("plenty", "balance", "famine_1", "famine_2", "famine_3", "blight")
-FAMINE_STATES = ("famine_1", "famine_2", "famine_3")
 CURVE_STEPS = 5
 
-LEGAL_TRANSITIONS = {
-    "plenty": {"balance"},
-    "balance": {"plenty", "famine_1"},
-    "famine_1": {"balance", "famine_2"},
-    "famine_2": {"balance", "famine_3"},
-    "famine_3": {"balance", "blight"},
-    "blight": {"balance"},
-}
+def famine_state_ids(stage_count: int) -> tuple[str, ...]:
+    if not 1 <= stage_count <= 12:
+        raise ValueError("famine_stage_count must be between 1 and 12")
+    return tuple(f"famine_{stage}" for stage in range(1, stage_count + 1))
+
+
+def state_ids(stage_count: int) -> tuple[str, ...]:
+    return ("plenty", "balance", *famine_state_ids(stage_count), "blight")
+
+
+def legal_transitions(stage_count: int) -> dict[str, set[str]]:
+    famine_states = famine_state_ids(stage_count)
+    edges = {"plenty": {"balance"}, "balance": {"plenty", famine_states[0]}, "blight": {"balance"}}
+    for index, state_id in enumerate(famine_states):
+        next_state = famine_states[index + 1] if index + 1 < stage_count else "blight"
+        edges[state_id] = {"balance", next_state}
+    return edges
+
+
+STATE_IDS = state_ids(FAMINE_STAGE_COUNT)
+FAMINE_STATES = famine_state_ids(FAMINE_STAGE_COUNT)
 
 
 @dataclass(frozen=True)
@@ -116,6 +128,7 @@ class Config:
 class GeneratorOptions:
     roll_interval_seconds: int
     initial_state: str
+    famine_stage_count: int
     target_balance_minutes: float
     target_plenty_minutes: float
     target_famine_minutes: float
@@ -140,6 +153,7 @@ def options_from_config() -> GeneratorOptions:
     return GeneratorOptions(
         roll_interval_seconds=ROLL_INTERVAL_SECONDS,
         initial_state=INITIAL_STATE,
+        famine_stage_count=FAMINE_STAGE_COUNT,
         target_balance_minutes=TARGET_BALANCE_MINUTES,
         target_plenty_minutes=TARGET_PLENTY_MINUTES,
         target_famine_minutes=TARGET_FAMINE_MINUTES,
@@ -244,10 +258,11 @@ def build_generated_config(
         "plenty": {"progression": plenty_progression},
         "balance": {"progression": balance_progression},
     }
-    for stage_index, state_id in enumerate(FAMINE_STATES):
+    famine_states = famine_state_ids(options.famine_stage_count)
+    for stage_index, state_id in enumerate(famine_states):
         next_state = (
-            FAMINE_STATES[stage_index + 1]
-            if stage_index + 1 < len(FAMINE_STATES)
+            famine_states[stage_index + 1]
+            if stage_index + 1 < len(famine_states)
             else "blight"
         )
         states[state_id] = {
@@ -273,7 +288,7 @@ def build_generated_config(
     }
 
     document = {
-        "schema_version": 1,
+        "schema_version": 2,
         "generator": {
             "name": "config_generator.py",
             "version": GENERATOR_VERSION,
@@ -302,6 +317,7 @@ def build_generated_config(
         "scheduler": {
             "roll_interval_seconds": options.roll_interval_seconds,
             "initial_state": options.initial_state,
+            "famine_stage_count": options.famine_stage_count,
         },
         "states": states,
     }
@@ -310,20 +326,25 @@ def build_generated_config(
 
 
 def validate_generated_config(document: dict[str, Any]) -> None:
-    """Check schema-v1 structure, legal edges, progression order, and probabilities."""
-    if document.get("schema_version") != 1:
-        raise ValueError("schema_version must be 1")
+    """Check schema-v2 structure, legal edges, progression order, and probabilities."""
+    if document.get("schema_version") != 2:
+        raise ValueError("schema_version must be 2")
 
     scheduler = document.get("scheduler", {})
+    stage_count = scheduler.get("famine_stage_count")
+    if type(stage_count) is not int or not 1 <= stage_count <= 12:
+        raise ValueError("scheduler.famine_stage_count must be an integer from 1 to 12")
+    active_state_ids = state_ids(stage_count)
+    edges = legal_transitions(stage_count)
     interval = scheduler.get("roll_interval_seconds")
     if type(interval) is not int or interval <= 0:
         raise ValueError("scheduler.roll_interval_seconds must be a positive integer")
-    if scheduler.get("initial_state") not in STATE_IDS:
+    if scheduler.get("initial_state") not in active_state_ids:
         raise ValueError("scheduler.initial_state must be a known state id")
 
     states = document.get("states", {})
-    if not isinstance(states, dict) or set(states) != set(STATE_IDS):
-        raise ValueError("states must contain each of the six supported state ids")
+    if not isinstance(states, dict) or set(states) != set(active_state_ids):
+        raise ValueError("states must contain every active state id for famine_stage_count")
 
     for state_id, state_data in states.items():
         progression = state_data.get("progression")
@@ -347,7 +368,7 @@ def validate_generated_config(document: dict[str, Any]) -> None:
                 raise ValueError(
                     f"states.{state_id}.progression[{index}].transitions must be an object"
                 )
-            if not set(transitions) <= LEGAL_TRANSITIONS[state_id]:
+            if not set(transitions) <= edges[state_id]:
                 raise ValueError(
                     f"states.{state_id}.progression[{index}] has an illegal transition"
                 )
@@ -443,6 +464,7 @@ def expected_metrics(config: Config, options: GeneratorOptions) -> dict[str, flo
     balance_curve = build_balance_curve(config)
     plenty_curve = build_plenty_curve(config)
     famine_curve = build_famine_curve(config)
+    famine_states = famine_state_ids(options.famine_stage_count)
     famine_weight = config.famine_weight / 100.0
 
     balance_profile = _expected_profile(
@@ -478,8 +500,8 @@ def expected_metrics(config: Config, options: GeneratorOptions) -> dict[str, flo
     return _metrics_from_profiles(
         balance_profile,
         plenty_profile,
-        [famine_profile] * len(FAMINE_STATES),
-        [famine_profile.target_probabilities["next"]] * len(FAMINE_STATES),
+        [famine_profile] * len(famine_states),
+        [famine_profile.target_probabilities["next"]] * len(famine_states),
         blight_profile,
         interval_minutes,
     )
@@ -541,13 +563,15 @@ def simulate(
 ) -> dict[str, float]:
     """Run one independent Monte Carlo world for final sanity-check reporting."""
     document = build_generated_config(config, options, generated_at="2000-01-01T00:00:00Z")
+    famine_states = famine_state_ids(options.famine_stage_count)
+    active_state_ids = state_ids(options.famine_stage_count)
     interval_minutes = options.roll_interval_seconds / 60.0
     target_minutes = sim_days * 1440.0
     state = options.initial_state
     rolls_in_state = 0
     world_minutes = 0.0
-    state_minutes = {state_id: 0.0 for state_id in STATE_IDS}
-    state_visits = {state_id: 0 for state_id in STATE_IDS}
+    state_minutes = {state_id: 0.0 for state_id in active_state_ids}
+    state_visits = {state_id: 0 for state_id in active_state_ids}
     famine_minutes = 0.0
     famine_episodes = 0
     blight_entries = int(state == "blight")
@@ -555,7 +579,7 @@ def simulate(
     while not (world_minutes >= target_minutes and state == "balance" and rolls_in_state == 0):
         world_minutes += interval_minutes
         state_minutes[state] += interval_minutes
-        if state in FAMINE_STATES:
+        if state in famine_states:
             famine_minutes += interval_minutes
 
         progression = document["states"][state]["progression"]
@@ -569,7 +593,7 @@ def simulate(
         draw = rng.random()
         cumulative = 0.0
         next_state = state
-        for target in STATE_IDS:
+        for target in active_state_ids:
             cumulative += step["transitions"].get(target, 0.0)
             if draw < cumulative:
                 next_state = target
@@ -580,7 +604,7 @@ def simulate(
             continue
 
         state_visits[state] += 1
-        if state in FAMINE_STATES and next_state in ("balance", "blight"):
+        if state in famine_states and next_state in ("balance", "blight"):
             famine_episodes += 1
         if next_state == "blight":
             blight_entries += 1

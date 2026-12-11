@@ -22,17 +22,20 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * {@code config.yaml}: customization (effects, display, permissions, webhooks, debug).
- * Authoritative for customization; contains no balancing. Missing keys fall back to neutral
- * values (no effect, nothing shown); a key with an invalid value rejects the whole file, so a
- * reload keeps the previous configuration instead of applying half of a broken one.
+ * Combined runtime view of {@code settings.yaml}, {@code states.yaml}, and {@code webhooks.yaml}.
+ * Balancing lives in generated_config.json. All three YAML files are validated together before
+ * a reload is applied.
  */
 public final class FafConfig {
 
-    public static final String FILE_NAME = "config.yaml";
+    public static final String FILE_NAME = "settings.yaml";
+    public static final String STATES_FILE_NAME = "states.yaml";
+    public static final String WEBHOOKS_FILE_NAME = "webhooks.yaml";
+    public static final String LEGACY_FILE_NAME = "config.yaml";
+    private static final List<String> CONFIG_FILES = List.of(FILE_NAME, STATES_FILE_NAME, WEBHOOKS_FILE_NAME);
     public static final String PLACEHOLDER_TOKEN = "CHANGE_ME";
 
-    public static final List<String> PERMISSION_NODES = List.of("state", "info", "state-set", "state-advance", "reload", "debug");
+    public static final List<String> PERMISSION_NODES = List.of("state", "info", "state-set", "state-advance", "state-roll", "reload", "debug");
     public static final List<String> BOSSBAR_COLORS = List.of("pink", "blue", "red", "green", "yellow", "purple", "white");
     public static final List<String> BOSSBAR_OVERLAYS = List.of("progress", "notched_6", "notched_10", "notched_12", "notched_20");
     public static final List<String> BOSSBAR_PROGRESS = List.of("roll-timer", "full");
@@ -115,41 +118,67 @@ public final class FafConfig {
 
     // --- loading ---------------------------------------------------------------------------------
 
-    /** Copies the bundled template to {@code dir/config.yaml} when the file does not exist. Returns true if copied. */
+    /** Seeds missing split config files from bundled templates. Existing files are never overwritten. */
     public static boolean seed(Path dir, Logger logger) throws IOException {
         Files.createDirectories(dir);
-        Path target = dir.resolve(FILE_NAME);
-        if (Files.exists(target)) return false;
-        try (InputStream in = FafConfig.class.getResourceAsStream("/autogen/" + FILE_NAME)) {
-            if (in == null) return false;
-            Files.copy(in, target);
+        boolean copied = false;
+        for (String fileName : CONFIG_FILES) {
+            Path target = dir.resolve(fileName);
+            if (Files.exists(target)) continue;
+            try (InputStream in = FafConfig.class.getResourceAsStream("/autogen/" + fileName)) {
+                if (in == null) throw new IOException("Bundled template is missing: " + fileName);
+                Files.copy(in, target);
+                copied = true;
+            }
         }
-        if (logger != null) logger.info("Created default " + FILE_NAME + " in " + dir);
-        return true;
+        if (copied && logger != null) logger.info("Created split configuration files in " + dir);
+        return copied;
     }
 
     public static FafConfig load(Path file) throws IOException, ConfigException {
         return parse(Files.readString(file, StandardCharsets.UTF_8));
     }
 
+    public static FafConfig load(Path dir, int famineStageCount) throws IOException, ConfigException {
+        Map<Object, Object> combined = new LinkedHashMap<>();
+        combined.putAll(yamlMap(Files.readString(dir.resolve(FILE_NAME), StandardCharsets.UTF_8), FILE_NAME));
+        combined.putAll(yamlMap(Files.readString(dir.resolve(STATES_FILE_NAME), StandardCharsets.UTF_8), STATES_FILE_NAME));
+        combined.putAll(yamlMap(Files.readString(dir.resolve(WEBHOOKS_FILE_NAME), StandardCharsets.UTF_8), WEBHOOKS_FILE_NAME));
+        return parseRoot(combined, famineStageCount);
+    }
+
     public static FafConfig defaults() {
+        return defaults(WorldState.DEFAULT_FAMINE_STAGES);
+    }
+
+    public static FafConfig defaults(int famineStageCount) {
         try {
-            return parse("{}");
+            return parseRoot(Map.of(), famineStageCount);
         } catch (ConfigException e) {
             throw new IllegalStateException(e);
         }
     }
 
     public static FafConfig parse(String yamlText) throws ConfigException {
+        return parseRoot(yamlMap(yamlText, FILE_NAME), WorldState.DEFAULT_FAMINE_STAGES);
+    }
+
+    private static Map<?, ?> yamlMap(String yamlText, String fileName) throws ConfigException {
         Object loaded;
         try {
             loaded = new Yaml().load(yamlText);
         } catch (YAMLException e) {
-            throw new ConfigException(FILE_NAME, "is not valid YAML: " + e.getMessage());
+            throw new ConfigException(fileName, "is not valid YAML: " + e.getMessage());
         }
         if (loaded == null) loaded = Map.of();
-        if (!(loaded instanceof Map<?, ?> rootMap)) throw new ConfigException(FILE_NAME, "must be a YAML mapping");
+        if (!(loaded instanceof Map<?, ?> rootMap)) throw new ConfigException(fileName, "must be a YAML mapping");
+        return rootMap;
+    }
 
+    private static FafConfig parseRoot(Map<?, ?> rootMap, int famineStageCount) throws ConfigException {
+        if (famineStageCount < 1 || famineStageCount > WorldState.MAX_FAMINE_STAGES) {
+            throw new ConfigException(STATES_FILE_NAME, "famine_stage_count must be between 1 and " + WorldState.MAX_FAMINE_STAGES);
+        }
         List<String> problems = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         YamlNode root = new YamlNode(rootMap, "", problems);
@@ -189,11 +218,21 @@ public final class FafConfig {
         Map<WorldState, StateSettings> states = new EnumMap<>(WorldState.class);
         YamlNode statesNode = root.child("states");
         for (Object key : statesNode.raw().keySet()) {
-            if (WorldState.parse(String.valueOf(key)).isEmpty()) problems.add("states." + key + " is not a state");
+            WorldState state = WorldState.parse(String.valueOf(key)).orElse(null);
+            if (state == null) problems.add("states." + key + " is not a supported state");
+            else if (state.isFamine() && state.famineStage() > famineStageCount) {
+                problems.add("states." + key + " is inactive for famine_stage_count " + famineStageCount);
+            }
         }
-        for (WorldState state : WorldState.values()) {
+        List<WorldState> activeStates = new ArrayList<>();
+        activeStates.add(WorldState.PLENTY);
+        activeStates.add(WorldState.BALANCE);
+        for (int stage = 1; stage <= famineStageCount; stage++) activeStates.add(WorldState.famineStage(stage));
+        activeStates.add(WorldState.BLIGHT);
+        for (WorldState state : activeStates) {
             if (!statesNode.has(state.id())) {
                 states.put(state, StateSettings.defaults(state));
+                warnings.add("states." + state.id() + " is missing; using neutral defaults");
                 continue;
             }
             states.put(state, stateSettings(state, statesNode.child(state.id())));
@@ -201,7 +240,7 @@ public final class FafConfig {
 
         Webhooks webhooks = webhooks(root.child("webhooks"), warnings);
 
-        if (!problems.isEmpty()) throw new ConfigException(FILE_NAME, problems);
+        if (!problems.isEmpty()) throw new ConfigException("split configuration", problems);
         return new FafConfig(debug, schedulerEnabled, autosave, Collections.unmodifiableMap(permissions), prefix,
                 announcements, join, bossbarEnabled, bossbarProgress, applyInterval,
                 Collections.unmodifiableMap(states), webhooks, warnings);

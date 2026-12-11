@@ -19,7 +19,19 @@ public enum WorldState {
     FAMINE_1("famine_1", "Famine I", 1),
     FAMINE_2("famine_2", "Famine II", 2),
     FAMINE_3("famine_3", "Famine III", 3),
-    BLIGHT("blight", "Blight", 4);
+    FAMINE_4("famine_4", "Famine IV", 4),
+    FAMINE_5("famine_5", "Famine V", 5),
+    FAMINE_6("famine_6", "Famine VI", 6),
+    FAMINE_7("famine_7", "Famine VII", 7),
+    FAMINE_8("famine_8", "Famine VIII", 8),
+    FAMINE_9("famine_9", "Famine IX", 9),
+    FAMINE_10("famine_10", "Famine X", 10),
+    FAMINE_11("famine_11", "Famine XI", 11),
+    FAMINE_12("famine_12", "Famine XII", 12),
+    BLIGHT("blight", "Blight", 0);
+
+    public static final int MAX_FAMINE_STAGES = 12;
+    public static final int DEFAULT_FAMINE_STAGES = 3;
 
     private final String id;
     private final String defaultName;
@@ -34,28 +46,41 @@ public enum WorldState {
     /** Stable identifier used in files, commands and webhooks. */
     public String id() { return id; }
 
-    /** Fallback display name when config.yaml does not set one. */
+    /** Fallback display name when states.yaml does not set one. */
     public String defaultName() { return defaultName; }
 
-    /** 0 for Plenty and Balance, 1-3 for Famine I-III, 4 for Blight. */
+    /** 0 for Plenty, Balance, and Blight; 1-12 for Famine I-XII. */
     public int famineStage() { return famineStage; }
 
-    public boolean isFamine() { return famineStage >= 1 && famineStage <= 3; }
+    /** Display severity stage: Blight follows the configured final famine tier. */
+    public int displayStage(int famineStageCount) {
+        validateStageCount(famineStageCount);
+        return this == BLIGHT ? famineStageCount + 1 : famineStage;
+    }
 
-    /** States this state may move to directly. */
+    public boolean isFamine() { return famineStage >= 1 && famineStage <= MAX_FAMINE_STAGES; }
+
+    /** States this state may move to directly for the configured number of famine stages. */
     public Set<WorldState> successors() {
-        return switch (this) {
-            case BALANCE -> Collections.unmodifiableSet(EnumSet.of(PLENTY, FAMINE_1));
-            case PLENTY -> Collections.unmodifiableSet(EnumSet.of(BALANCE));
-            case FAMINE_1 -> Collections.unmodifiableSet(EnumSet.of(BALANCE, FAMINE_2));
-            case FAMINE_2 -> Collections.unmodifiableSet(EnumSet.of(BALANCE, FAMINE_3));
-            case FAMINE_3 -> Collections.unmodifiableSet(EnumSet.of(BALANCE, BLIGHT));
-            case BLIGHT -> Collections.unmodifiableSet(EnumSet.of(BALANCE));
-        };
+        return successors(DEFAULT_FAMINE_STAGES);
     }
 
     public boolean canTransitionTo(WorldState target) {
         return target != null && successors().contains(target);
+    }
+
+    public Set<WorldState> successors(int famineStageCount) {
+        validateStageCount(famineStageCount);
+        if (this == PLENTY) return Collections.unmodifiableSet(EnumSet.of(BALANCE));
+        if (this == BALANCE) return Collections.unmodifiableSet(EnumSet.of(PLENTY, FAMINE_1));
+        if (this == BLIGHT) return Collections.unmodifiableSet(EnumSet.of(BALANCE));
+        if (!isFamine() || famineStage > famineStageCount) return Set.of();
+        WorldState next = famineStage == famineStageCount ? BLIGHT : famineStage(famineStage + 1);
+        return Collections.unmodifiableSet(EnumSet.of(BALANCE, next));
+    }
+
+    public boolean canTransitionTo(WorldState target, int famineStageCount) {
+        return target != null && successors(famineStageCount).contains(target);
     }
 
     /**
@@ -63,14 +88,26 @@ public enum WorldState {
      * {@code /faf state advance}. Empty for Blight, which can only return to Balance.
      */
     public Optional<WorldState> escalation() {
-        return switch (this) {
-            case PLENTY -> Optional.of(BALANCE);
-            case BALANCE -> Optional.of(FAMINE_1);
-            case FAMINE_1 -> Optional.of(FAMINE_2);
-            case FAMINE_2 -> Optional.of(FAMINE_3);
-            case FAMINE_3 -> Optional.of(BLIGHT);
-            case BLIGHT -> Optional.empty();
-        };
+        return escalation(DEFAULT_FAMINE_STAGES);
+    }
+
+    public Optional<WorldState> escalation(int famineStageCount) {
+        validateStageCount(famineStageCount);
+        if (this == PLENTY) return Optional.of(BALANCE);
+        if (this == BALANCE) return Optional.of(FAMINE_1);
+        if (!isFamine() || famineStage > famineStageCount) return Optional.empty();
+        return Optional.of(famineStage == famineStageCount ? BLIGHT : famineStage(famineStage + 1));
+    }
+
+    public static WorldState famineStage(int stage) {
+        if (stage < 1 || stage > MAX_FAMINE_STAGES) throw new IllegalArgumentException("Invalid famine stage: " + stage);
+        return values()[BALANCE.ordinal() + stage];
+    }
+
+    private static void validateStageCount(int famineStageCount) {
+        if (famineStageCount < 1 || famineStageCount > MAX_FAMINE_STAGES) {
+            throw new IllegalArgumentException("famine_stage_count must be between 1 and " + MAX_FAMINE_STAGES);
+        }
     }
 
     /** Parses an id ({@code famine_1}), enum name ({@code FAMINE_1}) or a common alias ({@code famine1}, {@code famine-1}). */
@@ -78,7 +115,9 @@ public enum WorldState {
         if (value == null) return Optional.empty();
         String key = value.trim().toLowerCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
         for (WorldState state : values()) {
-            if (state.id.equals(key)) return Optional.of(state);
+            if (state.id.equals(key) || state.defaultName.toLowerCase(Locale.ROOT).replace(' ', '_').equals(key)) {
+                return Optional.of(state);
+            }
         }
         return switch (key) {
             case "famine1", "famine_i" -> Optional.of(FAMINE_1);

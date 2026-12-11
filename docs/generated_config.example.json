@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "generator": {
     "name": "config_generator.py",
     "version": "example",
@@ -8,7 +8,8 @@
   },
   "scheduler": {
     "roll_interval_seconds": 1800,
-    "initial_state": "balance"
+    "initial_state": "balance",
+    "famine_stage_count": 3
   },
   "states": {
     "plenty": {

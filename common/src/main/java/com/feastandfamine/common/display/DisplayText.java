@@ -10,7 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Turns config.yaml text into display strings: fills {@code {placeholders}} and translates
+ * Turns configured text into display strings: fills {@code {placeholders}} and translates
  * {@code &} colour/format codes to Minecraft's section-sign codes (rendered by the client in
  * literal text components). {@code &&} produces a literal {@code &}.
  */
@@ -30,7 +30,7 @@ public final class DisplayText {
         values.put("state", settings.coloredName() + "&r");
         values.put("state_plain", settings.displayName());
         values.put("state_id", state.id());
-        values.put("stage", Integer.toString(state.famineStage()));
+        values.put("stage", Integer.toString(engine.displayStage(state)));
         values.put("previous_state", previous == null ? "-" : config.state(previous).coloredName() + "&r");
         values.put("player", player == null ? "" : player);
         long ticks = engine.ticksUntilNextRoll();

@@ -18,7 +18,7 @@ import java.util.Optional;
 /**
  * {@code /feastandfamine} ({@code /faf}) for the loader: the platform parses Brigadier arguments
  * and renders the returned {@link FafMessage}s (HungerBridge's {@code CommonCommandHandler} pattern).
- * Every subcommand is checked against its node's operator level from config.yaml; the console
+ * Every subcommand is checked against its node's operator level from settings.yaml; the console
  * may run everything.
  */
 public final class FafCommandHandler {
@@ -27,6 +27,7 @@ public final class FafCommandHandler {
             "/faf state",
             "/faf state set <state>",
             "/faf state advance",
+            "/faf state roll",
             "/faf info",
             "/faf reload",
             "/faf debug [roll|webhook]");
@@ -93,14 +94,14 @@ public final class FafCommandHandler {
                     out.add(FafMessage.header("State not changed"));
                     out.add(FafMessage.error("Missing <state>"));
                     out.add(FafMessage.usage(USAGE.get(1)));
-                    out.add(FafMessage.info("States: " + stateIds()));
+                    out.add(FafMessage.info("States: " + stateIds(engine)));
                     return;
                 }
                 Optional<WorldState> target = WorldState.parse(args[2]);
                 if (target.isEmpty()) {
                     out.add(FafMessage.header("State not changed"));
                     out.add(FafMessage.error("Unknown state: " + args[2]));
-                    out.add(FafMessage.info("States: " + stateIds()));
+                    out.add(FafMessage.info("States: " + stateIds(engine)));
                     return;
                 }
                 result(engine.setState(target.get(), sender.name()), out);
@@ -109,10 +110,14 @@ public final class FafCommandHandler {
                 if (!permitted(ctx, sender, "state-advance", "State not changed", out)) return;
                 result(engine.advance(sender.name()), out);
             }
+            case "roll" -> {
+                if (!permitted(ctx, sender, "state-roll", "State roll", out)) return;
+                rollNow(ctx, sender, out, "State roll");
+            }
             default -> {
                 out.add(FafMessage.header("State"));
                 out.add(FafMessage.error("Unknown state command: " + args[1]));
-                USAGE.subList(0, 3).forEach(u -> out.add(FafMessage.usage(u)));
+                USAGE.subList(0, 4).forEach(u -> out.add(FafMessage.usage(u)));
             }
         }
     }
@@ -129,7 +134,7 @@ public final class FafCommandHandler {
             out.add(FafMessage.error("Feast and Famine is not running"));
             return;
         }
-        out.add(FafMessage.detail("Current", engine.displayName(s.state) + (s.state.famineStage() > 0 ? " (stage " + s.state.famineStage() + ")" : "")));
+        out.add(FafMessage.detail("Current", engine.displayName(s.state) + stageSuffix(engine, s.state)));
         if (s.previousState != null) out.add(FafMessage.detail("Previous", engine.displayName(s.previousState)));
         out.add(FafMessage.detail("In this state for", duration(s.totalActiveTicks - s.stateEnteredTick) + " of active time"));
         out.add(FafMessage.detail("Next roll", nextRoll(engine)));
@@ -143,9 +148,9 @@ public final class FafCommandHandler {
         FafConfig.Effects e = engine.currentEffects();
         out.add(FafMessage.header("Info"));
         out.add(FafMessage.detail("Version", ctx.modVersion()));
-        out.add(FafMessage.detail("State", engine.displayName(state) + " (" + state.id() + ", stage " + state.famineStage() + ")"));
+        out.add(FafMessage.detail("State", engine.displayName(state) + " (" + state.id() + stageSuffix(engine, state) + ")"));
         List<String> next = new ArrayList<>();
-        for (WorldState t : state.successors()) next.add(engine.displayName(t));
+        for (WorldState t : state.successors(engine.famineStageCount())) next.add(engine.displayName(t));
         out.add(FafMessage.detail("Can become", String.join(", ", next)));
         out.add(FafMessage.detail("Exhaustion", "x" + num(e.exhaustionMultiplier())));
         out.add(FafMessage.detail("Hunger drain", num(e.hungerDrainPerMinute()) + " exhaustion/min"));
@@ -159,14 +164,14 @@ public final class FafCommandHandler {
         }
         GeneratedConfig g = engine.generated();
         out.add(FafMessage.detail("Rolls", g == null ? "inactive (no generated_config.json)"
-                : "every " + duration(g.rollIntervalTicks()) + (engine.config().schedulerEnabled() ? "" : " (disabled in config.yaml)")));
+                : "every " + duration(g.rollIntervalTicks()) + (engine.config().schedulerEnabled() ? "" : " (disabled in settings.yaml)")));
         out.add(FafMessage.detail("Next roll", nextRoll(engine)));
     }
 
     private static void reload(Context ctx, List<FafMessage> out) {
         out.add(FafMessage.header("Reload"));
         WorldStateEngine.ReloadResult result = ctx.engine().reload();
-        if (result.ok()) out.add(FafMessage.success("config.yaml and generated_config.json reloaded"));
+        if (result.ok()) out.add(FafMessage.success("settings.yaml, states.yaml, webhooks.yaml, and generated_config.json reloaded"));
         else out.add(FafMessage.error("Reload failed; the previous configuration is still active"));
         for (String m : result.messages()) out.add(result.ok() ? FafMessage.warning(m) : FafMessage.error(m));
     }
@@ -176,23 +181,12 @@ public final class FafCommandHandler {
         String sub = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
         switch (sub) {
             case "roll" -> {
-                out.add(FafMessage.header("Debug roll"));
-                Optional<RollScheduler.RollOutcome> outcome = engine.rollNow(sender.name());
-                if (outcome.isEmpty()) {
-                    out.add(FafMessage.error("No generated_config.json is loaded; there is nothing to roll"));
-                    return;
-                }
-                RollScheduler.RollOutcome r = outcome.get();
-                out.add(FafMessage.detail("Roll", "#" + r.rollIndex() + " in " + engine.displayName(r.from())
-                        + " after " + r.rollsInStateBefore() + " roll(s) in state"));
-                out.add(FafMessage.detail("Table", r.step() == null ? "none (stays)" : table(engine, r.step())));
-                out.add(r.changed() ? FafMessage.success("Moved to " + engine.displayName(r.to()))
-                        : FafMessage.info("Stayed in " + engine.displayName(r.from())));
+                rollNow(ctx, sender, out, "Debug roll");
             }
             case "webhook" -> {
                 out.add(FafMessage.header("Debug webhook"));
                 if (ctx.webhooks() == null || !engine.config().webhooks().enabled()) {
-                    out.add(FafMessage.error("Webhooks are disabled in config.yaml"));
+                    out.add(FafMessage.error("Webhooks are disabled in webhooks.yaml"));
                     return;
                 }
                 int queued = ctx.webhooks().sendTest(sender.name());
@@ -204,9 +198,26 @@ public final class FafCommandHandler {
             default -> {
                 out.add(FafMessage.header("Debug"));
                 out.add(FafMessage.error("Unknown debug command: " + args[1]));
-                out.add(FafMessage.usage(USAGE.get(5)));
+                out.add(FafMessage.usage(USAGE.get(6)));
             }
         }
+    }
+
+    private static void rollNow(Context ctx, CommandSender sender, List<FafMessage> out, String title) {
+        WorldStateEngine engine = ctx.engine();
+        out.add(FafMessage.header(title));
+        Optional<RollScheduler.RollOutcome> outcome = engine.rollNow(sender.name());
+        if (outcome.isEmpty()) {
+            out.add(FafMessage.error("No generated_config.json is loaded; there is nothing to roll"));
+            return;
+        }
+        RollScheduler.RollOutcome r = outcome.get();
+        out.add(FafMessage.detail("Roll", "#" + r.rollIndex() + " in " + engine.displayName(r.from())
+                + " after " + r.rollsInStateBefore() + " roll(s) in state"));
+        out.add(FafMessage.detail("Table", r.step() == null ? "none (stays)" : table(engine, r.step())));
+        out.add(r.changed() ? FafMessage.success("Moved to " + engine.displayName(r.to()))
+                : FafMessage.info("Stayed in " + engine.displayName(r.from())));
+        out.add(FafMessage.detail("Next roll timer", "restarted"));
     }
 
     private static void showDebug(Context ctx, List<FafMessage> out) {
@@ -268,10 +279,14 @@ public final class FafCommandHandler {
         return String.join(", ", parts);
     }
 
-    private static String stateIds() {
+    private static String stateIds(WorldStateEngine engine) {
         List<String> ids = new ArrayList<>();
-        for (WorldState s : WorldState.values()) ids.add(s.id());
+        for (WorldState s : engine.activeStates()) ids.add(s.id());
         return String.join(", ", ids);
+    }
+
+    private static String stageSuffix(WorldStateEngine engine, WorldState state) {
+        return state.isFamine() || state == WorldState.BLIGHT ? ", stage " + engine.displayStage(state) : "";
     }
 
     /** Active-time duration from ticks (20 per second), e.g. "1h 5m" or "42s". */

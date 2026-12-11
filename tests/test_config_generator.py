@@ -33,8 +33,8 @@ class ConfigGeneratorTests(unittest.TestCase):
             generated_at="2026-12-10T00:00:00Z",
         )
 
-        self.assertEqual(1, document["schema_version"])
-        self.assertEqual(set(generator.STATE_IDS), set(document["states"]))
+        self.assertEqual(2, document["schema_version"])
+        self.assertEqual(set(generator.state_ids(self.options.famine_stage_count)), set(document["states"]))
         balance_transitions = document["states"]["balance"]["progression"][0]["transitions"]
         famine_transitions = document["states"]["famine_1"]["progression"][0]["transitions"]
         blight_transitions = document["states"]["blight"]["progression"][0]["transitions"]
@@ -44,14 +44,7 @@ class ConfigGeneratorTests(unittest.TestCase):
         self.assertAlmostEqual(0.1, famine_transitions["famine_2"])
         self.assertAlmostEqual(1.0 / 3.0, blight_transitions["balance"])
 
-        legal_transitions = {
-            "plenty": {"balance"},
-            "balance": {"plenty", "famine_1"},
-            "famine_1": {"balance", "famine_2"},
-            "famine_2": {"balance", "famine_3"},
-            "famine_3": {"balance", "blight"},
-            "blight": {"balance"},
-        }
+        legal_transitions = generator.legal_transitions(self.options.famine_stage_count)
         for state_id, state_data in document["states"].items():
             progression = state_data["progression"]
             self.assertEqual(0, progression[0]["from_roll"])
@@ -63,6 +56,21 @@ class ConfigGeneratorTests(unittest.TestCase):
                 self.assertLessEqual(sum(transitions.values()), 1.0 + 1e-9)
 
         generator.validate_generated_config(document)
+
+    def test_stage_count_changes_active_states_and_terminal_transition(self):
+        for stage_count, final_state in ((2, "famine_2"), (4, "famine_4")):
+            options = replace(self.options, famine_stage_count=stage_count)
+            document = generator.build_generated_config(self.config, options)
+
+            self.assertEqual(stage_count, document["scheduler"]["famine_stage_count"])
+            self.assertEqual(set(generator.state_ids(stage_count)), set(document["states"]))
+            self.assertIn("blight", document["states"][final_state]["progression"][0]["transitions"])
+            self.assertNotIn(f"famine_{stage_count + 1}", document["states"])
+
+    def test_stage_count_is_bounded(self):
+        for stage_count in (0, 13):
+            with self.assertRaisesRegex(ValueError, "between 1 and 12"):
+                generator.famine_state_ids(stage_count)
 
     def test_validator_rejects_illegal_or_overfull_steps(self):
         document = generator.build_generated_config(self.config, self.options)

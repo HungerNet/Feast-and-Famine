@@ -33,8 +33,8 @@ public final class WebhookPayloads {
 
     public static JsonObject stateChanged(WorldStateEngine engine, Transition t, String serverId, ServerInfo info) {
         JsonObject o = base(STATE_CHANGED, t.eventId(), serverId, t.at());
-        o.add("state", state(engine.config(), t.to()));
-        o.add("previous_state", state(engine.config(), t.from()));
+        o.add("state", state(engine.config(), t.to(), engine.famineStageCount()));
+        o.add("previous_state", state(engine.config(), t.from(), engine.famineStageCount()));
         o.addProperty("direction", t.to().ordinal() > t.from().ordinal() ? "worsened" : "improved");
         o.addProperty("cause", t.cause().id());
         o.addProperty("actor", t.actor());
@@ -57,7 +57,7 @@ public final class WebhookPayloads {
 
     public static JsonObject webhookTest(WorldStateEngine engine, String actor, String serverId, ServerInfo info) {
         JsonObject o = base(WEBHOOK_TEST, UUID.randomUUID().toString(), serverId, Instant.now());
-        o.add("state", state(engine.config(), engine.currentState()));
+        o.add("state", state(engine.config(), engine.currentState(), engine.famineStageCount()));
         o.addProperty("actor", actor);
         o.add("server", server(info));
         return o;
@@ -73,11 +73,11 @@ public final class WebhookPayloads {
         return o;
     }
 
-    static JsonObject state(FafConfig config, WorldState s) {
+    static JsonObject state(FafConfig config, WorldState s, int famineStageCount) {
         JsonObject o = new JsonObject();
         o.addProperty("id", s.id());
         o.addProperty("name", config.state(s).displayName());
-        o.addProperty("famine_stage", s.famineStage());
+        o.addProperty("famine_stage", s.displayStage(famineStageCount));
         o.addProperty("is_famine", s.isFamine());
         return o;
     }

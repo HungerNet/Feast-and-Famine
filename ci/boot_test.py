@@ -7,7 +7,7 @@ ticks. Boot 2: restart resumes the exact persisted state and roll index.
 
     python ci/boot_test.py --minecraft 26.3 --functional --jar <faf jar> \
         --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \
-        --template autogen/FeastAndFamine/config.yaml --generated docs/generated_config.example.json \
+        --templates autogen/FeastAndFamine --generated docs/generated_config.example.json \
         [--receiver-python <python with HungerNet Bot installed> --receiver ci/bot_receiver.py]
 
 For 1.21.x: a JDK 21, --fooddata net.minecraft.class_1702 and no --functional (obfuscated
@@ -128,7 +128,7 @@ def main():
     p.add_argument("--helper", type=Path, required=True)
     p.add_argument("--java", required=True)
     p.add_argument("--workdir", type=Path, required=True)
-    p.add_argument("--template", type=Path, required=True, help="autogen config.yaml")
+    p.add_argument("--templates", type=Path, required=True, help="directory containing split config templates")
     p.add_argument("--generated", type=Path, required=True, help="docs/generated_config.example.json")
     p.add_argument("--receiver-python")
     p.add_argument("--receiver", type=Path)
@@ -154,12 +154,15 @@ def main():
     generated = json.loads(a.generated.read_text(encoding="utf-8"))
     generated["scheduler"]["roll_interval_seconds"] = 3600
     (cfg / "generated_config.json").write_text(json.dumps(generated, indent=2), encoding="utf-8")
-    template = a.template.read_text(encoding="utf-8")
-    webhook_on = template.replace("webhooks:\n  enabled: false", "webhooks:\n  enabled: true", 1) \
+    for name in ("settings.yaml", "states.yaml", "webhooks.yaml"):
+        shutil.copy(a.templates / name, cfg / name)
+    webhook_path = cfg / "webhooks.yaml"
+    webhook_template = webhook_path.read_text(encoding="utf-8")
+    webhook_on = webhook_template.replace("enabled: false", "enabled: true", 1) \
         .replace('"http://127.0.0.1:8000/webhook"', '"http://127.0.0.1:18765/webhook"', 1) \
         .replace('token: "CHANGE_ME"', 'token: "cross-secret"', 1)
-    check(webhook_on.count("enabled: true") > template.count("enabled: true"), "config.yaml prepared with webhooks on")
-    (cfg / "config.yaml").write_text(webhook_on, encoding="utf-8")
+    check("webhooks:\n  enabled: true" in webhook_on, "webhooks.yaml prepared with webhooks on")
+    webhook_path.write_text(webhook_on, encoding="utf-8")
 
     receiver = None
     if a.receiver_python:
@@ -210,12 +213,12 @@ def main():
         check(True, "`/faf debug webhook`: " + line.split(": ", 1)[-1])
 
         # Bad reload keeps the previous config
-        good_yaml = (cfg / "config.yaml").read_text(encoding="utf-8")
-        (cfg / "config.yaml").write_text(good_yaml.replace("apply-interval-seconds: 5", "apply-interval-seconds: banana", 1),
+        good_yaml = (cfg / "settings.yaml").read_text(encoding="utf-8")
+        (cfg / "settings.yaml").write_text(good_yaml.replace("apply-interval-seconds: 5", "apply-interval-seconds: banana", 1),
                                          encoding="utf-8")
         line, _ = s.run("faf reload", r"Reload failed; keeping the previous configuration")
-        check(True, "invalid config.yaml is rejected on reload and the previous one kept")
-        (cfg / "config.yaml").write_text(good_yaml, encoding="utf-8")
+        check(True, "invalid settings.yaml is rejected on reload and the previous one kept")
+        (cfg / "settings.yaml").write_text(good_yaml, encoding="utf-8")
 
         # Live rolls on real server ticks: 2 s interval
         generated["scheduler"]["roll_interval_seconds"] = 2

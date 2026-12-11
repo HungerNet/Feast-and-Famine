@@ -5,7 +5,7 @@ package com.feastandfamine.common;
  * {@link FafLogger}; tests use lambdas or {@link #NOOP}.
  *
  * <p>{@link #debug} is for diagnostics that are only written when {@code debug: true} is set
- * in {@code config.yaml}; the implementation decides whether to emit them.
+ * in {@code settings.yaml}; the implementation decides whether to emit them.
  */
 @FunctionalInterface
 public interface Logger {

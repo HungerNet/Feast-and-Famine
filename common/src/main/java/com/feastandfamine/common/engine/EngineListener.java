@@ -14,6 +14,6 @@ public interface EngineListener {
     /** A roll was processed (whether or not it changed the state). */
     default void onRoll(RollScheduler.RollOutcome outcome) {}
 
-    /** config.yaml and/or generated_config.json were (re)loaded successfully. */
+    /** Runtime YAML and/or generated_config.json were (re)loaded successfully. */
     default void onConfigApplied() {}
 }

@@ -27,7 +27,7 @@ public final class SendTestWebhook {
         Path root = Files.createTempDirectory("faf-webhook");
         Path config = root.resolve("config");
         Files.createDirectories(config);
-        Files.writeString(config.resolve("config.yaml"), """
+        Files.writeString(config.resolve("webhooks.yaml"), """
                 webhooks:
                   enabled: true
                   server-id: "%s"

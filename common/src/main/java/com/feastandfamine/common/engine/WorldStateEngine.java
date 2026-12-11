@@ -68,18 +68,14 @@ public final class WorldStateEngine {
 
     /** Loads configuration and state. Invalid configuration files fall back to defaults / an inactive scheduler. */
     public void start() {
+        if (Files.exists(configDir.resolve(FafConfig.LEGACY_FILE_NAME))) {
+            logger.warn(FafConfig.LEGACY_FILE_NAME + " is no longer read; configure settings.yaml, states.yaml, and webhooks.yaml");
+        }
         try {
             FafConfig.seed(configDir, logger);
         } catch (IOException e) {
             logger.warn("Could not create the default " + FafConfig.FILE_NAME + ": " + e.getMessage());
         }
-        try {
-            config = readConfig();
-        } catch (IOException | ConfigException e) {
-            logger.error(FafConfig.FILE_NAME + " could not be used, running with neutral defaults: " + e.getMessage());
-            config = FafConfig.defaults();
-        }
-        config.warnings().forEach(w -> logger.warn(FafConfig.FILE_NAME + ": " + w));
         try {
             generated = readGenerated();
             if (generated == null) {
@@ -92,11 +88,28 @@ public final class WorldStateEngine {
             logger.error(GeneratedConfig.FILE_NAME + " could not be used; automatic rolls are inactive: " + e.getMessage());
             generated = null;
         }
+        try {
+            config = readConfig(famineStageCount());
+        } catch (IOException | ConfigException e) {
+            logger.error("Split configuration could not be used, running with neutral defaults: " + e.getMessage());
+            config = FafConfig.defaults(famineStageCount());
+        }
+        config.warnings().forEach(w -> logger.warn("Split configuration: " + w));
 
         StateStore.LoadResult loaded = store.load();
         if (loaded.problem() != null) logger.error("Persisted state: " + loaded.problem());
         if (loaded.state() != null) {
             state = loaded.state();
+            if (!isActiveState(state.state, famineStageCount())) {
+                logger.warn("Persisted state " + state.state.id() + " is inactive for famine_stage_count "
+                        + famineStageCount() + "; resetting the world to Balance");
+                state.previousState = state.state;
+                state.state = WorldState.BALANCE;
+                state.rollsInState = 0;
+                state.stateEnteredTick = state.totalActiveTicks;
+                state.stateEnteredAt = now().toString();
+                state.lastTransitionCause = "config";
+            }
             logger.info("Resumed " + state.state.defaultName() + " (roll " + state.rollIndex + ", "
                     + state.ticksSinceLastRoll + " ticks into the current interval)"
                     + (loaded.source() == StateStore.LoadResult.Source.BACKUP ? " from the backup file" : ""));
@@ -137,17 +150,17 @@ public final class WorldStateEngine {
         if (!started) return Result.fail("Feast and Famine is not running");
         WorldState current = state.state;
         if (target == current) return Result.fail("The world is already in " + name(current));
-        if (!current.canTransitionTo(target)) {
+        if (!current.canTransitionTo(target, famineStageCount()) || !isActiveState(target, famineStageCount())) {
             return Result.fail(name(current) + " cannot move to " + name(target) + " (allowed: " + allowed(current) + ")");
         }
         Transition t = transition(target, Transition.Cause.COMMAND, actor, state.rollIndex);
         return new Result(true, "Moved from " + name(current) + " to " + name(target), t);
     }
 
-    /** {@code /faf state advance}: one step along Plenty→Balance→Famine I→II→III→Blight. */
+    /** {@code /faf state advance}: one step along the configured escalation path. */
     public Result advance(String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
-        Optional<WorldState> next = state.state.escalation();
+        Optional<WorldState> next = state.state.escalation(famineStageCount());
         if (next.isEmpty()) return Result.fail(name(state.state) + " is the final stage; it can only return to " + name(WorldState.BALANCE));
         return setState(next.get(), actor);
     }
@@ -161,15 +174,7 @@ public final class WorldStateEngine {
     /** Re-reads both files. All or nothing: if either file is invalid nothing changes. */
     public ReloadResult reload() {
         List<String> messages = new ArrayList<>();
-        FafConfig newConfig;
         GeneratedConfig newGenerated;
-        try {
-            newConfig = readConfig();
-        } catch (IOException | ConfigException e) {
-            messages.add(FafConfig.FILE_NAME + ": " + e.getMessage());
-            logger.warn("Reload failed; keeping the previous configuration. " + e.getMessage());
-            return new ReloadResult(false, messages);
-        }
         try {
             newGenerated = readGenerated();
         } catch (IOException | ConfigException e) {
@@ -177,8 +182,22 @@ public final class WorldStateEngine {
             logger.warn("Reload failed; keeping the previous configuration. " + e.getMessage());
             return new ReloadResult(false, messages);
         }
+        GeneratedConfig effectiveGenerated = newGenerated != null ? newGenerated : generated;
+        int newStageCount = effectiveGenerated == null ? WorldState.DEFAULT_FAMINE_STAGES : effectiveGenerated.famineStageCount();
+        if (state != null && !isActiveState(state.state, newStageCount)) {
+            messages.add("Move the current state to Balance before reducing famine_stage_count");
+            return new ReloadResult(false, messages);
+        }
+        FafConfig newConfig;
+        try {
+            newConfig = readConfig(newStageCount);
+        } catch (IOException | ConfigException e) {
+            messages.add("Split configuration: " + e.getMessage());
+            logger.warn("Reload failed; keeping the previous configuration. " + e.getMessage());
+            return new ReloadResult(false, messages);
+        }
         config = newConfig;
-        config.warnings().forEach(w -> messages.add(FafConfig.FILE_NAME + ": " + w));
+        config.warnings().forEach(w -> messages.add("Split configuration: " + w));
         if (newGenerated != null) {
             generated = newGenerated;
             generated.warnings().forEach(w -> messages.add(GeneratedConfig.FILE_NAME + ": " + w));
@@ -204,7 +223,7 @@ public final class WorldStateEngine {
     public PersistedState snapshot() { return state == null ? null : state.copy(); }
     public Path stateFile() { return store.file(); }
 
-    /** Automatic rolls run: enabled in config.yaml and generated_config.json is loaded. */
+    /** Automatic rolls run: enabled in settings.yaml and generated_config.json is loaded. */
     public boolean schedulerActive() {
         return started && generated != null && config.schedulerEnabled();
     }
@@ -222,6 +241,16 @@ public final class WorldStateEngine {
     }
 
     public String displayName(WorldState s) { return config.state(s).displayName(); }
+    public int displayStage(WorldState s) { return s.displayStage(famineStageCount()); }
+    public List<WorldState> activeStates() {
+        if (generated != null) return generated.activeStates();
+        List<WorldState> states = new ArrayList<>();
+        states.add(WorldState.PLENTY);
+        states.add(WorldState.BALANCE);
+        for (int stage = 1; stage <= WorldState.DEFAULT_FAMINE_STAGES; stage++) states.add(WorldState.famineStage(stage));
+        states.add(WorldState.BLIGHT);
+        return List.copyOf(states);
+    }
 
     // --- internals ------------------------------------------------------------------------------
 
@@ -299,10 +328,8 @@ public final class WorldStateEngine {
         }
     }
 
-    private FafConfig readConfig() throws IOException, ConfigException {
-        Path file = configDir.resolve(FafConfig.FILE_NAME);
-        if (!Files.exists(file)) return FafConfig.defaults();
-        return FafConfig.load(file);
+    private FafConfig readConfig(int famineStageCount) throws IOException, ConfigException {
+        return FafConfig.load(configDir, famineStageCount);
     }
 
     private GeneratedConfig readGenerated() throws IOException, ConfigException {
@@ -317,8 +344,16 @@ public final class WorldStateEngine {
 
     private String allowed(WorldState s) {
         List<String> names = new ArrayList<>();
-        for (WorldState t : s.successors()) names.add(name(t));
+        for (WorldState t : s.successors(famineStageCount())) names.add(name(t));
         return String.join(", ", names);
+    }
+
+    public int famineStageCount() {
+        return generated == null ? WorldState.DEFAULT_FAMINE_STAGES : generated.famineStageCount();
+    }
+
+    private static boolean isActiveState(WorldState state, int famineStageCount) {
+        return !state.isFamine() || state.famineStage() <= famineStageCount;
     }
 
     private Instant now() {

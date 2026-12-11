@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* Split customization into `settings.yaml`, `states.yaml`, and `webhooks.yaml`; existing
+  `config.yaml` files are not migrated.
+* Generated balancing schema v2 supports one to twelve configured famine stages.
+
 ## 1.0-dev.1: first development build
 
 ### Added

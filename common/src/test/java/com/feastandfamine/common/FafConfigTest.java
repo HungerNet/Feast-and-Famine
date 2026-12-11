@@ -17,13 +17,13 @@ class FafConfigTest {
     void bundledTemplateIsValidAndConfiguresEveryStateIndependently(@TempDir Path dir) throws Exception {
         assertTrue(FafConfig.seed(dir, Logger.NOOP));
         assertFalse(FafConfig.seed(dir, Logger.NOOP), "an existing file is never overwritten");
-        FafConfig c = FafConfig.load(dir.resolve(FafConfig.FILE_NAME));
+        FafConfig c = FafConfig.load(dir, 3);
 
         assertTrue(c.warnings().isEmpty(), c.warnings().toString());
         assertFalse(c.debug());
         assertTrue(c.schedulerEnabled());
         assertEquals(60, c.autosaveSeconds());
-        for (WorldState s : WorldState.values()) {
+        for (WorldState s : activeStates()) {
             FafConfig.StateSettings st = c.state(s);
             assertNotNull(st, s.id());
             assertFalse(st.announcement().chat().isEmpty(), s.id() + " has an announcement");
@@ -37,6 +37,7 @@ class FafConfigTest {
         assertEquals("purple", c.state(WorldState.BLIGHT).bossbar().color());
         assertEquals(0, c.permissionLevel("state"));
         assertEquals(2, c.permissionLevel("state-set"));
+        assertEquals(2, c.permissionLevel("state-roll"));
         assertEquals(3, c.permissionLevel("reload"));
         assertFalse(c.webhooks().enabled());
     }
@@ -44,7 +45,7 @@ class FafConfigTest {
     @Test
     void emptyFileGivesNeutralDefaults() throws Exception {
         FafConfig c = FafConfig.parse("");
-        for (WorldState s : WorldState.values()) {
+        for (WorldState s : activeStates()) {
             assertEquals(FafConfig.Effects.NEUTRAL, c.state(s).effects());
             assertEquals(s.defaultName(), c.state(s).displayName());
         }
@@ -90,6 +91,11 @@ class FafConfigTest {
     void seededTemplateIsWrittenVerbatim(@TempDir Path dir) throws Exception {
         FafConfig.seed(dir, Logger.NOOP);
         String text = Files.readString(dir.resolve(FafConfig.FILE_NAME));
-        assertTrue(text.startsWith("# Feast and Famine configuration"));
+        assertTrue(text.startsWith("# Global Feast and Famine settings"));
+    }
+
+    private static java.util.List<WorldState> activeStates() {
+        return java.util.List.of(WorldState.PLENTY, WorldState.BALANCE, WorldState.FAMINE_1,
+                WorldState.FAMINE_2, WorldState.FAMINE_3, WorldState.BLIGHT);
     }
 }

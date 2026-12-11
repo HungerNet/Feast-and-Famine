@@ -22,7 +22,8 @@ import java.time.Clock;
  * Fabric entry point. Lifecycle hooks come from {@code MinecraftServerMixin} and
  * {@code PlayerListMixin}, so the mod depends on Fabric Loader only (like HungerBridge).
  *
- * <p>Files: {@code config/FeastAndFamine/config.yaml} and {@code generated_config.json};
+ * <p>Files: {@code config/FeastAndFamine/settings.yaml}, {@code states.yaml},
+ * {@code webhooks.yaml}, and {@code generated_config.json};
  * the world state lives with the world in {@code <world>/feastandfamine/state.json}.
  */
 public final class FeastAndFamineFabric implements DedicatedServerModInitializer {

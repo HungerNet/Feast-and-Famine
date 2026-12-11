@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@code generated_config.json}: schema-v1 balancing data.
+ * {@code generated_config.json}: schema-v2 balancing data.
  * Authoritative for balancing. The mod only <em>looks values up</em> in it; it never derives,
  * normalizes or adjusts a probability. See {@code docs/generated-config.md} for the contract.
  *
@@ -30,7 +30,7 @@ import java.util.Map;
 public final class GeneratedConfig {
 
     public static final String FILE_NAME = "generated_config.json";
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
     public static final long TICKS_PER_SECOND = 20L;
     /** Sum tolerance for floating-point output of the generator. */
     static final double EPSILON = 1e-9;
@@ -52,6 +52,7 @@ public final class GeneratedConfig {
     }
 
     private final long rollIntervalSeconds;
+    private final int famineStageCount;
     private final WorldState initialState;
     private final Map<WorldState, List<Step>> progression;
     private final String generatorName;
@@ -60,10 +61,12 @@ public final class GeneratedConfig {
     private final String sha256;
     private final List<String> warnings;
 
-    private GeneratedConfig(long rollIntervalSeconds, WorldState initialState, Map<WorldState, List<Step>> progression,
+    private GeneratedConfig(long rollIntervalSeconds, int famineStageCount, WorldState initialState,
+                            Map<WorldState, List<Step>> progression,
                             String generatorName, String generatorVersion, String generatedAt, String sha256,
                             List<String> warnings) {
         this.rollIntervalSeconds = rollIntervalSeconds;
+        this.famineStageCount = famineStageCount;
         this.initialState = initialState;
         this.progression = progression;
         this.generatorName = generatorName;
@@ -95,9 +98,18 @@ public final class GeneratedConfig {
         }
 
         long interval = 0;
+        int famineStageCount = WorldState.DEFAULT_FAMINE_STAGES;
         WorldState initial = WorldState.BALANCE;
         JsonObject scheduler = object(root, "scheduler", problems, "scheduler");
         if (scheduler != null) {
+            Long stageCount = integer(scheduler, "famine_stage_count", problems, "scheduler.famine_stage_count");
+            if (stageCount != null) {
+                if (stageCount < 1 || stageCount > WorldState.MAX_FAMINE_STAGES) {
+                    problems.add("scheduler.famine_stage_count must be between 1 and " + WorldState.MAX_FAMINE_STAGES);
+                } else {
+                    famineStageCount = stageCount.intValue();
+                }
+            }
             Long seconds = integer(scheduler, "roll_interval_seconds", problems, "scheduler.roll_interval_seconds");
             if (seconds != null) {
                 if (seconds <= 0) problems.add("scheduler.roll_interval_seconds must be greater than 0");
@@ -106,7 +118,9 @@ public final class GeneratedConfig {
             if (scheduler.has("initial_state")) {
                 String raw = string(scheduler.get("initial_state"));
                 WorldState parsedState = raw == null ? null : WorldState.parse(raw).orElse(null);
-                if (parsedState == null) problems.add("scheduler.initial_state is not a state: " + scheduler.get("initial_state"));
+                if (parsedState == null || !isActive(parsedState, famineStageCount)) {
+                    problems.add("scheduler.initial_state is not active for famine_stage_count " + famineStageCount);
+                }
                 else initial = parsedState;
             }
         }
@@ -121,6 +135,10 @@ public final class GeneratedConfig {
                     problems.add(path + " is not a state");
                     continue;
                 }
+                if (!isActive(from, famineStageCount)) {
+                    problems.add(path + " is inactive for famine_stage_count " + famineStageCount);
+                    continue;
+                }
                 if (progression.containsKey(from)) {
                     problems.add(path + " duplicates " + from.id());
                     continue;
@@ -129,10 +147,10 @@ public final class GeneratedConfig {
                     problems.add(path + " must be an object");
                     continue;
                 }
-                List<Step> steps = steps(from, entry.getValue().getAsJsonObject(), path, problems);
+                List<Step> steps = steps(from, entry.getValue().getAsJsonObject(), path, famineStageCount, problems);
                 if (steps != null) progression.put(from, List.copyOf(steps));
             }
-            for (WorldState state : WorldState.values()) {
+            for (WorldState state : activeStates(famineStageCount)) {
                 if (!progression.containsKey(state)) {
                     warnings.add("states." + state.id() + " is missing: " + state.defaultName() + " never changes by roll");
                 }
@@ -142,14 +160,15 @@ public final class GeneratedConfig {
         if (!problems.isEmpty()) throw new ConfigException(FILE_NAME, problems);
 
         JsonObject generator = root.has("generator") && root.get("generator").isJsonObject() ? root.getAsJsonObject("generator") : new JsonObject();
-        return new GeneratedConfig(interval, initial, Collections.unmodifiableMap(progression),
+        return new GeneratedConfig(interval, famineStageCount, initial, Collections.unmodifiableMap(progression),
                 orDefault(string(generator.get("name")), "unknown"),
                 orDefault(string(generator.get("version")), "unknown"),
                 orDefault(string(generator.get("generated_at")), "unknown"),
                 sha256(json), warnings);
     }
 
-    private static List<Step> steps(WorldState from, JsonObject node, String path, List<String> problems) {
+    private static List<Step> steps(WorldState from, JsonObject node, String path, int famineStageCount,
+                                    List<String> problems) {
         JsonElement raw = node.get("progression");
         if (raw == null || !raw.isJsonArray()) {
             problems.add(path + ".progression must be a list");
@@ -182,7 +201,7 @@ public final class GeneratedConfig {
                     problems.add(tPath + " is not a state");
                     continue;
                 }
-                if (!from.canTransitionTo(target)) {
+                if (!from.canTransitionTo(target, famineStageCount)) {
                     problems.add(tPath + ": " + from.id() + " cannot transition to " + target.id());
                     continue;
                 }
@@ -219,6 +238,8 @@ public final class GeneratedConfig {
 
     public long rollIntervalSeconds() { return rollIntervalSeconds; }
     public long rollIntervalTicks() { return rollIntervalSeconds * TICKS_PER_SECOND; }
+    public int famineStageCount() { return famineStageCount; }
+    public List<WorldState> activeStates() { return activeStates(famineStageCount); }
     public WorldState initialState() { return initialState; }
     public Map<WorldState, List<Step>> progression() { return progression; }
     public String generatorName() { return generatorName; }
@@ -227,6 +248,19 @@ public final class GeneratedConfig {
     /** SHA-256 of the file contents, shown in /faf debug and webhook payloads. */
     public String sha256() { return sha256; }
     public List<String> warnings() { return warnings; }
+
+    private static boolean isActive(WorldState state, int famineStageCount) {
+        return !state.isFamine() || state.famineStage() <= famineStageCount;
+    }
+
+    private static List<WorldState> activeStates(int famineStageCount) {
+        List<WorldState> active = new ArrayList<>();
+        active.add(WorldState.PLENTY);
+        active.add(WorldState.BALANCE);
+        for (int stage = 1; stage <= famineStageCount; stage++) active.add(WorldState.famineStage(stage));
+        active.add(WorldState.BLIGHT);
+        return List.copyOf(active);
+    }
 
     // --- JSON helpers ----------------------------------------------------------------------------
 

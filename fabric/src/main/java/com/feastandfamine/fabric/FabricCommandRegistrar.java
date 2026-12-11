@@ -29,17 +29,21 @@ final class FabricCommandRegistrar {
         root.then(Commands.literal("help").executes(ctx -> run(context, ctx.getSource(), "help")));
 
         var state = Commands.literal("state")
-                .requires(src -> allowed(context, src, "state") || allowed(context, src, "state-set") || allowed(context, src, "state-advance"))
+            .requires(src -> allowed(context, src, "state") || allowed(context, src, "state-set")
+                || allowed(context, src, "state-advance") || allowed(context, src, "state-roll"))
                 .executes(ctx -> run(context, ctx.getSource(), "state"));
         state.then(Commands.literal("set")
                 .requires(src -> allowed(context, src, "state-set"))
                 .executes(ctx -> run(context, ctx.getSource(), "state", "set"))
                 .then(Commands.argument("state", StringArgumentType.word())
-                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(stateIds(), builder))
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(stateIds(context), builder))
                         .executes(ctx -> run(context, ctx.getSource(), "state", "set", StringArgumentType.getString(ctx, "state")))));
         state.then(Commands.literal("advance")
                 .requires(src -> allowed(context, src, "state-advance"))
                 .executes(ctx -> run(context, ctx.getSource(), "state", "advance")));
+            state.then(Commands.literal("roll")
+                .requires(src -> allowed(context, src, "state-roll"))
+                .executes(ctx -> run(context, ctx.getSource(), "state", "roll")));
         root.then(state);
 
         root.then(Commands.literal("info").requires(src -> allowed(context, src, "info"))
@@ -93,9 +97,10 @@ final class FabricCommandRegistrar {
         };
     }
 
-    private static List<String> stateIds() {
+    private static List<String> stateIds(Supplier<FafCommandHandler.Context> context) {
         List<String> ids = new ArrayList<>();
-        for (WorldState s : WorldState.values()) ids.add(s.id());
+        FafCommandHandler.Context current = context.get();
+        if (current != null) for (WorldState s : current.engine().activeStates()) ids.add(s.id());
         return ids;
     }
 }

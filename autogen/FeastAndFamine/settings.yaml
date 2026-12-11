@@ -1,0 +1,48 @@
+# Global Feast and Famine settings. Balancing and famine stage count are in generated_config.json.
+# This file is reloaded with /faf reload.
+
+debug: false
+
+scheduler:
+  enabled: true
+
+persistence:
+  autosave-seconds: 60
+
+permissions:
+  state: 0
+  info: 0
+  state-set: 2
+  state-advance: 2
+  state-roll: 2
+  reload: 3
+  debug: 3
+
+messages:
+  prefix: "&8[&6Feast &7& &cFamine&8]&r "
+
+announcements:
+  chat: true
+  title: true
+  subtitle: true
+  actionbar: false
+  sound: true
+  title-fade-in-ticks: 10
+  title-stay-ticks: 70
+  title-fade-out-ticks: 20
+
+join:
+  enabled: true
+  delay-ticks: 40
+  chat: true
+  actionbar: true
+  title: false
+  subtitle: false
+  sound: false
+
+bossbar:
+  enabled: true
+  progress: roll-timer
+
+effects:
+  apply-interval-seconds: 5
