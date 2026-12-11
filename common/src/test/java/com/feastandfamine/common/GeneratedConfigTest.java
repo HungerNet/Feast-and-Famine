@@ -111,7 +111,10 @@ class GeneratedConfigTest {
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse("[]"));
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("").replace("\"schema_version\": 2", "\"schema_version\": 1")));
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("").replace("60", "0")));
-        assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("").replace("\"balance\"}", "\"famine_9\"}")));
+        String inactiveInitialState = config("")
+                .replace("\"initial_state\": \"balance\"", "\"initial_state\": \"famine_3\"")
+                .replace("\"famine_stage_count\": 3", "\"famine_stage_count\": 2");
+        assertThrows(ConfigException.class, () -> GeneratedConfig.parse(inactiveInitialState));
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("\"drought\": {\"progression\": []}")));
         // steps must start at 0 and increase
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("""

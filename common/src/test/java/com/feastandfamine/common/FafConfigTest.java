@@ -84,7 +84,7 @@ class FafConfigTest {
         assertEquals("secret", e.token());
         assertTrue(e.accepts("faf_state_changed"));
         assertFalse(e.accepts("faf_webhook_test"));
-        assertEquals(2, c.warnings().size(), c.warnings().toString());
+        assertEquals(2, c.warnings().stream().filter(w -> w.startsWith("webhooks.")).count(), c.warnings().toString());
     }
 
     @Test

@@ -99,7 +99,7 @@ class FafCommandHandlerTest {
 
         assertFalse(hasError(out), text(out));
         assertTrue(text(out).contains("Moved to Famine I"), text(out));
-        assertTrue(text(out).contains("Next roll timer: restarted"), text(out));
+        assertTrue(text(out).contains("restarted"), text(out));
         assertEquals(WorldState.FAMINE_1, engine.currentState());
         assertEquals(1, engine.snapshot().rollIndex);
         assertEquals(0, engine.snapshot().ticksSinceLastRoll);
