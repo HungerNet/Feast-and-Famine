@@ -1,6 +1,7 @@
 package com.feastandfamine.common;
 
 import com.feastandfamine.common.config.GeneratedConfig;
+import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.engine.WorldStateEngine;
 import com.feastandfamine.common.persistence.StateStore;
 import com.feastandfamine.common.state.WorldState;
