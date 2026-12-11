@@ -193,8 +193,8 @@ The built jars are not kept in the repository. Rebuild them with BUILDING.md.
 5. **A paused server pauses progression.** This is by design (A5). With the 26.x default
    `pause-when-empty-seconds`, an empty server does not roll.
 6. **CI added.** `.github/workflows/build-and-test.yml` runs common tests, all five target builds
-   and real-server boots on pushes to `main`, pull requests and manual runs. Release publishing
-   remains separate and is not configured.
+   and real-server boots. When `run: true`, passing push or manual runs also create a GitHub Release
+   and attach all five JARs. Modrinth publishing is not configured.
 7. **Bot version not bumped.** `version.yaml` was left for the maintainers.
 8. **One pre-existing bot test fails** (`test_posts.py`, an emoji key), unrelated to this work.
 9. **OneDrive and IDE file locks** break in-place Gradle builds. Build from a copy outside OneDrive.
@@ -206,7 +206,7 @@ The built jars are not kept in the repository. Rebuild them with BUILDING.md.
 2. Join a test server with a client in each state and check the messages, boss bar, sounds,
    potion effects and drain. Most of this is configuration, so it is cheap to tune.
 3. Confirm the GPL-3.0-only metadata remains consistent when preparing a release.
-4. CI is in `.github/workflows/build-and-test.yml`; decide separately whether and how to add
-   release publishing.
+4. CI and GitHub Release publishing are in `.github/workflows/build-and-test.yml`; keep
+   `run: true` in `version.yaml` only for versions that should receive a release tag.
 5. Review and commit both repositories, and bump the bot's version when releasing.
 6. Optionally, fix the pre-existing `test_posts.py` emoji test in the bot.

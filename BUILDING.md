@@ -116,7 +116,8 @@ bound to 127.0.0.1, on port 25599, and the receiver uses port 18765.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: "1.0-dev.1"`) and a `run` flag reserved for a
-release pipeline, as in HungerBridge. GitHub Actions runs common tests, all five builds and
-real-server boot tests on pushes to `main`, pull requests and manual dispatch. Release publishing
-is not configured.
+`version.yaml` holds the version (`version: "1.0-dev.1"`) and a `run` flag for the release
+pipeline, as in HungerBridge. GitHub Actions runs common tests, all five builds and real-server
+boot tests on pushes to `main`, pull requests and manual dispatch. When `run: true`, a passing push
+or manual run creates a GitHub Release tagged `v<version>` and attaches the five
+`FeastAndFamine-fabric-<minecraft>-<version>.jar` artifacts. Modrinth publishing is not configured.
