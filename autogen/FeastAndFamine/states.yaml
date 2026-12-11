@@ -1,5 +1,5 @@
-# Per-state presentation and gameplay effects. Add famine_4 through famine_12 here when
-# scheduler.famine_stage_count in generated_config.json is increased.
+# Per-state presentation and gameplay effects for the fixed Plenty, Balance, Famine I-III,
+# and Blight states.
 # Text supports & colour codes and {prefix}, {state}, {state_plain}, {state_id},
 # {previous_state}, {stage}, {player}, and {next_roll} placeholders.
 states:

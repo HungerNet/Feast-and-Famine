@@ -1,4 +1,4 @@
-# Global Feast and Famine settings. Balancing and famine stage count are in generated_config.json.
+# Global Feast and Famine settings. Balancing is in generated_config.json.
 # This file is reloaded with /faf reload.
 
 debug: false

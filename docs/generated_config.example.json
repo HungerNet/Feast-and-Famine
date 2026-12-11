@@ -8,8 +8,7 @@
   },
   "scheduler": {
     "roll_interval_seconds": 1800,
-    "initial_state": "balance",
-    "famine_stage_count": 3
+    "initial_state": "balance"
   },
   "states": {
     "plenty": {

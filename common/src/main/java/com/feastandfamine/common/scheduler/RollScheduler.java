@@ -53,7 +53,7 @@ public final class RollScheduler {
             }
         }
         // Defence in depth: GeneratedConfig already rejects illegal targets.
-        if (target != null && !state.canTransitionTo(target, generated.famineStageCount())) target = null;
+        if (target != null && !state.canTransitionTo(target)) target = null;
         return new RollOutcome(rollIndex, state, target, u, step, rollsInState);
     }
 

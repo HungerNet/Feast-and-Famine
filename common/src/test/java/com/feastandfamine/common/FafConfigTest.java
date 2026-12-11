@@ -17,7 +17,7 @@ class FafConfigTest {
     void bundledTemplateIsValidAndConfiguresEveryStateIndependently(@TempDir Path dir) throws Exception {
         assertTrue(FafConfig.seed(dir, Logger.NOOP));
         assertFalse(FafConfig.seed(dir, Logger.NOOP), "an existing file is never overwritten");
-        FafConfig c = FafConfig.load(dir, 3);
+        FafConfig c = FafConfig.load(dir);
 
         assertTrue(c.warnings().isEmpty(), c.warnings().toString());
         assertFalse(c.debug());

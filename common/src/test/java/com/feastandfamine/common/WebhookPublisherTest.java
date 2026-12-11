@@ -86,7 +86,7 @@ class WebhookPublisherTest {
                     - { url: "http://127.0.0.1:%d/webhook", token: "%s" }
                 """.formatted(server.getAddress().getPort(), token));
         Files.writeString(config.resolve(GeneratedConfig.FILE_NAME),
-                "{\"schema_version\": 2, \"scheduler\": {\"roll_interval_seconds\": 60, \"famine_stage_count\": 3}, \"states\": {}}");
+                "{\"schema_version\": 2, \"scheduler\": {\"roll_interval_seconds\": 60}, \"states\": {}}");
         return new WorldStateEngine(config, new StateStore(root.resolve("world")), Logger.NOOP, Clock.systemUTC());
     }
 

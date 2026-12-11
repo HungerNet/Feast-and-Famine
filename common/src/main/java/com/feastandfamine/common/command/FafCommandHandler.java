@@ -150,7 +150,7 @@ public final class FafCommandHandler {
         out.add(FafMessage.detail("Version", ctx.modVersion()));
         out.add(FafMessage.detail("State", engine.displayName(state) + " (" + state.id() + stageSuffix(engine, state) + ")"));
         List<String> next = new ArrayList<>();
-        for (WorldState t : state.successors(engine.famineStageCount())) next.add(engine.displayName(t));
+        for (WorldState t : state.successors()) next.add(engine.displayName(t));
         out.add(FafMessage.detail("Can become", String.join(", ", next)));
         out.add(FafMessage.detail("Exhaustion", "x" + num(e.exhaustionMultiplier())));
         out.add(FafMessage.detail("Hunger drain", num(e.hungerDrainPerMinute()) + " exhaustion/min"));

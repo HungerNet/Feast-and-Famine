@@ -37,7 +37,7 @@ class FafCommandHandlerTest {
         Path config = root.resolve("config");
         FafConfig.seed(config, Logger.NOOP);
         Files.writeString(config.resolve("generated_config.json"), """
-                {"schema_version": 2, "scheduler": {"roll_interval_seconds": 600, "famine_stage_count": 3},
+                {"schema_version": 2, "scheduler": {"roll_interval_seconds": 600},
                  "states": {"balance": {"progression": [{"from_roll": 0, "transitions": {"famine_1": 1.0}}]}}}""");
         engine = new WorldStateEngine(config, new StateStore(root.resolve("world")), Logger.NOOP, Clock.systemUTC());
         engine.start();

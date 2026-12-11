@@ -1,7 +1,7 @@
 # Feast and Famine
 
 Feast and Famine is a server-side **Fabric** mod that gives the whole server one shared world
-state: **Plenty**, **Balance**, a configurable sequence of **Famine I–XII**, or **Blight**. The
+state: **Plenty**, **Balance**, **Famine I–III**, or **Blight**. The
 state changes on active server ticks, using probabilities from schema-v2 `generated_config.json`.
 Each active state has independent gameplay effects and presentation, and can notify Discord through
 the HungerNet Bot.
@@ -34,17 +34,15 @@ API is not needed. The mod is server-side only, so players join with a vanilla c
    so the state only changes with `/faf state set|advance|roll`.
 3. Run `/faf reload` or restart. `/faf info` shows the state and the time to the next roll.
 
-Set `FAMINE_STAGE_COUNT` (1–12) and `ROLL_INTERVAL_SECONDS` in the `CONFIG` section near the top of
+Set `ROLL_INTERVAL_SECONDS` in the `CONFIG` section near the top of
 `config_generator.py` to choose the number of famine tiers and roll interval. Its optimizer scores
 exact expected values across independent searches, then
 polishes the best candidate; final Monte Carlo runs are sanity checks only. Edit those constants
 to change targets, search settings, validation length, worker count, seed, initial world state, or
 output path, then run `python3 config_generator.py`.
 
-To add Famine IV, set `FAMINE_STAGE_COUNT = 4`, regenerate `generated_config.json`, and add a
-`famine_4:` block under `states:` in `states.yaml`. Configure each new tier independently there.
-When lowering the count, remove settings for inactive tiers and move the world to Balance before
-reloading. Missing active-state blocks use neutral defaults and produce a warning.
+The mod supports exactly three famine tiers: Famine I, Famine II, and Famine III. Adding
+new famine IDs is not supported. Missing state blocks use neutral defaults and produce a warning.
 
 ## World states
 
@@ -129,13 +127,12 @@ not the roll timer. `state roll` uses the next deterministic roll and restarts t
 | `config/FeastAndFamine/settings.yaml` | Global settings, scheduler toggle, permissions, display controls, persistence. |
 | `config/FeastAndFamine/states.yaml` | Per-state names, effects, announcements, join messages, boss-bar styles. |
 | `config/FeastAndFamine/webhooks.yaml` | Webhook endpoints and retry settings. |
-| `config/FeastAndFamine/generated_config.json` | Schema-v2 balancing data, roll interval, and famine-stage count. |
+| `config/FeastAndFamine/generated_config.json` | Schema-v2 balancing data and roll interval. |
 | `<world>/feastandfamine/state.json` | Saved state. Written atomically; the previous copy is kept as `state.json.bak`. |
 
 `/faf reload` is all-or-nothing. If any YAML or generated file is invalid, the previous
 configuration stays active and the problems are logged and shown to the sender. Reducing the
-famine-stage count while the world is in a tier that would be removed is rejected; move to Balance
-first. Existing `config.yaml` and schema-v1 generated files are intentionally unsupported: replace
+Existing `config.yaml` and schema-v1 generated files are intentionally unsupported: replace
 them with the new files and regenerate balancing data. If split YAML is invalid at startup, the mod
 uses neutral defaults for active states. If `state.json` is unreadable, the mod
 uses `state.json.bak`. If both are unreadable, it moves the broken file aside as

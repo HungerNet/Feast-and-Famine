@@ -135,32 +135,24 @@ public final class FafConfig {
         return copied;
     }
 
-    public static FafConfig load(Path file) throws IOException, ConfigException {
-        return parse(Files.readString(file, StandardCharsets.UTF_8));
-    }
-
-    public static FafConfig load(Path dir, int famineStageCount) throws IOException, ConfigException {
+    public static FafConfig load(Path dir) throws IOException, ConfigException {
         Map<Object, Object> combined = new LinkedHashMap<>();
         combined.putAll(yamlMap(Files.readString(dir.resolve(FILE_NAME), StandardCharsets.UTF_8), FILE_NAME));
         combined.putAll(yamlMap(Files.readString(dir.resolve(STATES_FILE_NAME), StandardCharsets.UTF_8), STATES_FILE_NAME));
         combined.putAll(yamlMap(Files.readString(dir.resolve(WEBHOOKS_FILE_NAME), StandardCharsets.UTF_8), WEBHOOKS_FILE_NAME));
-        return parseRoot(combined, famineStageCount);
+        return parseRoot(combined);
     }
 
     public static FafConfig defaults() {
-        return defaults(WorldState.DEFAULT_FAMINE_STAGES);
-    }
-
-    public static FafConfig defaults(int famineStageCount) {
         try {
-            return parseRoot(Map.of(), famineStageCount);
+            return parseRoot(Map.of());
         } catch (ConfigException e) {
             throw new IllegalStateException(e);
         }
     }
 
     public static FafConfig parse(String yamlText) throws ConfigException {
-        return parseRoot(yamlMap(yamlText, FILE_NAME), WorldState.DEFAULT_FAMINE_STAGES);
+        return parseRoot(yamlMap(yamlText, FILE_NAME));
     }
 
     private static Map<?, ?> yamlMap(String yamlText, String fileName) throws ConfigException {
@@ -175,10 +167,7 @@ public final class FafConfig {
         return rootMap;
     }
 
-    private static FafConfig parseRoot(Map<?, ?> rootMap, int famineStageCount) throws ConfigException {
-        if (famineStageCount < 1 || famineStageCount > WorldState.MAX_FAMINE_STAGES) {
-            throw new ConfigException(STATES_FILE_NAME, "famine_stage_count must be between 1 and " + WorldState.MAX_FAMINE_STAGES);
-        }
+    private static FafConfig parseRoot(Map<?, ?> rootMap) throws ConfigException {
         List<String> problems = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         YamlNode root = new YamlNode(rootMap, "", problems);
@@ -220,15 +209,10 @@ public final class FafConfig {
         for (Object key : statesNode.raw().keySet()) {
             WorldState state = WorldState.parse(String.valueOf(key)).orElse(null);
             if (state == null) problems.add("states." + key + " is not a supported state");
-            else if (state.isFamine() && state.famineStage() > famineStageCount) {
-                problems.add("states." + key + " is inactive for famine_stage_count " + famineStageCount);
-            }
         }
-        List<WorldState> activeStates = new ArrayList<>();
-        activeStates.add(WorldState.PLENTY);
-        activeStates.add(WorldState.BALANCE);
-        for (int stage = 1; stage <= famineStageCount; stage++) activeStates.add(WorldState.famineStage(stage));
-        activeStates.add(WorldState.BLIGHT);
+        List<WorldState> activeStates = List.of(
+                WorldState.PLENTY, WorldState.BALANCE, WorldState.FAMINE_1,
+                WorldState.FAMINE_2, WorldState.FAMINE_3, WorldState.BLIGHT);
         for (WorldState state : activeStates) {
             if (!statesNode.has(state.id())) {
                 states.put(state, StateSettings.defaults(state));

@@ -18,7 +18,7 @@ class GeneratedConfigTest {
         return """
                 {"schema_version": 2,
                  "generator": {"name": "config_generator.py", "version": "t", "generated_at": "now"},
-                 "scheduler": {"roll_interval_seconds": 60, "initial_state": "balance", "famine_stage_count": 3},
+                 "scheduler": {"roll_interval_seconds": 60, "initial_state": "balance"},
                  "states": {%s}}
                 """.formatted(states);
     }
@@ -34,22 +34,20 @@ class GeneratedConfigTest {
         assertEquals(64, g.sha256().length());
     }
 
-        @Test
-        void configuredTwoStageGraphMakesFamineTwoTerminal() throws Exception {
-                GeneratedConfig g = GeneratedConfig.parse("""
-                                {"schema_version": 2,
-                                 "scheduler": {"roll_interval_seconds": 300, "initial_state": "balance", "famine_stage_count": 2},
-                                 "states": {
-                                   "balance": {"progression": [{"from_roll": 0, "transitions": {"famine_1": 0.1}}]},
-                                   "famine_2": {"progression": [{"from_roll": 0, "transitions": {"blight": 0.2}}]}
-                                 }}
-                                """);
+    @Test
+    void fixedThreeStageGraphMakesFamineThreeTerminal() throws Exception {
+        GeneratedConfig g = GeneratedConfig.parse("""
+                {"schema_version": 2,
+                 "scheduler": {"roll_interval_seconds": 300, "initial_state": "balance"},
+                 "states": {
+                   "balance": {"progression": [{"from_roll": 0, "transitions": {"famine_1": 0.1}}]},
+                   "famine_2": {"progression": [{"from_roll": 0, "transitions": {"famine_3": 0.2}}]},
+                   "famine_3": {"progression": [{"from_roll": 0, "transitions": {"blight": 0.2}}]}
+                 }}
+                """);
 
-                assertEquals(2, g.famineStageCount());
-                assertEquals(List.of(WorldState.PLENTY, WorldState.BALANCE, WorldState.FAMINE_1,
-                                WorldState.FAMINE_2, WorldState.BLIGHT), g.activeStates());
-                assertEquals(0.2, g.stepFor(WorldState.FAMINE_2, 0).transitions().get(WorldState.BLIGHT));
-        }
+        assertEquals(0.2, g.stepFor(WorldState.FAMINE_3, 0).transitions().get(WorldState.BLIGHT));
+    }
 
         @Test
         void optimizerOutputIsValidWhenProvided() throws Exception {
@@ -111,10 +109,6 @@ class GeneratedConfigTest {
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse("[]"));
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("").replace("\"schema_version\": 2", "\"schema_version\": 1")));
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("").replace("60", "0")));
-        String inactiveInitialState = config("")
-                .replace("\"initial_state\": \"balance\"", "\"initial_state\": \"famine_3\"")
-                .replace("\"famine_stage_count\": 3", "\"famine_stage_count\": 2");
-        assertThrows(ConfigException.class, () -> GeneratedConfig.parse(inactiveInitialState));
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("\"drought\": {\"progression\": []}")));
         // steps must start at 0 and increase
         assertThrows(ConfigException.class, () -> GeneratedConfig.parse(config("""

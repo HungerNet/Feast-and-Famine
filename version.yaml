@@ -1,4 +1,4 @@
 run: true
-version: 1.0-dev.2
+version: 1.0-dev.3
 description: |
-  Loads generated_config.json (balancing) and settings.yaml, states.yaml, webhooks.yaml (customization)
+  Removed Famine stage count configurability

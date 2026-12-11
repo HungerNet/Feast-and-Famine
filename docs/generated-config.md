@@ -1,12 +1,12 @@
 # `generated_config.json` (schema version 2)
 
-This file is the balancing authority: roll interval, initial state, configured famine-stage count,
-and transition probabilities. It belongs in `config/FeastAndFamine/`. The mod reads these values
+This file is the balancing authority: roll interval, initial state, and transition probabilities
+for the fixed Plenty, Balance, Famine I-III, and Blight states. It belongs in `config/FeastAndFamine/`. The mod reads these values
 without recalculating or normalizing probabilities.
 
 Generate it with `python3 config_generator.py`. Edit the constants near the top of the script:
 `ROLL_INTERVAL_SECONDS` controls the active-tick interval (300 = 5 minutes, 900 = 15 minutes),
-`FAMINE_STAGE_COUNT` selects 1–12 famine tiers, and the target constants set average durations and
+The mod supports exactly three famine tiers. The target constants set average durations and
 Blights per 1,440 simulated active minutes. Durations and frequency are averages, not guarantees.
 The current optimizer does not target total famine-plus-Blight occupancy.
 
@@ -34,8 +34,7 @@ is 1,440 active minutes.
   },
   "scheduler": {
     "roll_interval_seconds": 900,
-    "initial_state": "balance",
-    "famine_stage_count": 2
+    "initial_state": "balance"
   },
   "states": {
     "plenty": {
@@ -77,7 +76,6 @@ missing state's progression with a warning; that state then never changes automa
 | `schema_version` | Required, exactly `2` | Rejects incompatible balancing formats. |
 | `scheduler.roll_interval_seconds` | Required positive integer | Active server time between rolls. |
 | `scheduler.initial_state` | Optional, defaults to `balance` | Must be active for the configured tier count. |
-| `scheduler.famine_stage_count` | Required integer, 1–12 | Number of sequential famine tiers. |
 | `states.<id>.progression` | Generated for each state | Ordered roll-count steps for transition probabilities. |
 | `progression[].from_roll` | Required; first is `0`, then strictly increasing | Selects the step after this many completed rolls in the state. |
 | `progression[].transitions` | Required object | Target state to probability for one roll. `{}` means always stay. |
@@ -95,13 +93,12 @@ missing state's progression with a warning; that state then never changes automa
 ## Validation and Reload
 
 The whole balancing file is rejected for an unsupported schema version, missing/invalid stage
-count or interval, inactive state IDs, illegal transitions, invalid probabilities, probabilities
+interval, unknown state IDs, illegal transitions, invalid probabilities, probabilities
 over 1, or unordered progression steps. Missing active-state progression is allowed but warns that
 the state will never change automatically.
 
 `/faf reload` validates `generated_config.json` and all three YAML files as one transaction. If a
-reload fails, the previously loaded files remain active. Reducing the stage count while currently
-in a tier that would be removed is rejected; move the world to Balance first. On startup, a saved
+reload fails, the previously loaded files remain active. On startup, a saved
 state whose stage is no longer active is reset to Balance and logged.
 
 Schema-v1 generated files and the old monolithic `config.yaml` are intentionally unsupported.

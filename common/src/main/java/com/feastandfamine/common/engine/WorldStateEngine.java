@@ -89,10 +89,10 @@ public final class WorldStateEngine {
             generated = null;
         }
         try {
-            config = readConfig(famineStageCount());
+            config = readConfig();
         } catch (IOException | ConfigException e) {
             logger.error("Split configuration could not be used, running with neutral defaults: " + e.getMessage());
-            config = FafConfig.defaults(famineStageCount());
+            config = FafConfig.defaults();
         }
         config.warnings().forEach(w -> logger.warn("Split configuration: " + w));
 
@@ -100,16 +100,6 @@ public final class WorldStateEngine {
         if (loaded.problem() != null) logger.error("Persisted state: " + loaded.problem());
         if (loaded.state() != null) {
             state = loaded.state();
-            if (!isActiveState(state.state, famineStageCount())) {
-                logger.warn("Persisted state " + state.state.id() + " is inactive for famine_stage_count "
-                        + famineStageCount() + "; resetting the world to Balance");
-                state.previousState = state.state;
-                state.state = WorldState.BALANCE;
-                state.rollsInState = 0;
-                state.stateEnteredTick = state.totalActiveTicks;
-                state.stateEnteredAt = now().toString();
-                state.lastTransitionCause = "config";
-            }
             logger.info("Resumed " + state.state.defaultName() + " (roll " + state.rollIndex + ", "
                     + state.ticksSinceLastRoll + " ticks into the current interval)"
                     + (loaded.source() == StateStore.LoadResult.Source.BACKUP ? " from the backup file" : ""));
@@ -150,7 +140,7 @@ public final class WorldStateEngine {
         if (!started) return Result.fail("Feast and Famine is not running");
         WorldState current = state.state;
         if (target == current) return Result.fail("The world is already in " + name(current));
-        if (!current.canTransitionTo(target, famineStageCount()) || !isActiveState(target, famineStageCount())) {
+        if (!current.canTransitionTo(target)) {
             return Result.fail(name(current) + " cannot move to " + name(target) + " (allowed: " + allowed(current) + ")");
         }
         Transition t = transition(target, Transition.Cause.COMMAND, actor, state.rollIndex);
@@ -160,7 +150,7 @@ public final class WorldStateEngine {
     /** {@code /faf state advance}: one step along the configured escalation path. */
     public Result advance(String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
-        Optional<WorldState> next = state.state.escalation(famineStageCount());
+        Optional<WorldState> next = state.state.escalation();
         if (next.isEmpty()) return Result.fail(name(state.state) + " is the final stage; it can only return to " + name(WorldState.BALANCE));
         return setState(next.get(), actor);
     }
@@ -182,15 +172,9 @@ public final class WorldStateEngine {
             logger.warn("Reload failed; keeping the previous configuration. " + e.getMessage());
             return new ReloadResult(false, messages);
         }
-        GeneratedConfig effectiveGenerated = newGenerated != null ? newGenerated : generated;
-        int newStageCount = effectiveGenerated == null ? WorldState.DEFAULT_FAMINE_STAGES : effectiveGenerated.famineStageCount();
-        if (state != null && !isActiveState(state.state, newStageCount)) {
-            messages.add("Move the current state to Balance before reducing famine_stage_count");
-            return new ReloadResult(false, messages);
-        }
         FafConfig newConfig;
         try {
-            newConfig = readConfig(newStageCount);
+            newConfig = readConfig();
         } catch (IOException | ConfigException e) {
             messages.add("Split configuration: " + e.getMessage());
             logger.warn("Reload failed; keeping the previous configuration. " + e.getMessage());
@@ -241,15 +225,10 @@ public final class WorldStateEngine {
     }
 
     public String displayName(WorldState s) { return config.state(s).displayName(); }
-    public int displayStage(WorldState s) { return s.displayStage(famineStageCount()); }
+    public int displayStage(WorldState s) { return s.displayStage(); }
     public List<WorldState> activeStates() {
-        if (generated != null) return generated.activeStates();
-        List<WorldState> states = new ArrayList<>();
-        states.add(WorldState.PLENTY);
-        states.add(WorldState.BALANCE);
-        for (int stage = 1; stage <= WorldState.DEFAULT_FAMINE_STAGES; stage++) states.add(WorldState.famineStage(stage));
-        states.add(WorldState.BLIGHT);
-        return List.copyOf(states);
+        return List.of(WorldState.PLENTY, WorldState.BALANCE, WorldState.FAMINE_1,
+                WorldState.FAMINE_2, WorldState.FAMINE_3, WorldState.BLIGHT);
     }
 
     // --- internals ------------------------------------------------------------------------------
@@ -328,8 +307,8 @@ public final class WorldStateEngine {
         }
     }
 
-    private FafConfig readConfig(int famineStageCount) throws IOException, ConfigException {
-        return FafConfig.load(configDir, famineStageCount);
+    private FafConfig readConfig() throws IOException, ConfigException {
+        return FafConfig.load(configDir);
     }
 
     private GeneratedConfig readGenerated() throws IOException, ConfigException {
@@ -344,17 +323,10 @@ public final class WorldStateEngine {
 
     private String allowed(WorldState s) {
         List<String> names = new ArrayList<>();
-        for (WorldState t : s.successors(famineStageCount())) names.add(name(t));
+        for (WorldState t : s.successors()) names.add(name(t));
         return String.join(", ", names);
     }
 
-    public int famineStageCount() {
-        return generated == null ? WorldState.DEFAULT_FAMINE_STAGES : generated.famineStageCount();
-    }
-
-    private static boolean isActiveState(WorldState state, int famineStageCount) {
-        return !state.isFamine() || state.famineStage() <= famineStageCount;
-    }
 
     private Instant now() {
         return clock.instant();
