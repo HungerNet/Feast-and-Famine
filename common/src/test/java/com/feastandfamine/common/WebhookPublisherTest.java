@@ -1,9 +1,7 @@
 package com.feastandfamine.common;
 
-import com.feastandfamine.common.config.GeneratedConfig;
-import com.feastandfamine.common.config.FafConfig;
-import com.feastandfamine.common.engine.WorldStateEngine;
-import com.feastandfamine.common.persistence.StateStore;
+import com.feastandfamine.common.config.ConfigLoader;
+import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.state.WorldState;
 import com.feastandfamine.common.webhook.WebhookPayloads;
 import com.feastandfamine.common.webhook.WebhookPublisher;
@@ -17,20 +15,21 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** The real publisher against a local HTTP receiver that authenticates like HungerCore's WebhookServer. */
 class WebhookPublisherTest {
 
-    record Received(String token, String contentType, JsonObject body) {}
+    record Received(String token, String contentType, JsonObject body) {
+        String event() { return body.get("event").getAsString(); }
+    }
 
     @TempDir Path root;
     HttpServer server;
@@ -40,7 +39,7 @@ class WebhookPublisherTest {
 
     static final WebhookPayloads.ServerInfo INFO = new WebhookPayloads.ServerInfo() {
         public String minecraftVersion() { return "26.3"; }
-        public String modVersion() { return "1.0-test"; }
+        public String modVersion() { return "2.0-test"; }
         public int playersOnline() { return 3; }
     };
 
@@ -72,105 +71,154 @@ class WebhookPublisherTest {
         server.stop(0);
     }
 
-    WorldStateEngine engine(String token) throws Exception {
-        Path config = root.resolve("config");
-        Files.createDirectories(config);
-        Files.writeString(config.resolve(FafConfig.STATES_FILE_NAME), "states: { famine_1: { display-name: \"Famine I\" } }\n");
-        Files.writeString(config.resolve(FafConfig.WEBHOOKS_FILE_NAME), """
-                webhooks:
-                  enabled: true
-                  server-id: smp
-                  max-attempts: 3
-                  retry-delay-seconds: 0
-                  endpoints:
-                    - { url: "http://127.0.0.1:%d/webhook", token: "%s" }
-                """.formatted(server.getAddress().getPort(), token));
-        Files.writeString(config.resolve(GeneratedConfig.FILE_NAME),
-                "{\"schema_version\": 2, \"scheduler\": {\"roll_interval_seconds\": 60}, \"states\": {}}");
-        return new WorldStateEngine(config, new StateStore(root.resolve("world")), Logger.NOOP, Clock.systemUTC());
+    String webhooks(String token, String events) {
+        return """
+                enabled: true
+                server-id: smp
+                max-attempts: 3
+                retry-delay-seconds: 0
+                endpoints:
+                  - { url: "http://127.0.0.1:%d/webhook", token: "%s", events: %s }
+                """.formatted(server.getAddress().getPort(), token, events);
     }
 
-    static void awaitCondition(java.util.function.BooleanSupplier condition) throws InterruptedException {
+    record Running(WorldEngine engine, WebhookPublisher publisher, TestWorld world) {}
+
+    Running start(String token, String events, String chances) throws Exception {
+        TestWorld w = new TestWorld(root).quick().write(ConfigLoader.WEBHOOKS, webhooks(token, events));
+        if (chances != null) w.quickChances(chances);
+        WorldEngine engine = w.engine(1);
+        WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
+        engine.addListener(publisher);
+        engine.start();
+        return new Running(engine, publisher, w);
+    }
+
+    static void await(BooleanSupplier condition) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!condition.getAsBoolean() && System.nanoTime() < deadline) Thread.sleep(20);
     }
 
+    Received event(String name) {
+        return received.stream().filter(r -> r.event().equals(name)).findFirst().orElseThrow(() -> new AssertionError(
+                "no " + name + " in " + received.stream().map(Received::event).toList()));
+    }
+
     @Test
     void stateChangeIsPostedWithTheHungerCoreTokenHeader() throws Exception {
-        WorldStateEngine engine = engine("good-token");
-        WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
-        engine.addListener(publisher);
-        engine.start();
-        assertTrue(engine.setState(WorldState.FAMINE_1, "Admin").ok());
-        awaitCondition(() -> received.size() == 1);
-        publisher.close(1_000);
+        Running run = start("good-token", "[]", null);
+        // Thirty quiet seconds (no evaluations, so no phase events), then an admin change.
+        run.world().write(ConfigLoader.SETTINGS, TestWorld.QUICK_SETTINGS + "world: { evaluations: false }\n");
+        assertTrue(run.engine().reload().ok());
+        TestWorld.ticks(run.engine(), 20 * 30);
+        assertTrue(run.engine().setState(WorldState.FAMINE_1, "strained", "Admin").ok());
+        await(() -> received.size() == 1);
+        run.publisher().close(1_000);
 
-        assertEquals(1, received.size());
+        assertEquals(1, received.size(), "the arrival phase travels inside faf_state_changed");
         Received r = received.get(0);
         assertEquals("good-token", r.token());
         assertTrue(r.contentType().startsWith("application/json"));
         JsonObject b = r.body();
         assertEquals("faf_state_changed", b.get("event").getAsString());
-        assertEquals(1, b.get("schema_version").getAsInt());
+        assertEquals(2, b.get("schema_version").getAsInt());
         assertEquals("smp", b.get("faf_id").getAsString());
         assertFalse(b.get("event_id").getAsString().isEmpty());
-        assertEquals("famine_1", b.getAsJsonObject("state").get("id").getAsString());
-        assertEquals("Famine I", b.getAsJsonObject("state").get("name").getAsString());
-        assertEquals(1, b.getAsJsonObject("state").get("famine_stage").getAsInt());
+        JsonObject world = b.getAsJsonObject("world");
+        assertEquals("famine_1", world.getAsJsonObject("state").get("id").getAsString());
+        assertEquals("Famine I", world.getAsJsonObject("state").get("name").getAsString());
+        assertEquals(1, world.getAsJsonObject("state").get("famine_stage").getAsInt());
+        assertTrue(world.getAsJsonObject("state").get("is_famine").getAsBoolean());
+        assertEquals("strained", world.getAsJsonObject("phase").get("id").getAsString());
+        assertEquals(1, world.getAsJsonObject("phase").get("index").getAsInt());
+        assertEquals(4, world.getAsJsonObject("phase").get("count").getAsInt());
+        assertEquals(0, world.get("state_age_seconds").getAsLong());
+        assertFalse(world.get("pending").getAsBoolean());
         assertEquals("balance", b.getAsJsonObject("previous_state").get("id").getAsString());
+        assertEquals(30, b.get("previous_state_lasted_seconds").getAsLong());
         assertEquals("worsened", b.get("direction").getAsString());
-        assertEquals("command", b.get("cause").getAsString());
+        assertEquals("admin-set", b.get("cause").getAsString());
         assertEquals("Admin", b.get("actor").getAsString());
-        assertEquals(60, b.getAsJsonObject("roll").get("interval_seconds").getAsLong());
+        assertFalse(b.get("message").getAsString().contains("&"), "plain text: " + b.get("message"));
+        assertFalse(b.get("phase_message").isJsonNull());
         assertTrue(b.getAsJsonObject("effects").has("exhaustion_multiplier"));
         assertEquals("26.3", b.getAsJsonObject("server").get("minecraft_version").getAsString());
         assertEquals(3, b.getAsJsonObject("server").get("players_online").getAsInt());
-        assertTrue(b.getAsJsonObject("generated_config").get("loaded").getAsBoolean());
-        assertEquals(1, publisher.deliveredCount());
+        assertEquals(1, run.publisher().deliveredCount());
+    }
+
+    @Test
+    void phasesAndWarningsAreSentWithoutRevealingTheFuture() throws Exception {
+        Running run = start("good-token", "[]", "{ famine_1: 100% }");
+        // An admin phase move (faf_phase_changed), then an evaluation that decides a change (warning).
+        run.engine().setState(WorldState.BALANCE, "stable", "Admin");
+        TestWorld.ticks(run.engine(), 20);
+        await(() -> received.size() == 2);
+
+        Received phase = event("faf_phase_changed");
+        JsonObject pb = phase.body();
+        assertEquals("settled", pb.getAsJsonObject("previous_phase").get("id").getAsString());
+        assertEquals("stable", pb.getAsJsonObject("world").getAsJsonObject("phase").get("id").getAsString());
+        assertEquals("Things are stable.", pb.get("message").getAsString(), "prefix and colours removed");
+        assertFalse(pb.get("silent").getAsBoolean());
+
+        JsonObject wb = event("faf_transition_warning").body();
+        assertTrue(wb.getAsJsonObject("world").get("pending").getAsBoolean());
+        assertEquals("balance", wb.getAsJsonObject("world").getAsJsonObject("state").get("id").getAsString());
+        String json = wb.toString();
+        assertFalse(json.contains("famine_1"), "a warning never names where the world is going: " + json);
+        for (String key : List.of("target", "delay", "chance", "next_state", "seconds_until")) {
+            assertFalse(json.contains(key), key + " leaks in " + json);
+        }
+        run.publisher().close(1_000);
+    }
+
+    @Test
+    void endpointsReceiveOnlyTheEventsTheyAskFor() throws Exception {
+        Running run = start("good-token", "[faf_state_changed]", null);
+        run.engine().setState(WorldState.BALANCE, "stable", "Admin");
+        run.engine().setPending(WorldState.PLENTY, null, "Admin");
+        run.engine().setState(WorldState.FAMINE_1, null, "Admin");
+        await(() -> received.size() == 1);
+        Thread.sleep(200);
+        run.publisher().close(1_000);
+        assertEquals(List.of("faf_state_changed"), received.stream().map(Received::event).toList());
     }
 
     @Test
     void transientFailuresAreRetried() throws Exception {
         failuresBeforeSuccess.set(2);
-        WorldStateEngine engine = engine("good-token");
-        WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
-        engine.addListener(publisher);
-        engine.start();
-        engine.advance("Admin");
-        awaitCondition(() -> received.size() == 1);
-        publisher.close(1_000);
+        Running run = start("good-token", "[]", null);
+        run.engine().setState(WorldState.PLENTY, null, "Admin");
+        await(() -> received.size() == 1);
+        run.publisher().close(1_000);
         assertEquals(3, requests.get());
         assertEquals(1, received.size());
     }
 
     @Test
     void rejectedTokensAreNotRetried() throws Exception {
-        WorldStateEngine engine = engine("wrong-token");
-        WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
-        engine.addListener(publisher);
-        engine.start();
-        engine.advance("Admin");
-        awaitCondition(() -> publisher.failedCount() == 1);
-        publisher.close(1_000);
+        Running run = start("wrong-token", "[]", null);
+        run.engine().setState(WorldState.PLENTY, null, "Admin");
+        await(() -> run.publisher().failedCount() == 1);
+        run.publisher().close(1_000);
         assertEquals(1, requests.get());
-        assertTrue(publisher.lastResult().contains("HTTP 401"), publisher.lastResult());
+        assertTrue(run.publisher().lastResult().contains("HTTP 401"), run.publisher().lastResult());
     }
 
     @Test
     void testEventAndDisabledWebhooks() throws Exception {
-        WorldStateEngine engine = engine("good-token");
-        WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
-        engine.addListener(publisher);
-        engine.start();
-        assertEquals(1, publisher.sendTest("Admin"));
-        awaitCondition(() -> received.size() == 1);
-        assertEquals("faf_webhook_test", received.get(0).body().get("event").getAsString());
+        Running run = start("good-token", "[]", null);
+        assertEquals(1, run.publisher().sendTest("Admin"));
+        await(() -> received.size() == 1);
+        assertEquals("faf_webhook_test", received.get(0).event());
+        assertEquals("balance", received.get(0).body().getAsJsonObject("world").getAsJsonObject("state").get("id").getAsString());
 
-        Files.writeString(root.resolve("config/webhooks.yaml"), "webhooks: { enabled: false }\n");
-        assertTrue(engine.reload().ok());
-        engine.advance("Admin");
-        assertEquals(0, publisher.sendTest("Admin"));
-        publisher.close(1_000);
+        run.world().write(ConfigLoader.WEBHOOKS, "enabled: false\n");
+        assertTrue(run.engine().reload().ok());
+        run.engine().setState(WorldState.PLENTY, null, "Admin");
+        assertEquals(0, run.publisher().sendTest("Admin"));
+        run.publisher().close(1_000);
         assertEquals(1, received.size(), "nothing is sent once webhooks are disabled");
     }
 }

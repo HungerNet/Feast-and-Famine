@@ -38,34 +38,16 @@ class WorldStateTest {
     }
 
     @Test
-    void escalationFollowsTheValidGraph() {
-        assertEquals(Optional.of(BALANCE), PLENTY.escalation());
-        assertEquals(Optional.of(FAMINE_1), BALANCE.escalation());
-        assertEquals(Optional.of(FAMINE_2), FAMINE_1.escalation());
-        assertEquals(Optional.of(FAMINE_3), FAMINE_2.escalation());
-        assertEquals(Optional.of(BLIGHT), FAMINE_3.escalation());
-        assertEquals(Optional.empty(), BLIGHT.escalation());
-        for (WorldState s : values()) s.escalation().ifPresent(next -> assertTrue(s.canTransitionTo(next)));
-    }
-
-    @Test
     void famineStages() {
         assertEquals(0, PLENTY.famineStage());
         assertEquals(0, BALANCE.famineStage());
         assertEquals(1, FAMINE_1.famineStage());
         assertEquals(2, FAMINE_2.famineStage());
         assertEquals(3, FAMINE_3.famineStage());
-        assertEquals(0, BLIGHT.famineStage());
+        assertEquals(4, BLIGHT.famineStage());
         assertTrue(FAMINE_2.isFamine());
         assertFalse(BLIGHT.isFamine());
     }
-
-    @Test
-    void blightDisplayStageFollowsConfiguredFamineCount() {
-        assertEquals(4, BLIGHT.displayStage());
-        assertFalse(BLIGHT.isFamine());
-    }
-
 
     @Test
     void parsesIdsNamesAndAliases() {
@@ -75,7 +57,7 @@ class WorldStateTest {
         assertEquals(Optional.of(FAMINE_1), WorldState.parse("famine1"));
         assertEquals(Optional.of(FAMINE_2), WorldState.parse("Famine II"));
         assertEquals(Optional.of(PLENTY), WorldState.parse(" Plenty "));
-        assertEquals(Optional.empty(), WorldState.parse("famine_4"));
+        assertTrue(WorldState.parse("famine_4").isEmpty());
         assertTrue(WorldState.parse(null).isEmpty());
     }
 }

@@ -1,8 +1,27 @@
+# Gradle
 .gradle/
-**/build/
-boot-server/
-/config/
-/generated_config.json
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/launch.json
+*.code-workspace
+out/
+bin/
+
+# Loom / runtime
+run/
+*.log
+
+# Python (generator/)
 __pycache__/
-*.py[cod]
+*.pyc
 .venv/
+generator/.packages/
+
+# Boot test (ci/boot_test.py)
+boot-server/
+ci/boottest-mod/*.jar

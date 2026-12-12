@@ -1,0 +1,32 @@
+{
+  // Feast & Famine generator. Opening generator/generate.py or generator/analyze.py and pressing
+  // Run works too; these entries just put both modes in the Run and Debug list.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Generator: Generate (writes the config)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/generator/generate.py",
+      "cwd": "${workspaceFolder}/generator",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Generator: Analyze (read only)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/generator/analyze.py",
+      "cwd": "${workspaceFolder}/generator",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Generator: Tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "unittest",
+      "args": ["discover", "-s", "tests"],
+      "cwd": "${workspaceFolder}/generator",
+      "console": "integratedTerminal"
+    }
+  ]
+}

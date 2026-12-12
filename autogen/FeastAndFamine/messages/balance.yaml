@@ -1,0 +1,53 @@
+# Balance: what this state SAYS. (How it behaves is in states/balance.yaml.)
+# Message format and placeholders are explained in messages/general.yaml.
+#
+# arrival   when the world enters Balance
+# join      to a player who joins during Balance
+# bossbar   text: the boss bar. pending: the boss bar while a change is coming ("" = use text)
+# phases    per phase id (from states/balance.yaml): shown when the world enters that phase
+# warning   messages: a change has been decided and comes soon. These are only ever sent for a
+#           real change, but they should not give away where the world is going.
+#           sound: played with a warning that has no sound of its own.
+#           toward: optional warnings for one destination only, e.g. famine_1: [ "..." ].
+#                   Use them if you WANT players to sense what is coming.
+
+arrival:
+  chat: "{prefix}&fThe land finds its footing again. The world returns to {state}&f."
+  title: "{state}"
+  subtitle: "&7The land is at peace"
+  sound: { id: "minecraft:block.note_block.chime", volume: 1.0, pitch: 1.0 }
+
+join:
+  chat: "{prefix}&7The world is in {state}&7, {phase}&7, and has been for {age}. &8{phase_message}"
+  actionbar: "{state} &8· {phase}"
+
+bossbar:
+  text: "{state} &8· {phase}"
+  pending: "{state} &8· &eSomething is changing"
+
+phases:
+  settled:
+    - "{prefix}&7The realm is settled."
+    - "{prefix}&7Life proceeds without disruption."
+    - "{prefix}&7Fields are tended, stores are counted, and no one worries much."
+  stable:
+    - "{prefix}&7The seasons keep their promises, for now."
+    - "{prefix}&7Markets are busy. Nothing seems out of place."
+  restless:
+    - "{prefix}&7The weather is hard to read. Farmers glance at the sky more often."
+    - "{prefix}&7Prices waver at the market. Nobody can say why."
+    - "{prefix}&7Old-timers say the land is restless."
+  uncertain:
+    - "{prefix}&7The calm feels thinner than it did."
+    - "{prefix}&7Some expect a rich harvest. Others are hoarding. Both are guessing."
+  crossroads:
+    - "{prefix}&fThe realm stands at a crossroads."
+    - "{prefix}&fChange hangs heavily over the land."
+    - "{prefix}&fThe old equilibrium begins to fracture."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThe air turns strange. Something is about to change.", actionbar: "&eSomething is about to change" }
+    - { chat: "{prefix}&eA hush falls over the fields. The balance is about to break.", actionbar: "&eThe balance is about to break" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 1.0 }
+  toward: {}

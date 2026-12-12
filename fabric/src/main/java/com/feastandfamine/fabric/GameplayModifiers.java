@@ -1,6 +1,6 @@
 package com.feastandfamine.fabric;
 
-import com.feastandfamine.common.config.FafConfig;
+import com.feastandfamine.common.config.Effects;
 
 /**
  * The active state's food effects, read by {@code FoodDataMixin} on the hot path. Updated by the
@@ -8,14 +8,14 @@ import com.feastandfamine.common.config.FafConfig;
  */
 public final class GameplayModifiers {
 
-    private static volatile FafConfig.Effects current = FafConfig.Effects.NEUTRAL;
+    private static volatile Effects current = Effects.NEUTRAL;
     /** Set while the mod itself adds passive hunger drain, which is not scaled again. Server thread only. */
     private static boolean bypassExhaustion;
 
     private GameplayModifiers() {}
 
-    static void set(FafConfig.Effects effects) {
-        current = effects == null ? FafConfig.Effects.NEUTRAL : effects;
+    static void set(Effects effects) {
+        current = effects == null ? Effects.NEUTRAL : effects;
     }
 
     static void runUnscaled(Runnable action) {

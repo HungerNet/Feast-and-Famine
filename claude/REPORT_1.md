@@ -25,12 +25,11 @@ registers nothing. When on, it turns those webhooks into configurable Discord em
   to the bot's real webhook app, and exact resume after restart.
 
 **Still open:**
-1. Tune the optimized target values against live gameplay. The full default run completed in
-   114.23 seconds and hit its exact expected targets closely, but this does not replace observing
-   the real server balance.
+1. Confirm the real `config_generator.py` schema. It was not in any repository, so this
+   project defines the contract.
 2. Observe the player-facing output (titles, boss bar, sounds, potion effects) with a real
    client.
-3. Run the new generated-config Java parser integration in CI's JDK-enabled environment.
+3. Decide the license.
 
 Nothing was committed.
 
@@ -76,7 +75,7 @@ All are recorded in PLAN.md §2.
 
 | # | Assumption |
 |---|---|
-| A1 | At implementation time the generator was unavailable, so the schema was defined here (`docs/generated-config.md`, with an example). It has since been adapted to emit that schema; without generated data the scheduler is inactive, but commands work. |
+| A1 | `config_generator.py` does not exist in any repository. The `generated_config.json` schema is defined here (`docs/generated-config.md`, with an example). Without the file the scheduler is inactive, but commands work. |
 | A2 | "1.26.1.2, 1.26.2, 1.26.3" means Minecraft **26.1.2, 26.2, 26.3**, the versions HungerBridge targets. |
 | A3 | The target selector is `FAF_TARGET`, mirroring `HB_TARGET`. |
 | A4 | The file is named `config.yaml`, not `.yml`, matching HungerBridge's files. |
@@ -133,7 +132,7 @@ All are recorded in PLAN.md §2.
 | The mod never normalizes probabilities; whatever is left over means "stay" | This is a hard requirement. Invalid files are rejected loudly instead of being "fixed". |
 | Webhooks: async, bounded retries, no retry on 4xx except 408/429, with `event_id` | The server thread never blocks, and a bad token does not cause retry storms. |
 | Bot routing via `faf-id` + per-guild channel table | Mirrors the existing Oxide integration, so the bot is not redesigned. |
-| License metadata | The repository now includes GPL-3.0 text; the mod metadata should identify it as GPL-3.0-only. |
+| No LICENSE file added | HungerBridge's LICENSE is GPL-3.0, but its `fabric.mod.json` says MIT. Copying either would be a guess. |
 | The bot's PLAN.md was left unchanged | It is the bot's rewrite plan. The integration is planned and recorded in the mod's PLAN.md. |
 
 ## Validation
@@ -181,32 +180,32 @@ The built jars are not kept in the repository. Rebuild them with BUILDING.md.
 
 ## Risks and Open Issues
 
-1. **Generator integration added.** `config_generator.py` emits schema-v1 tables, validates its
-   own output, and CI feeds a deterministic generated file through the Java parser.
+1. **The generator schema is assumed.** `config_generator.py` was not available. If it emits a
+   different format, the mod rejects the file loudly; it does not misread it. Align the
+   generator with `docs/generated-config.md`, or adapt `GeneratedConfig`, which is the only
+   parser.
 2. **Player-facing output has not been seen by a client.** Titles, subtitles, actionbar, boss
    bar, sounds, join messages, potion effects, passive drain and the regeneration hook are
    compiled and applied (their mixin targets resolved at boot) but were not observed.
-3. **License metadata.** The root license is GPL-3.0-only; all five `fabric.mod.json` files need
-   to declare it.
+3. **No license.** The owner must choose one (see Decisions).
 4. **Webhooks are not persisted.** A delivery still retrying when the server stops is dropped
    after a 2-second grace period. Receivers also need to drop duplicates by `event_id`.
 5. **A paused server pauses progression.** This is by design (A5). With the 26.x default
    `pause-when-empty-seconds`, an empty server does not roll.
-6. **CI added.** `.github/workflows/build-and-test.yml` runs common tests, all five target builds
-   and real-server boots. When `run: true`, passing push or manual runs also create a GitHub Release
-   and attach all five JARs. Modrinth publishing is not configured.
+6. **No CI workflow yet.** `ci/boot_test.py` runs locally. A GitHub Actions matrix like
+   HungerBridge's was not added.
 7. **Bot version not bumped.** `version.yaml` was left for the maintainers.
 8. **One pre-existing bot test fails** (`test_posts.py`, an emoji key), unrelated to this work.
 9. **OneDrive and IDE file locks** break in-place Gradle builds. Build from a copy outside OneDrive.
 
 ## Recommendations
 
-1. Review the optimizer's target values against live gameplay; its output is now schema-validated
-   and parser-tested, but playtesting is still needed to tune balance.
+1. Confirm or adapt the `generated_config.json` contract with the `config_generator.py` author,
+   then add one real generated file to the mod's tests.
 2. Join a test server with a client in each state and check the messages, boss bar, sounds,
    potion effects and drain. Most of this is configuration, so it is cheap to tune.
-3. Confirm the GPL-3.0-only metadata remains consistent when preparing a release.
-4. CI and GitHub Release publishing are in `.github/workflows/build-and-test.yml`; keep
-   `run: true` in `version.yaml` only for versions that should receive a release tag.
+3. Choose and add a LICENSE, and set `license` in each `fabric.mod.json`.
+4. Add `.github/workflows/build-and-release.yml` modelled on HungerBridge's:
+   `:common:test`, the 5-target build matrix, and `ci/boot_test.py` per target.
 5. Review and commit both repositories, and bump the bot's version when releasing.
 6. Optionally, fix the pre-existing `test_posts.py` emoji test in the bot.

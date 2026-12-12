@@ -5,8 +5,9 @@ import com.feastandfamine.common.FafLogger;
 import com.feastandfamine.common.Logger;
 import com.feastandfamine.common.command.FafCommandHandler;
 import com.feastandfamine.common.engine.EngineListener;
-import com.feastandfamine.common.engine.WorldStateEngine;
+import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.persistence.StateStore;
+import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.webhook.WebhookPayloads;
 import com.feastandfamine.common.webhook.WebhookPublisher;
 import net.fabricmc.api.DedicatedServerModInitializer;
@@ -22,9 +23,9 @@ import java.time.Clock;
  * Fabric entry point. Lifecycle hooks come from {@code MinecraftServerMixin} and
  * {@code PlayerListMixin}, so the mod depends on Fabric Loader only (like HungerBridge).
  *
- * <p>Files: {@code config/FeastAndFamine/settings.yaml}, {@code states.yaml},
- * {@code webhooks.yaml}, and {@code generated_config.json};
- * the world state lives with the world in {@code <world>/feastandfamine/state.json}.
+ * <p>Files: the configuration folder {@code config/FeastAndFamine/} (settings.yaml, webhooks.yaml,
+ * states/, messages/); with the world, {@code <world>/feastandfamine/state.json} and
+ * {@code players.json} (each player's {@code /faf settings}).
  */
 public final class FeastAndFamineFabric implements DedicatedServerModInitializer {
 
@@ -34,8 +35,9 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
     private static final Logger LOG = new FafLogger(() -> debug);
 
     private static MinecraftServer mcServer;
-    private static WorldStateEngine engine;
+    private static WorldEngine engine;
     private static WebhookPublisher webhooks;
+    private static PlayerSettings players;
     private static PlayerDisplay display;
     private static EffectApplier effects;
     private static volatile FafCommandHandler.Context context;
@@ -55,13 +57,16 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
 
-        engine = new WorldStateEngine(configDir, new StateStore(stateDir), LOG, Clock.systemUTC());
+        engine = new WorldEngine(configDir, new StateStore(stateDir), LOG, Clock.systemUTC());
         webhooks = new WebhookPublisher(engine, new WebhookPayloads.ServerInfo() {
             @Override public String minecraftVersion() { return server.getServerVersion(); }
             @Override public String modVersion() { return modVersion; }
             @Override public int playersOnline() { return server.getPlayerList().getPlayerCount(); }
         }, LOG);
-        display = new PlayerDisplay(server, engine, LOG);
+        WorldEngine e = engine;
+        players = new PlayerSettings(stateDir, () -> e.config().settings().playerDefaults(), LOG);
+        players.load();
+        display = new PlayerDisplay(server, engine, players, LOG);
         effects = new EffectApplier(server, engine, LOG);
         engine.addListener(new EngineListener() {
             @Override
@@ -76,20 +81,22 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
         engine.start();
         GameplayModifiers.set(engine.currentEffects());
 
-        context = new FafCommandHandler.Context(engine, webhooks, modVersion);
+        context = new FafCommandHandler.Context(engine, webhooks, players, modVersion);
         registerCommands(server);
         LOG.info("Enabled (fabric, Minecraft " + server.getServerVersion() + ", Feast and Famine " + modVersion
                 + "); world state: " + engine.displayName(engine.currentState())
-                + (engine.schedulerActive() ? "" : " (automatic rolls inactive)"));
+                + " / " + engine.currentPhase().name()
+                + (engine.evaluationsActive() ? "" : engine.usingFallbackConfig()
+                        ? " (configuration not loaded: the world holds still)" : " (evaluations off in settings.yaml)"));
     }
 
     /** Called by the mixin at the end of every server tick. */
     public static void onServerTick() {
-        WorldStateEngine e = engine;
-        if (e == null) return;
+        WorldEngine running = engine;
+        if (running == null) return;
         try {
-            e.tick();
-            GameplayModifiers.set(e.currentEffects());
+            running.tick();
+            GameplayModifiers.set(running.currentEffects());
             display.tick();
             effects.tick();
         } catch (RuntimeException ex) {
@@ -121,6 +128,7 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
         engine = null;
         webhooks = null;
         display = null;
+        players = null;
         effects = null;
         mcServer = null;
     }
@@ -137,8 +145,12 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
 
     private static void registerCommands(MinecraftServer server) {
         var dispatcher = server.getCommands().getDispatcher();
-        FabricCommandRegistrar.register(dispatcher, () -> context, CommandConstants.ROOT);
-        FabricCommandRegistrar.register(dispatcher, () -> context, CommandConstants.ALIAS);
+        Runnable settingChanged = () -> {
+            PlayerDisplay d = display;
+            if (d != null) d.onPlayerSettingChanged();
+        };
+        FabricCommandRegistrar.register(dispatcher, () -> context, settingChanged, CommandConstants.ROOT);
+        FabricCommandRegistrar.register(dispatcher, () -> context, settingChanged, CommandConstants.ALIAS);
     }
 
     public static MinecraftServer getServer() {

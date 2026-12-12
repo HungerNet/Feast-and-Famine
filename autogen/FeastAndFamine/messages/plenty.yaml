@@ -1,0 +1,40 @@
+# Plenty: what this state SAYS. (How it behaves is in states/plenty.yaml.)
+# Sections are explained in messages/balance.yaml; format and placeholders in messages/general.yaml.
+
+arrival:
+  chat: "{prefix}&aThe harvest is bountiful. The world enters {state}&a."
+  title: "{state}"
+  subtitle: "&7Food is plentiful and nourishing"
+  sound: { id: "minecraft:entity.player.levelup", volume: 1.0, pitch: 1.2 }
+
+join:
+  chat: "{prefix}&7The world enjoys {state}&7, {phase}&7, and has for {age}. &8{phase_message}"
+  actionbar: "{state} &8· {phase}"
+
+bossbar:
+  text: "{state} &8· {phase}"
+  pending: "{state} &8· &eThe good times are shifting"
+
+phases:
+  abundant:
+    - "{prefix}&aGranaries overflow. Every table is full."
+    - "{prefix}&aOrchards bend under their own fruit."
+  prosperous:
+    - "{prefix}&7Trade is brisk and bellies are full."
+    - "{prefix}&7Children grow fat on honey and bread."
+  waning:
+    - "{prefix}&7The surplus is being eaten faster than it grows."
+    - "{prefix}&7The feasts are a little smaller than they were."
+  fading:
+    - "{prefix}&7The abundance is fading. People still eat well, but they have started to notice."
+    - "{prefix}&7Fewer carts arrive at market each morning."
+  fragile:
+    - "{prefix}&aThe good times feel fragile."
+    - "{prefix}&aPlenty lingers, but it would not take much to end it."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThe wind shifts over the fields. The good times are about to change.", actionbar: "&eThe good times are about to change" }
+    - { chat: "{prefix}&eA chill runs through the orchards. Something is coming.", actionbar: "&eSomething is coming" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 1.1 }
+  toward: {}

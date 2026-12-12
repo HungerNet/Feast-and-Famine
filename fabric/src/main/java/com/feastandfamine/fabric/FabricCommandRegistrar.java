@@ -2,49 +2,84 @@ package com.feastandfamine.fabric;
 
 import com.feastandfamine.common.command.CommandSender;
 import com.feastandfamine.common.command.FafCommandHandler;
+import com.feastandfamine.common.config.Phase;
+import com.feastandfamine.common.config.StateDefinition;
 import com.feastandfamine.common.message.FafMessage;
+import com.feastandfamine.common.player.PlayerSetting;
 import com.feastandfamine.common.state.WorldState;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
  * Brigadier tree for {@code /feastandfamine} and {@code /faf}. Each branch is hidden from players
  * below its configured operator level, and {@link FafCommandHandler} checks again when it runs
  * (so a reload that raises a level applies immediately). All logic lives in the handler.
+ *
+ * <pre>
+ * /faf [help]
+ * /faf state [query]
+ * /faf state set &lt;state&gt; [phase]
+ * /faf state next [query] | set &lt;state&gt; [phase] | roll | clear
+ * /faf settings [&lt;setting&gt; [true|false]]
+ * /faf info | reload | debug [evaluate|webhook]
+ * </pre>
  */
 final class FabricCommandRegistrar {
 
     private FabricCommandRegistrar() {}
 
-    static void register(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<FafCommandHandler.Context> context, String name) {
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher, Supplier<FafCommandHandler.Context> context,
+                         Runnable onSettingChanged, String name) {
         var root = Commands.literal(name).executes(ctx -> run(context, ctx.getSource(), "help"));
         root.then(Commands.literal("help").executes(ctx -> run(context, ctx.getSource(), "help")));
 
         var state = Commands.literal("state")
-            .requires(src -> allowed(context, src, "state") || allowed(context, src, "state-set")
-                || allowed(context, src, "state-advance") || allowed(context, src, "state-roll"))
-                .executes(ctx -> run(context, ctx.getSource(), "state"));
-        state.then(Commands.literal("set")
-                .requires(src -> allowed(context, src, "state-set"))
-                .executes(ctx -> run(context, ctx.getSource(), "state", "set"))
-                .then(Commands.argument("state", StringArgumentType.word())
-                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(stateIds(context), builder))
-                        .executes(ctx -> run(context, ctx.getSource(), "state", "set", StringArgumentType.getString(ctx, "state")))));
-        state.then(Commands.literal("advance")
-                .requires(src -> allowed(context, src, "state-advance"))
-                .executes(ctx -> run(context, ctx.getSource(), "state", "advance")));
-            state.then(Commands.literal("roll")
-                .requires(src -> allowed(context, src, "state-roll"))
-                .executes(ctx -> run(context, ctx.getSource(), "state", "roll")));
+                .requires(src -> allowed(context, src, "state-query") || allowed(context, src, "state-set")
+                        || allowed(context, src, "state-next"))
+                .executes(ctx -> run(context, ctx.getSource(), "state", "query"));
+        state.then(Commands.literal("query").requires(src -> allowed(context, src, "state-query"))
+                .executes(ctx -> run(context, ctx.getSource(), "state", "query")));
+        state.then(withStateAndPhase(Commands.literal("set").requires(src -> allowed(context, src, "state-set"))
+                .executes(ctx -> run(context, ctx.getSource(), "state", "set")), context, "state", "set"));
+
+        var next = Commands.literal("next").requires(src -> allowed(context, src, "state-next"))
+                .executes(ctx -> run(context, ctx.getSource(), "state", "next", "query"));
+        next.then(Commands.literal("query").executes(ctx -> run(context, ctx.getSource(), "state", "next", "query")));
+        next.then(withStateAndPhase(Commands.literal("set").executes(ctx -> run(context, ctx.getSource(), "state", "next", "set")),
+                context, "state", "next", "set"));
+        next.then(Commands.literal("roll").executes(ctx -> run(context, ctx.getSource(), "state", "next", "roll")));
+        next.then(Commands.literal("clear").executes(ctx -> run(context, ctx.getSource(), "state", "next", "clear")));
+        state.then(next);
         root.then(state);
+
+        SuggestionProvider<CommandSourceStack> settingKeys = (ctx, builder) -> SharedSuggestionProvider.suggest(settingKeys(), builder);
+        root.then(Commands.literal("settings").requires(src -> allowed(context, src, "settings"))
+                .executes(ctx -> run(context, ctx.getSource(), "settings"))
+                .then(Commands.argument("setting", StringArgumentType.word()).suggests(settingKeys)
+                        .executes(ctx -> run(context, ctx.getSource(), "settings", StringArgumentType.getString(ctx, "setting")))
+                        .then(Commands.argument("value", BoolArgumentType.bool())
+                                .executes(ctx -> {
+                                    int result = run(context, ctx.getSource(), "settings", StringArgumentType.getString(ctx, "setting"),
+                                            Boolean.toString(BoolArgumentType.getBool(ctx, "value")));
+                                    onSettingChanged.run();
+                                    return result;
+                                }))));
 
         root.then(Commands.literal("info").requires(src -> allowed(context, src, "info"))
                 .executes(ctx -> run(context, ctx.getSource(), "info")));
@@ -53,11 +88,32 @@ final class FabricCommandRegistrar {
 
         var debug = Commands.literal("debug").requires(src -> allowed(context, src, "debug"))
                 .executes(ctx -> run(context, ctx.getSource(), "debug"));
-        debug.then(Commands.literal("roll").executes(ctx -> run(context, ctx.getSource(), "debug", "roll")));
+        debug.then(Commands.literal("evaluate").executes(ctx -> run(context, ctx.getSource(), "debug", "evaluate")));
         debug.then(Commands.literal("webhook").executes(ctx -> run(context, ctx.getSource(), "debug", "webhook")));
         root.then(debug);
 
         dispatcher.register(root);
+    }
+
+    /** Adds {@code <state> [phase]} below a literal, running the handler with {@code prefix}. */
+    private static LiteralArgumentBuilder<CommandSourceStack> withStateAndPhase(LiteralArgumentBuilder<CommandSourceStack> literal,
+                                                                                Supplier<FafCommandHandler.Context> context,
+                                                                                String... prefix) {
+        RequiredArgumentBuilder<CommandSourceStack, String> stateArg = Commands.argument("state", StringArgumentType.word())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(stateIds(), builder))
+                .executes(ctx -> run(context, ctx.getSource(), args(prefix, StringArgumentType.getString(ctx, "state"))));
+        stateArg.then(Commands.argument("phase", StringArgumentType.word())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(phaseRefs(context, ctx), builder))
+                .executes(ctx -> run(context, ctx.getSource(),
+                        args(prefix, StringArgumentType.getString(ctx, "state"), StringArgumentType.getString(ctx, "phase")))));
+        return literal.then(stateArg);
+    }
+
+    private static String[] args(String[] prefix, String... more) {
+        String[] out = new String[prefix.length + more.length];
+        System.arraycopy(prefix, 0, out, 0, prefix.length);
+        System.arraycopy(more, 0, out, prefix.length, more.length);
+        return out;
     }
 
     private static boolean allowed(Supplier<FafCommandHandler.Context> context, CommandSourceStack source, String node) {
@@ -94,13 +150,36 @@ final class FabricCommandRegistrar {
             public boolean hasPermissionLevel(int level) {
                 return FabricCompat.hasPermissionLevel(source, level);
             }
+
+            @Override
+            public UUID playerId() {
+                return source.getEntity() instanceof ServerPlayer player ? player.getUUID() : null;
+            }
         };
     }
 
-    private static List<String> stateIds(Supplier<FafCommandHandler.Context> context) {
+    private static List<String> stateIds() {
         List<String> ids = new ArrayList<>();
-        FafCommandHandler.Context current = context.get();
-        if (current != null) for (WorldState s : current.engine().activeStates()) ids.add(s.id());
+        for (WorldState s : WorldState.values()) ids.add(s.id());
         return ids;
+    }
+
+    /** Phase ids and indexes of the state typed before the phase argument. */
+    private static List<String> phaseRefs(Supplier<FafCommandHandler.Context> context, CommandContext<CommandSourceStack> ctx) {
+        List<String> refs = new ArrayList<>();
+        FafCommandHandler.Context c = context.get();
+        if (c == null) return refs;
+        Optional<WorldState> state = WorldState.parse(StringArgumentType.getString(ctx, "state"));
+        if (state.isEmpty()) return refs;
+        StateDefinition def = c.engine().config().state(state.get());
+        for (Phase p : def.phases()) refs.add(p.id());
+        for (int i = 0; i < def.phases().size(); i++) refs.add(Integer.toString(i));
+        return refs;
+    }
+
+    private static List<String> settingKeys() {
+        List<String> keys = new ArrayList<>();
+        for (PlayerSetting s : PlayerSetting.values()) keys.add(s.key());
+        return keys;
     }
 }

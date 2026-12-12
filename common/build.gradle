@@ -35,10 +35,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    def generatedConfig = project.findProperty('faf.generatedConfig')
-    if (generatedConfig != null) {
-        systemProperty 'faf.generatedConfig', project.file(generatedConfig).absolutePath
-    }
     testLogging {
         events "failed"
         exceptionFormat "full"
@@ -49,7 +45,7 @@ tasks.test {
 // HungerNet Bot:  ./gradlew :common:sendTestWebhook -Pfaf.url=http://127.0.0.1:8000/webhook -Pfaf.token=...
 tasks.register('sendTestWebhook', JavaExec) {
     group = 'verification'
-    description = 'Posts one faf_state_changed event with the production WebhookPublisher.'
+    description = 'Posts a state, a phase and a warning event with the production WebhookPublisher.'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.feastandfamine.common.testing.SendTestWebhook'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }

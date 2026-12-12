@@ -5,7 +5,6 @@
   "name": "Feast and Famine",
   "description": "A global world-state system: Plenty, Balance, Famine I-III and Blight shape hunger for the whole server.",
   "authors": ["iFamished"],
-  "license": "GPL-3.0-only",
   "environment": "server",
   "entrypoints": {
     "server": [

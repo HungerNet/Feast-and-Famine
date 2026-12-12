@@ -1,0 +1,36 @@
+# Famine III: what this state SAYS. (How it behaves is in states/famine_3.yaml.)
+# Sections are explained in messages/balance.yaml; format and placeholders in messages/general.yaml.
+#
+# Famine III can still recover. These messages describe how much is at stake, not how it ends.
+
+arrival:
+  chat: "{prefix}&cStarvation spreads. The famine reaches {state}&c."
+  title: "{state}"
+  subtitle: "&7Every meal counts"
+  sound: { id: "minecraft:entity.wither.ambient", volume: 0.6, pitch: 1.0 }
+
+join:
+  chat: "{prefix}&7The world suffers {state}&7, {phase}&7, and has for {age}. &8{phase_message}"
+  actionbar: "{state} &8· {phase}"
+
+bossbar:
+  text: "{state} &8· {phase}"
+  pending: "{state} &8· &cThe famine is turning"
+
+phases:
+  starving:
+    - "{prefix}&7Starvation stalks the land. Every meal is a victory."
+    - "{prefix}&7The weak are fed first. The strong go without."
+  haggard:
+    - "{prefix}&cThe world is haggard and hollow-eyed, but it has not given up."
+    - "{prefix}&cA few green shoots, a few more graves. The land could go either way."
+  knifes-edge:
+    - "{prefix}&cThe world stands on a knife's edge."
+    - "{prefix}&cRelief or ruin: the land is close to one of them, and no one can say which."
+
+warning:
+  messages:
+    - { chat: "{prefix}&cThe ground trembles. The famine is about to turn.", actionbar: "&cThe famine is about to turn" }
+    - { chat: "{prefix}&cAn eerie stillness settles. Whatever comes next, it comes soon.", actionbar: "&cWhatever comes next, it comes soon" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.9, pitch: 0.7 }
+  toward: {}

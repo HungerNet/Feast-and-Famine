@@ -1,0 +1,18 @@
+package com.feastandfamine.common.config;
+
+import java.util.List;
+import java.util.Set;
+
+/** {@code webhooks.yaml}: HungerCore-compatible event delivery. */
+public record WebhookSettings(boolean enabled, String serverId, int timeoutSeconds, int maxAttempts,
+                              int retryDelaySeconds, List<Endpoint> endpoints) {
+
+    public static final WebhookSettings DISABLED = new WebhookSettings(false, "", 5, 3, 2, List.of());
+
+    /** {@code events} empty means every event. */
+    public record Endpoint(String url, String token, Set<String> events) {
+        public boolean accepts(String event) {
+            return events.isEmpty() || events.contains(event);
+        }
+    }
+}

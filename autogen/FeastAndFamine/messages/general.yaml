@@ -1,0 +1,22 @@
+# Feast & Famine: text shared by every state.
+#
+# How messages work (messages/<state>.yaml)
+#   A message is either text (shown in chat) or a mapping with any of:
+#     chat, actionbar, title, subtitle, sound: { id: <sound id>, volume: <float>, pitch: <float> }
+#   A list of messages means "pick one at random each time" (never the same one twice in a row).
+#   Always put text in "quotes": text that starts with { or & is not valid YAML otherwise.
+#
+# Placeholders
+#   {prefix}          the prefix below
+#   {state}           the state's name in its colour      {state_plain}  without colour
+#   {phase}           the phase's name in the state's colour  {phase_plain}  without colour
+#   {age}             how long the state has lasted, e.g. 2h 14m
+#   {player}          the player who receives the message
+#   {previous_state}  the state before this one (arrival only)
+#   {phase_message}   a line from the current phase's messages (join only)
+#   {state_id} {phase_id} {stage}   identifiers and the famine stage (0-4)
+#
+# Colour codes: &0-&9 &a-&f colours, &l bold, &o italic, &n underline, &m strike, &k magic,
+# &r reset, && a literal &.
+
+prefix: "&8[&6Feast &7& &cFamine&8]&r "

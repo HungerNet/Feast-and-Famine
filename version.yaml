@@ -1,4 +1,12 @@
 run: false
-version: 1.0-dev.3
+version: 1.0-dev.2
 description: |
-  Removed Famine stage count configurability
+  - A living world: the next state is chosen only when the world is evaluated, at variable,
+    state-aware intervals; change grows likelier the longer a state lasts
+  - Phases are first-class: per-state names, messages, chances and behaviour, no maximum
+  - Honest transition warnings (evaluation, warning, delay, change)
+  - Human-editable split config (settings, webhooks, states/, messages/) written directly
+    by the permanent generator (Generate and Analyze modes)
+  - /faf state query|set <state> [phase], /faf state next query|set|roll|clear,
+    /faf settings join-messages|actionbar; /faf state advance removed
+  - Webhook schema 2: state, phase and warning events with a world block

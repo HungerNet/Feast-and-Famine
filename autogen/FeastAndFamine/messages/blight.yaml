@@ -1,0 +1,39 @@
+# Blight: what this state SAYS. (How it behaves is in states/blight.yaml.)
+# Sections are explained in messages/balance.yaml; format and placeholders in messages/general.yaml.
+#
+# Blight can only end in recovery, so its later phases may hint at life returning: that is true.
+
+arrival:
+  chat: "{prefix}&4The {state}&4 has come. Nothing grows."
+  title: "{state}"
+  subtitle: "&7Survive until the land recovers"
+  sound: { id: "minecraft:entity.wither.spawn", volume: 0.5, pitch: 0.8 }
+
+join:
+  chat: "{prefix}&4The {state}&4 grips the world, {phase}&4, and has for {age}. &8{phase_message}"
+  actionbar: "{state} &8· {phase}"
+
+bossbar:
+  text: "{state} &8· {phase}"
+  pending: "{state} &8· &7The ash is shifting"
+
+phases:
+  withered:
+    - "{prefix}&7Fields lie withered. The air tastes of ash."
+    - "{prefix}&7Even the weeds have died."
+  barren:
+    - "{prefix}&7The land is barren. People survive on what they hid away."
+    - "{prefix}&7Silence where the birds used to be."
+  ashen:
+    - "{prefix}&7Grey dust drifts over grey fields. The blight has lasted long."
+    - "{prefix}&7The worst may have passed. It is hard to tell beneath the ash."
+  stirring:
+    - "{prefix}&7Beneath the ash, something stirs."
+    - "{prefix}&7A single green shoot was seen this morning. Then another."
+
+warning:
+  messages:
+    - { chat: "{prefix}&7The ash begins to shift. Something is about to change.", actionbar: "&7Something is about to change" }
+    - { chat: "{prefix}&7A wind from far away stirs the dust. Change is near.", actionbar: "&7Change is near" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.6 }
+  toward: {}

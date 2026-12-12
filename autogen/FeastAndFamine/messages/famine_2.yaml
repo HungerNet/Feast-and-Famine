@@ -1,0 +1,40 @@
+# Famine II: what this state SAYS. (How it behaves is in states/famine_2.yaml.)
+# Sections are explained in messages/balance.yaml; format and placeholders in messages/general.yaml.
+#
+# A famine can recover or it can deepen. These messages describe hardship, tension and risk;
+# they deliberately do not say which way it will go.
+
+arrival:
+  chat: "{prefix}&6Granaries run dry. The famine deepens to {state}&6."
+  title: "{state}"
+  subtitle: "&7Food nourishes less"
+  sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.6 }
+
+join:
+  chat: "{prefix}&7The world suffers {state}&7, {phase}&7, and has for {age}. &8{phase_message}"
+  actionbar: "{state} &8· {phase}"
+
+bossbar:
+  text: "{state} &8· {phase}"
+  pending: "{state} &8· &eThe famine is turning"
+
+phases:
+  scarce:
+    - "{prefix}&7Bread is scarce. Every crumb is shared."
+    - "{prefix}&7Hunters range farther each day and return with less."
+  gaunt:
+    - "{prefix}&7Faces are gaunt. Still, people endure."
+    - "{prefix}&7Seed grain is guarded like gold, in case the land gives it a chance."
+  desperate:
+    - "{prefix}&6Hardship is everywhere. So is stubborn hope."
+    - "{prefix}&6Each day is a struggle. Some wells have risen a little; others have run dry."
+  teetering:
+    - "{prefix}&6The famine teeters. It could break, or it could break the land."
+    - "{prefix}&6Everything feels uncertain. The next turn could bring relief or worse."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThunder rolls in the distance. The famine is about to turn.", actionbar: "&eThe famine is about to turn" }
+    - { chat: "{prefix}&eThe land holds its breath. Change is close.", actionbar: "&eChange is close" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.8 }
+  toward: {}

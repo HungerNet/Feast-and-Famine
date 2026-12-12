@@ -1,0 +1,34 @@
+# Blight: how this state BEHAVES. (What it says is in messages/blight.yaml.)
+# Every key is explained in states/balance.yaml. Blight can only change to balance.
+
+name: "Blight"
+color: "&4&l"
+
+evaluation: { min: 11m 3s, typical: 14m 44s, max: 18m 25s }
+
+phases:
+  - id: withered
+    name: "Withered"
+    chances: { balance: 11.6% }
+  - id: barren
+    name: "Barren"
+    chances: { balance: 17.4% }
+  - id: ashen
+    name: "Ashen"
+    chances: { balance: 26% }
+  - id: stirring
+    name: "Stirring"
+    chances: { balance: 39% }
+    repeat: true
+
+effects:
+  exhaustion-multiplier: 2.0
+  hunger-drain-per-minute: 2.0
+  nutrition-multiplier: 0.5
+  saturation-multiplier: 0.25
+  regeneration-multiplier: 0.25
+  potion-effects:
+    - { effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }
+    - { effect: "minecraft:hunger", amplifier: 0, show-particles: false, show-icon: true }
+
+bossbar: { color: purple, overlay: notched_20 }

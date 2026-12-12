@@ -1,0 +1,41 @@
+# Famine I: what this state SAYS. (How it behaves is in states/famine_1.yaml.)
+# Sections are explained in messages/balance.yaml; format and placeholders in messages/general.yaml.
+#
+# A famine can recover or it can deepen. These messages describe hardship, tension and risk;
+# they deliberately do not say which way it will go.
+
+arrival:
+  chat: "{prefix}&eCrops wither. The world falls into {state}&e."
+  title: "{state}"
+  subtitle: "&7Hunger comes faster"
+  sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.8 }
+
+join:
+  chat: "{prefix}&7The world suffers {state}&7, {phase}&7, and has for {age}. &8{phase_message}"
+  actionbar: "{state} &8· {phase}"
+
+bossbar:
+  text: "{state} &8· {phase}"
+  pending: "{state} &8· &eThe famine is turning"
+
+phases:
+  lean:
+    - "{prefix}&7Meals are smaller. People tighten their belts and carry on."
+    - "{prefix}&7The first empty shelves appear at the market."
+  strained:
+    - "{prefix}&7Rations are counted twice. Tempers are short."
+    - "{prefix}&7Some say the rains will return. Others are not so sure."
+  uneasy:
+    - "{prefix}&eThe land is uneasy. It could recover. It could get worse."
+    - "{prefix}&eEvery cloud is watched with hope and with dread."
+  precarious:
+    - "{prefix}&eThe famine hangs in the balance."
+    - "{prefix}&eNo one knows whether this hunger is ending or only beginning."
+    - "{prefix}&eThe world waits on a knife's edge between relief and ruin."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThe sky darkens over the fields. The famine is about to turn.", actionbar: "&eThe famine is about to turn" }
+    - { chat: "{prefix}&eA strange wind rises. Whatever comes next, it comes soon.", actionbar: "&eWhatever comes next, it comes soon" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.9 }
+  toward: {}

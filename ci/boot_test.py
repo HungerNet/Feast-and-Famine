@@ -1,13 +1,18 @@
 """Boot a real Fabric dedicated server with the Feast and Famine jar and check it end to end.
 
-Modelled on HungerBridge's ci/boot_test.py. Boot 1: fresh start, mixins applied (FoodData is
-force-loaded by a helper mod), console commands, graph enforcement, webhook delivered to the
-HungerNet Bot's real webhook app, gameplay hooks (26.x), reload good/bad, live rolls on real
-ticks. Boot 2: restart resumes the exact persisted state and roll index.
+Modelled on HungerBridge's ci/boot_test.py.
 
-    python ci/boot_test.py --minecraft 26.3 --functional --jar <faf jar> \
-        --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \
-        --templates autogen/FeastAndFamine --generated docs/generated_config.example.json \
+Boot 1: fresh start in Balance's first phase; mixins applied (FoodData is force-loaded by a
+helper mod); the /faf command set (state query/set with phases, next query/set/roll/clear,
+settings, info, debug, reload); honest transition warnings (warning first, change after the
+delay); webhook delivered to HungerNet Bot's real webhook app (optional); gameplay hooks
+(26.x); a bad reload is refused; live evaluations on real ticks.
+
+Boot 2: the restart resumes the exact persisted state and phase.
+
+    python ci/boot_test.py --minecraft 26.3 --functional --jar <faf jar> \\
+        --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \\
+        --config autogen/FeastAndFamine \\
         [--receiver-python <python with HungerNet Bot installed> --receiver ci/bot_receiver.py]
 
 For 1.21.x: a JDK 21, --fooddata net.minecraft.class_1702 and no --functional (obfuscated
@@ -27,9 +32,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-USER_AGENT = "faf-local-boot-test/1.0"
+USER_AGENT = "faf-local-boot-test/2.0"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 FORMAT = re.compile(r"§.")
+NAMES = {"plenty": "Plenty", "balance": "Balance", "famine_1": "Famine I", "famine_2": "Famine II",
+         "famine_3": "Famine III", "blight": "Blight"}
+STATES = list(NAMES)
 
 
 def getJson(url):
@@ -112,13 +120,44 @@ def check(ok, message):
         FAILURES.append(message)
 
 
+def tail(line):
+    return line.split("] ", 1)[-1].strip()
+
+
 def food(server, workdir, label, expect_level, expect_exhaustion):
     mark = server.mark()
     (workdir / "faf-boottest-trigger").write_text(label)
     line = server.waitFor(rf"\[FAF-BOOTTEST\] FOOD {label} ", 10, mark)
     found = re.search(r"nutrition\(10\+4\)=(\d+) exhaustion\(1\.0\)=([\d.]+)", line)
     check(found and int(found.group(1)) == expect_level and abs(float(found.group(2)) - expect_exhaustion) < 1e-4,
-          f"FoodData hooks in {label}: {line.split('] ', 1)[-1]} (want {expect_level}, {expect_exhaustion})")
+          f"FoodData hooks in {label}: {tail(line)} (want {expect_level}, {expect_exhaustion})")
+
+
+def prepare(cfg: Path, template: Path):
+    """Copies the shipped folder and points its webhook at the local receiver; a short warning delay."""
+    shutil.copytree(template, cfg)
+    webhooks = cfg / "webhooks.yaml"
+    text = webhooks.read_text(encoding="utf-8")
+    on = text.replace("enabled: false", "enabled: true", 1) \
+        .replace('"http://127.0.0.1:8000/webhook"', '"http://127.0.0.1:18765/webhook"', 1) \
+        .replace('token: "CHANGE_ME"', 'token: "cross-secret"', 1)
+    check(on != text and "enabled: true" in on, "webhooks.yaml prepared with the local receiver")
+    webhooks.write_text(on, encoding="utf-8")
+    settings = cfg / "settings.yaml"
+    s = settings.read_text(encoding="utf-8")
+    quick = re.sub(r"(?m)^  delay: .*$", "  delay: 3s", s, count=1)
+    check(quick != s, "settings.yaml prepared with a 3s transition warning")
+    settings.write_text(quick, encoding="utf-8")
+
+
+def quickStates(cfg: Path, originals: dict):
+    """Every state reconsiders each second (state-level timing only; phases keep theirs)."""
+    for state in STATES:
+        f = cfg / "states" / f"{state}.yaml"
+        originals[f] = f.read_text(encoding="utf-8")
+        text = re.sub(r"(?m)^evaluation: .*$", "evaluation: 1s", originals[f], count=1)
+        text = re.sub(r"(?m)^(\s+)evaluation: .*$", r"\1evaluation: 1s", text)
+        f.write_text(text, encoding="utf-8")
 
 
 def main():
@@ -128,8 +167,7 @@ def main():
     p.add_argument("--helper", type=Path, required=True)
     p.add_argument("--java", required=True)
     p.add_argument("--workdir", type=Path, required=True)
-    p.add_argument("--templates", type=Path, required=True, help="directory containing split config templates")
-    p.add_argument("--generated", type=Path, required=True, help="docs/generated_config.example.json")
+    p.add_argument("--config", type=Path, default=Path("autogen/FeastAndFamine"), help="the shipped config folder")
     p.add_argument("--receiver-python")
     p.add_argument("--receiver", type=Path)
     p.add_argument("--fooddata", default="net.minecraft.world.food.FoodData")
@@ -150,19 +188,8 @@ def main():
     shutil.copy(a.helper, work / "mods" / a.helper.name)
 
     cfg = work / "config" / "FeastAndFamine"
-    cfg.mkdir(parents=True)
-    generated = json.loads(a.generated.read_text(encoding="utf-8"))
-    generated["scheduler"]["roll_interval_seconds"] = 3600
-    (cfg / "generated_config.json").write_text(json.dumps(generated, indent=2), encoding="utf-8")
-    for name in ("settings.yaml", "states.yaml", "webhooks.yaml"):
-        shutil.copy(a.templates / name, cfg / name)
-    webhook_path = cfg / "webhooks.yaml"
-    webhook_template = webhook_path.read_text(encoding="utf-8")
-    webhook_on = webhook_template.replace("enabled: false", "enabled: true", 1) \
-        .replace('"http://127.0.0.1:8000/webhook"', '"http://127.0.0.1:18765/webhook"', 1) \
-        .replace('token: "CHANGE_ME"', 'token: "cross-secret"', 1)
-    check("webhooks:\n  enabled: true" in webhook_on, "webhooks.yaml prepared with webhooks on")
-    webhook_path.write_text(webhook_on, encoding="utf-8")
+    cfg.parent.mkdir(parents=True)
+    prepare(cfg, a.config)
 
     receiver = None
     if a.receiver_python:
@@ -176,68 +203,101 @@ def main():
     s = Server(work, a.java, props)
     try:
         s.waitFor(r"Done \(", 900)
-        s.waitFor(r"\[FeastAndFamine\] (No saved state|Resumed)", 30)   # the engine starts on the first tick
+        s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 30)   # the engine starts on the first tick
         boot = "\n".join(s.lines)
-        check("No saved state; starting in Balance" in boot, "fresh start in the generated initial state (Balance)")
+        check("No saved world; starting in Balance / Settled" in boot, "fresh start in Balance, first phase")
         check("[FAF-BOOTTEST] FoodData loaded with mixins" in boot, "FoodData class loads with FoodDataMixin applied")
         mixin_errors = [l for l in s.lines if re.search(r"(?i)mixin.*(error|fail)|InvalidInjection|feastandfamine.*Exception", l)]
         check(not mixin_errors, f"no mixin/injection errors during boot {mixin_errors[:3]}")
+        legacy = [l for l in s.lines if "is not a known setting" in l or "is missing" in l]
+        check(not legacy, f"the shipped folder loads without warnings {legacy[:3]}")
 
-        line, out = s.run("faf state", r"Balance")
-        check(True, "`/faf state` answers on the console: " + line.split(": ", 1)[-1])
+        _, out = s.run("faf state query", r"Age")
+        check(any("Balance" in l for l in out) and any("Settled" in l for l in out),
+              "`/faf state query` shows state, phase and age")
         if a.functional:
             food(s, work, "balance", 14, 1.0)
 
-        line, out = s.run("faf state set plenty", r"World state: Balance -> Plenty \(command by")
-        check(True, "`/faf state set plenty`: " + line.split(": ", 1)[-1])
+        line, _ = s.run("faf state set plenty", r"World state: Balance -> Plenty \(admin-set by")
+        check(True, "`/faf state set plenty`: " + tail(line))
         if a.functional:
             time.sleep(0.5)
             food(s, work, "plenty", 15, 0.8)
 
-        line, out = s.run("faf state set famine_2", r"(?i)not changed|cannot|not allowed|illegal")
-        changed = any("World state:" in l for l in out)
-        check(not changed, "Plenty -> Famine II is refused (graph enforced): " + line.split(": ", 1)[-1])
+        line, out = s.run("faf state set famine_2 gaunt", r"World state: Plenty -> Famine II")
+        check(any("admin override" in l for l in out), "an off-graph set is allowed and called an admin override")
+        _, out = s.run("faf state query", r"Age")
+        check(any("Gaunt" in l for l in out), "`/faf state set <state> <phase>` lands in the named phase")
+        line, _ = s.run("faf state set famine_2 0", r"moved to phase Scarce")
+        check(True, "phase by index: " + tail(line))
+        s.run("faf state set balance", r"World state: Famine II -> Balance")
 
-        s.run("faf state set balance", r"World state: Plenty -> Balance")
-        line, _ = s.run("faf state advance", r"World state: Balance -> Famine I")
-        check(True, "`/faf state advance` escalates Balance -> Famine I")
+        line, out = s.run("faf state next query", r"No change is pending")
+        check(not any("A change is coming" in l for l in out), "`/faf state next query` explains and decides nothing")
+
+        mark = s.mark()
+        s.send("faf state next set famine_1")
+        s.waitFor(r"A change is coming: Balance -> Famine I in 3s", 10, mark)
+        warned_at = time.monotonic()
+        check(not any("World state: Balance -> Famine I" in l for l in s.lines[mark:]), "the warning comes before the change")
+        s.waitFor(r"World state: Balance -> Famine I \(admin-next by", 15, mark)
+        waited = time.monotonic() - warned_at
+        check(2.0 <= waited <= 8.0, f"`/faf state next set` changes after the warning delay ({waited:.1f}s, want ~3s)")
         if a.functional:
             time.sleep(0.5)
             food(s, work, "famine_1", round(4 * 0.9) + 10, 1.2)
 
-        _, out = s.run("faf info", r"(?i)Feast & Famine|Famine I")
+        line, _ = s.run("faf state next roll", r"Rolled (Balance|Famine II) from the chances of Famine I")
+        check(True, "`/faf state next roll`: " + tail(line))
+        line, _ = s.run("faf state next clear", r"Cancelled the pending change")
+        check(True, "`/faf state next clear` cancels it")
+        time.sleep(4)
+        _, out = s.run("faf state query", r"Age")
+        check(any("Famine I" in l for l in out), "a cleared change does not happen")
+
+        _, out = s.run("faf state advance", r"(Incorrect argument for command|Unknown state command)")
+        check(True, "`/faf state advance` is gone")
+        _, out = s.run("faf settings", r"Only players have settings")
+        check(True, "`/faf settings` is per player")
+        _, out = s.run("faf info", r"Can become")
         check(any("Famine I" in l for l in out), "`/faf info` shows the current state")
-        _, out = s.run("faf debug", r"(?i)Rolls in state|Last roll")
-        check(True, "`/faf debug` prints scheduler details")
+        _, out = s.run("faf debug", r"Chances now")
+        check(any("Next evaluation" in l for l in out), "`/faf debug` prints the evaluation schedule")
+        line, _ = s.run("faf debug evaluate", r"Evaluation\s+#\d+ in")
+        check(True, "`/faf debug evaluate` runs a real evaluation")
+        s.run("faf state next clear", r"(Cancelled|No change is pending)")
         line, _ = s.run("faf debug webhook", r"(?i)webhook", 20)
-        check(True, "`/faf debug webhook`: " + line.split(": ", 1)[-1])
+        check(True, "`/faf debug webhook`: " + tail(line))
 
-        # Bad reload keeps the previous config
-        good_yaml = (cfg / "settings.yaml").read_text(encoding="utf-8")
-        (cfg / "settings.yaml").write_text(good_yaml.replace("apply-interval-seconds: 5", "apply-interval-seconds: banana", 1),
-                                         encoding="utf-8")
-        line, _ = s.run("faf reload", r"Reload failed; keeping the previous configuration")
-        check(True, "invalid settings.yaml is rejected on reload and the previous one kept")
-        (cfg / "settings.yaml").write_text(good_yaml, encoding="utf-8")
+        # A bad reload keeps the previous configuration.
+        settings = cfg / "settings.yaml"
+        good = settings.read_text(encoding="utf-8")
+        settings.write_text(good.replace("apply-interval-seconds: 5", "apply-interval-seconds: banana", 1), encoding="utf-8")
+        s.run("faf reload", r"Reload failed; keeping the previous configuration")
+        check(True, "an invalid settings.yaml is refused on reload and the previous configuration kept")
+        settings.write_text(good, encoding="utf-8")
 
-        # Live rolls on real server ticks: 2 s interval
-        generated["scheduler"]["roll_interval_seconds"] = 2
-        (cfg / "generated_config.json").write_text(json.dumps(generated, indent=2), encoding="utf-8")
+        # Live evaluations on real server ticks: one per second.
+        originals = {}
+        quickStates(cfg, originals)
         s.run("faf reload", r"Configuration reloaded")
-        check(True, "valid reload applies the new roll interval")
-        time.sleep(13)
-        _, out = s.run("faf debug", r"Rolls in state|Last roll")
-        rolls = [l for l in out if "Roll" in l or "roll" in l]
-        print("   debug:", " | ".join(r.split(": ", 1)[-1] for r in rolls), flush=True)
+        check(True, "a valid reload applies the new evaluation timing")
+        time.sleep(15)
+        for f, text in originals.items():
+            f.write_text(text, encoding="utf-8")
+        s.run("faf reload", r"Configuration reloaded")
+        time.sleep(4)   # let a change that was already announced finish
     finally:
         s.stop()
     check(s.process.returncode == 0, f"server 1 stopped cleanly (exit {s.process.returncode})")
 
     state_file = next(work.glob("**/feastandfamine/state.json"))
     saved = json.loads(state_file.read_text(encoding="utf-8"))
-    print("   state.json:", {k: saved.get(k) for k in ("state", "roll_index", "rolls_in_state", "ticks_since_last_roll",
-                                                       "total_active_ticks")}, flush=True)
-    check(saved["roll_index"] >= 4, f"rolls happened on real ticks (rollIndex {saved['roll_index']} after ~13 s at 2 s)")
+    print("   state.json:", {k: saved.get(k) for k in ("state", "phase", "evaluation_count", "evaluations_in_state",
+                                                       "total_active_ticks", "pending")}, flush=True)
+    check(saved["format"] == 2, "state.json is format 2")
+    check(saved["evaluation_count"] >= 8, f"evaluations happened on real ticks ({saved['evaluation_count']} after ~15 s at 1 s)")
+    check(not any(k in saved for k in ("seed", "rng_seed", "next_state")), "no future outcome is stored")
 
     if receiver:
         try:
@@ -246,28 +306,37 @@ def main():
             receiver.kill()
             out, _ = receiver.communicate()
         print("   receiver:\n      " + "\n      ".join(out.strip().splitlines()), flush=True)
-        check("EMBED_TITLE" in out and "Plenty" in out, "HungerNet Bot built the Discord embed from the in-game webhook")
+        embeds = [l for l in out.splitlines() if l.startswith("EMBED ")]
+        check("DONE" in out and "TIMEOUT" not in out, "HungerNet Bot received state, phase and warning webhooks")
+        check(any(l.startswith("EMBED state") and "Plenty" in l for l in embeds),
+              "HungerNet Bot built the state embed from the in-game webhook")
+        check(any(l.startswith("EMBED phase") and "Scarce" in l for l in embeds),
+              "HungerNet Bot built the phase embed (`/faf state set famine_2 0`)")
+        warning = out[out.find("EMBED warning"):].split("\nEMBED ")[0] if "EMBED warning" in out else ""
+        check(warning and "Famine" not in warning, "the warning embed does not reveal where the world is heading")
+        check(any(l.startswith("WORLD {") for l in out.splitlines()),
+              "HungerNet Bot stored the reported world")
 
     # ---------------- boot 2 ----------------
     s = Server(work, a.java, props)
     try:
         s.waitFor(r"Done \(", 600)
-        s.waitFor(r"\[FeastAndFamine\] (No saved state|Resumed)", 30)
+        s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 30)
         boot = "\n".join(s.lines)
-        resumed = re.search(r"Resumed (.+?) \(roll (\d+), (\d+) ticks", boot)
-        names = {"plenty": "Plenty", "balance": "Balance", "famine_1": "Famine I", "famine_2": "Famine II",
-                 "famine_3": "Famine III", "blight": "Blight"}
-        want = names.get(str(saved["state"]).lower(), str(saved["state"]))
-        check(bool(resumed) and resumed.group(1) == want and int(resumed.group(2)) == saved["roll_index"]
-              and int(resumed.group(3)) == saved["ticks_since_last_roll"],
-              f"restart resumes the exact state: {resumed.group(0) if resumed else 'no Resumed line'} "
-              f"(saved {want}, roll {saved['roll_index']}, {saved['ticks_since_last_roll']} ticks)")
+        resumed = re.search(r"Resumed (.+?) / (.+?) \(age", boot)
+        want = NAMES.get(str(saved["state"]).lower(), str(saved["state"]))
+        check(bool(resumed) and resumed.group(1) == want,
+              f"restart resumes the exact state: {resumed.group(0) if resumed else 'no Resumed line'} (saved {want})")
+        _, out = s.run("faf debug", r"Chances now")
+        check(any(f"/ {saved['phase']['id']} (index {saved['phase']['index']}" in l for l in out),
+              f"restart resumes the exact phase ({saved['phase']['id']})")
     finally:
         s.stop()
     check(s.process.returncode == 0, f"server 2 stopped cleanly (exit {s.process.returncode})")
     errors = [l for l in (work / "console.log").read_text(encoding="utf-8").splitlines()
               if "FeastAndFamine" in l and ("ERROR" in l or "Exception" in l)
-              and "Webhook " not in l]   # the one-shot receiver has exited; later deliveries fail by design
+              and "Webhook " not in l   # the one-shot receiver has exited; later deliveries fail by design
+              and "Reload failed" not in l and "  settings.yaml" not in l]
     check(not errors, f"no Feast and Famine errors in the console {errors[:3]}")
     print(f"\n{'ALL PASSED' if not FAILURES else str(len(FAILURES)) + ' FAILED'} ({a.minecraft})", flush=True)
     return 1 if FAILURES else 0

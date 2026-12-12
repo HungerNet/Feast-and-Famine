@@ -10,10 +10,10 @@ import java.util.List;
  * Feast &amp; Famine » State                       HEADER   brand + title
  *   ✔ Moved to Famine I                        SUCCESS
  *     Rolls run every 30 minutes               INFO
- *   • Next roll  in 12 min                     DETAIL   key + value
- *   ▲ The scheduler is inactive                WARNING
- *   ✖ Balance cannot move to Famine III        ERROR
- *   › /faf state set &lt;state&gt;                   USAGE
+ *   • Phase  Restless                          DETAIL   key + value
+ *   ▲ A change is imminent                     WARNING
+ *   ✖ Balance has no phase 'dusk'              ERROR
+ *   › /faf state query  the world's state      USAGE    command + optional description
  * </pre>
  */
 public record FafMessage(Kind kind, String text, String value) {
@@ -34,6 +34,10 @@ public record FafMessage(Kind kind, String text, String value) {
     public static FafMessage warning(String text) { return new FafMessage(Kind.WARNING, text, null); }
     public static FafMessage error(String text) { return new FafMessage(Kind.ERROR, text, null); }
     public static FafMessage usage(String command) { return new FafMessage(Kind.USAGE, command, null); }
+    /** A command with a short description of what it does. */
+    public static FafMessage usage(String command, String description) {
+        return new FafMessage(Kind.USAGE, command, description == null || description.isEmpty() ? null : description);
+    }
 
     public List<Segment> segments() {
         return switch (kind) {
@@ -44,7 +48,10 @@ public record FafMessage(Kind kind, String text, String value) {
                     new Segment("  ", Tone.MUTED, false), new Segment(value == null ? "" : value, Tone.VALUE, false));
             case WARNING -> List.of(new Segment("  ▲ ", Tone.WARNING, false), new Segment(text, Tone.WARNING, false));
             case ERROR -> List.of(new Segment("  ✖ ", Tone.ERROR, false), new Segment(text, Tone.ERROR, false));
-            case USAGE -> List.of(new Segment("  › ", Tone.MUTED, false), new Segment(text, Tone.COMMAND, false));
+            case USAGE -> value == null
+                    ? List.of(new Segment("  › ", Tone.MUTED, false), new Segment(text, Tone.COMMAND, false))
+                    : List.of(new Segment("  › ", Tone.MUTED, false), new Segment(text, Tone.COMMAND, false),
+                            new Segment("  " + value, Tone.MUTED, false));
         };
     }
 

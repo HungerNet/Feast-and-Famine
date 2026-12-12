@@ -1,0 +1,34 @@
+# Feast & Famine generator targets: what you want the world to feel like.
+# Edit, then run generate.py (press Run in VS Code). The generator turns these into each state's
+# evaluation timing and each phase's chances, writes them into the folder below, and reports what
+# the written configuration really does (reports/generate.md).
+#
+# All time is ACTIVE server time. Durations have units (90s, 20m, 1h 30m); shares are percentages.
+
+# The configuration folder to write. Relative to this file. The default is the mod's shipped
+# defaults; point it at a server's config/FeastAndFamine to tune that server instead.
+config: ../autogen/FeastAndFamine
+
+states:
+  # average-duration  mean length of one visit, including the warning before it ends
+  # phases-seen       mean evaluations per visit: how far through its phases a typical visit gets
+  #                   (with 5 phases, 5 means a typical visit just reaches the final phase)
+  # memory            each phase's chance to change is this many times the one before it
+  #                   (1 = no memory; 1.4 = a long-lived state grows restless quickly)
+  # spread            how much each wait varies around its typical length (min/max = typical -/+ spread)
+  balance:  { average-duration: 3h,     phases-seen: 6,   memory: 1.35, spread: 25% }
+  plenty:   { average-duration: 1h 30m, phases-seen: 4.5, memory: 1.4,  spread: 25% }
+  famine_1: { average-duration: 1h 30m, phases-seen: 5,   memory: 1.3,  spread: 30% }
+  famine_2: { average-duration: 1h,     phases-seen: 4.5, memory: 1.3,  spread: 30% }
+  famine_3: { average-duration: 45m,    phases-seen: 4,   memory: 1.3,  spread: 30% }
+  blight:   { average-duration: 1h,     phases-seen: 4,   memory: 1.5,  spread: 25% }
+
+# Of Balance's changes, the share that go to Plenty (the rest begin a famine).
+plenty-share: 40%
+
+# How many times per day (24 h of active time) the world falls into Blight. The generator finds
+# how often each famine stage worsens instead of recovering to hit this.
+blights-per-day: 0.5
+
+# Optional: make some famine stages more (or less) likely to worsen than others. 1 = the same.
+worsen-weight: { famine_1: 1.0, famine_2: 1.0, famine_3: 1.0 }

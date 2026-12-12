@@ -2,51 +2,54 @@ package com.feastandfamine.common;
 
 import com.feastandfamine.common.command.CommandSender;
 import com.feastandfamine.common.command.FafCommandHandler;
-import com.feastandfamine.common.config.FafConfig;
-import com.feastandfamine.common.engine.WorldStateEngine;
+import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.message.FafMessage;
-import com.feastandfamine.common.persistence.StateStore;
+import com.feastandfamine.common.player.PlayerSetting;
+import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.state.WorldState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class FafCommandHandlerTest {
 
-    record Sender(String name, boolean isConsole, int level) implements CommandSender {
+    record Sender(String name, boolean isConsole, int level, UUID playerId) implements CommandSender {
         public boolean hasPermissionLevel(int required) { return level >= required; }
     }
 
-    static final Sender CONSOLE = new Sender("Server", true, 4);
-    static final Sender PLAYER = new Sender("Steve", false, 0);
-    static final Sender OP = new Sender("Alex", false, 2);
+    static final Sender CONSOLE = new Sender("Server", true, 4, null);
+    static final Sender PLAYER = new Sender("Steve", false, 0, UUID.fromString("00000000-0000-0000-0000-000000000001"));
+    static final Sender OP = new Sender("Alex", false, 2, UUID.fromString("00000000-0000-0000-0000-000000000002"));
 
     @TempDir Path root;
-    WorldStateEngine engine;
+    WorldEngine engine;
+    PlayerSettings players;
     FafCommandHandler.Context ctx;
 
     @BeforeEach
     void setUp() throws Exception {
-        Path config = root.resolve("config");
-        FafConfig.seed(config, Logger.NOOP);
-        Files.writeString(config.resolve("generated_config.json"), """
-                {"schema_version": 2, "scheduler": {"roll_interval_seconds": 600},
-                 "states": {"balance": {"progression": [{"from_roll": 0, "transitions": {"famine_1": 1.0}}]}}}""");
-        engine = new WorldStateEngine(config, new StateStore(root.resolve("world")), Logger.NOOP, Clock.systemUTC());
-        engine.start();
-        ctx = new FafCommandHandler.Context(engine, null, "1.0-test");
+        TestWorld w = new TestWorld(root).quick().quickChances("{ famine_1: 25% }");
+        engine = w.started(1);
+        players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
+        players.load();
+        ctx = new FafCommandHandler.Context(engine, null, players, "2.0-test");
+    }
+
+    List<FafMessage> run(CommandSender sender, String... args) {
+        return FafCommandHandler.handle(ctx, sender, args);
     }
 
     static String text(List<FafMessage> lines) {
         StringBuilder sb = new StringBuilder();
-        for (FafMessage m : lines) sb.append(m.plain()).append('\n');
+        for (FafMessage m : lines) {
+            sb.append(m.kind() == FafMessage.Kind.DETAIL ? m.text() + ": " + m.value() : m.plain()).append('\n');
+        }
         return sb.toString();
     }
 
@@ -54,23 +57,112 @@ class FafCommandHandlerTest {
         return lines.stream().anyMatch(m -> m.kind() == FafMessage.Kind.ERROR);
     }
 
+    // --- query ---------------------------------------------------------------------------------
+
     @Test
-    void everyoneCanSeeTheState() {
-        List<FafMessage> out = FafCommandHandler.handle(ctx, PLAYER, "state");
-        assertFalse(hasError(out), text(out));
-        assertTrue(text(out).contains("Balance"));
-        assertTrue(text(out).contains("in 10m 0s"), text(out));
-        assertFalse(hasError(FafCommandHandler.handle(ctx, PLAYER, "info")));
+    void playersSeeTheStoryNotTheMachine() {
+        // Famine I reconsiders every 10-20 minutes, so a minute passes without any change.
+        assertFalse(hasError(run(OP, "state", "set", "famine_1", "strained")));
+        TestWorld.ticks(engine, 20 * 65);
+        String out = text(run(PLAYER, "state", "query"));
+        assertTrue(out.contains("State: Famine I"), out);
+        assertTrue(out.contains("Phase: Strained"), out);
+        assertTrue(out.contains("Age: 1m 5s"), out);
+        for (String hidden : List.of("%", "evaluation", "Evaluation", "index", "roll", "Pending", "chance")) {
+            assertFalse(out.contains(hidden), "players must not see '" + hidden + "':\n" + out);
+        }
+        assertEquals(out, text(run(PLAYER, "state")), "/faf state is /faf state query");
     }
 
     @Test
+    void playersLearnOnlyThatAChangeIsImminent() {
+        engine.setPending(WorldState.PLENTY, null, "Admin");
+        String player = text(run(PLAYER, "state", "query"));
+        assertTrue(player.contains("A change is imminent"), player);
+        assertFalse(player.contains("Plenty"), "the destination is not revealed:\n" + player);
+
+        String admin = text(run(OP, "state", "query"));
+        assertTrue(admin.contains("Pending: Plenty"), admin);
+        assertTrue(admin.contains("Phase index"), admin);
+        assertTrue(admin.contains("Next evaluation: none while a change is pending"), admin);
+    }
+
+    @Test
+    void adminsSeeWhenTheWorldNextReconsiders() {
+        TestWorld.ticks(engine, 1);
+        String admin = text(run(OP, "state", "query"));
+        assertTrue(admin.contains("Next evaluation: in "), admin);
+        assertTrue(admin.contains("Phase index: 0 of 3 phases (0-2)"), admin);
+    }
+
+    // --- set / next ----------------------------------------------------------------------------
+
+    @Test
+    void setAcceptsAPhaseByNameOrIndex() {
+        List<FafMessage> ok = run(OP, "state", "set", "famine_1", "2");
+        assertFalse(hasError(ok), text(ok));
+        assertEquals(WorldState.FAMINE_1, engine.currentState());
+        assertEquals(2, engine.currentPhaseIndex());
+        assertFalse(hasError(run(OP, "state", "set", "Famine I", "lean")), "state by display name");
+        assertEquals(0, engine.currentPhaseIndex());
+
+        assertTrue(hasError(run(OP, "state", "set", "drought")));
+        assertTrue(hasError(run(OP, "state", "set")));
+        List<FafMessage> badPhase = run(OP, "state", "set", "famine_2", "99");
+        assertTrue(hasError(badPhase));
+        assertTrue(text(badPhase).contains("phases: 0 scarce"), text(badPhase));
+    }
+
+    @Test
+    void advanceIsGone() {
+        List<FafMessage> out = run(CONSOLE, "state", "advance");
+        assertTrue(hasError(out));
+        assertTrue(text(out).contains("Unknown state command"), text(out));
+        assertEquals(WorldState.BALANCE, engine.currentState());
+    }
+
+    @Test
+    void nextQueryNeverCreatesAChange() {
+        List<FafMessage> out = run(OP, "state", "next", "query");
+        String t = text(out);
+        assertTrue(t.contains("No change is pending"), t);
+        assertTrue(t.contains("/faf state next set <state> [phase]"), t);
+        assertTrue(t.contains("/faf state next roll"), t);
+        assertTrue(engine.pending().isEmpty(), "querying does not decide anything");
+        assertEquals(t, text(run(OP, "state", "next")));
+    }
+
+    @Test
+    void nextSetRollQueryAndClear() {
+        assertFalse(hasError(run(OP, "state", "next", "set", "plenty")));
+        String q = text(run(OP, "state", "next", "query"));
+        assertTrue(q.contains("Next state: Plenty"), q);
+        assertTrue(q.contains("Decided by: set by Alex"), q);
+        assertTrue(q.contains("they were not told where to"), q);
+
+        List<FafMessage> roll = run(OP, "state", "next", "roll");
+        assertTrue(hasError(roll), "already pending: " + text(roll));
+        assertFalse(hasError(run(OP, "state", "next", "clear")));
+        List<FafMessage> rolled = run(OP, "state", "next", "roll");
+        assertFalse(hasError(rolled), text(rolled));
+        assertEquals(WorldState.FAMINE_1, engine.pending().orElseThrow().target, "only famine_1 has a chance in this test");
+        assertTrue(text(run(OP, "state", "next")).contains("rolled by Alex"));
+        assertTrue(hasError(run(OP, "state", "next", "set", "balance")), "the current state cannot be next");
+    }
+
+    // --- permissions ---------------------------------------------------------------------------
+
+    @Test
     void administrativeCommandsArePermissionProtected() {
-        for (String[] args : new String[][] {{"state", "set", "famine_1"}, {"state", "advance"}, {"state", "roll"}, {"reload"}, {"debug"}, {"debug", "roll"}}) {
-            List<FafMessage> out = FafCommandHandler.handle(ctx, PLAYER, args);
+        for (String[] args : new String[][] {{"state", "set", "famine_1"}, {"state", "next", "set", "plenty"},
+                {"state", "next", "roll"}, {"state", "next", "query"}, {"state", "next", "clear"}, {"reload"}, {"debug"},
+                {"debug", "evaluate"}}) {
+            List<FafMessage> out = run(PLAYER, args);
             assertTrue(text(out).contains("You do not have permission"), String.join(" ", args) + "\n" + text(out));
         }
         assertEquals(WorldState.BALANCE, engine.currentState());
-        assertEquals(0, engine.snapshot().rollIndex);
+        assertTrue(engine.pending().isEmpty());
+        assertEquals(0, engine.snapshot().evaluationCount);
 
         assertTrue(FafCommandHandler.allowed(engine, OP, "state-set"));
         assertFalse(FafCommandHandler.allowed(engine, OP, "reload"), "reload needs level 3 by default");
@@ -78,51 +170,60 @@ class FafCommandHandlerTest {
     }
 
     @Test
-    void setAndAdvance() {
-        List<FafMessage> bad = FafCommandHandler.handle(ctx, OP, "state", "set", "famine_3");
-        assertTrue(hasError(bad));
-        assertTrue(hasError(FafCommandHandler.handle(ctx, OP, "state", "set", "drought")));
-        assertTrue(hasError(FafCommandHandler.handle(ctx, OP, "state", "set")));
-
-        List<FafMessage> ok = FafCommandHandler.handle(ctx, OP, "state", "set", "famine_1");
-        assertFalse(hasError(ok), text(ok));
-        assertEquals(WorldState.FAMINE_1, engine.currentState());
-        assertFalse(hasError(FafCommandHandler.handle(ctx, CONSOLE, "state", "advance")));
-        assertEquals(WorldState.FAMINE_2, engine.currentState());
+    void helpListsOnlyWhatTheSenderMayRun() {
+        String player = text(run(PLAYER));
+        assertTrue(player.contains("/faf state query"), player);
+        assertTrue(player.contains("/faf settings"), player);
+        assertFalse(player.contains("/faf state set"), player);
+        assertFalse(player.contains("/faf reload"), player);
+        String console = text(run(CONSOLE, "help"));
+        assertTrue(console.contains("/faf state next roll"), console);
+        assertTrue(console.contains("/faf debug"), console);
+        assertFalse(console.contains("advance"), console);
+        assertTrue(hasError(run(CONSOLE, "explode")));
     }
 
+    // --- settings ------------------------------------------------------------------------------
+
     @Test
-    void stateRollRunsOneNormalRollAndRestartsTimer() {
-        for (int i = 0; i < 40; i++) engine.tick();
+    void playersChooseTheirOwnSettings() {
+        String all = text(run(PLAYER, "settings"));
+        assertTrue(all.contains("Join messages: on (server default)"), all);
+        assertTrue(all.contains("Actionbar: on (server default)"), all);
 
-        List<FafMessage> out = FafCommandHandler.handle(ctx, OP, "state", "roll");
+        assertFalse(hasError(run(PLAYER, "settings", "actionbar", "false")));
+        assertFalse(players.effective(PLAYER.playerId(), PlayerSetting.ACTIONBAR));
+        assertTrue(players.effective(OP.playerId(), PlayerSetting.ACTIONBAR), "one player's choice is theirs alone");
+        assertEquals("Actionbar: off\n", text(run(PLAYER, "settings", "actionbar")).replaceFirst("^[^\n]*\n", ""));
 
-        assertFalse(hasError(out), text(out));
-        assertTrue(text(out).contains("Moved to Famine I"), text(out));
-        assertTrue(text(out).contains("restarted"), text(out));
-        assertEquals(WorldState.FAMINE_1, engine.currentState());
-        assertEquals(1, engine.snapshot().rollIndex);
-        assertEquals(0, engine.snapshot().ticksSinceLastRoll);
+        assertFalse(hasError(run(PLAYER, "settings", "join-messages", "off")));
+        assertFalse(players.effective(PLAYER.playerId(), PlayerSetting.JOIN_MESSAGES));
+        assertTrue(hasError(run(PLAYER, "settings", "join-messages", "maybe")));
+        assertTrue(hasError(run(PLAYER, "settings", "sounds", "true")));
+        assertTrue(hasError(run(CONSOLE, "settings")), "the console has no settings");
     }
 
+    // --- info / reload / debug -----------------------------------------------------------------
+
     @Test
-    void reloadDebugAndHelp() {
-        List<FafMessage> reload = FafCommandHandler.handle(ctx, CONSOLE, "reload");
+    void infoReloadAndDebug() {
+        String info = text(run(PLAYER, "info"));
+        assertTrue(info.contains("Version: 2.0-test"), info);
+        assertTrue(info.contains("Can become: Plenty or Famine I"), info);
+
+        List<FafMessage> reload = run(CONSOLE, "reload");
         assertFalse(hasError(reload), text(reload));
-        List<FafMessage> debug = FafCommandHandler.handle(ctx, CONSOLE, "debug");
-        assertTrue(text(debug).contains("Rolls processed"), text(debug));
-        List<FafMessage> roll = FafCommandHandler.handle(ctx, CONSOLE, "debug", "roll");
-        assertTrue(text(roll).contains("Moved to Famine I"), text(roll));
-        assertTrue(text(FafCommandHandler.handle(ctx, CONSOLE, "debug", "webhook")).contains("disabled"));
-        assertTrue(text(FafCommandHandler.handle(ctx, PLAYER)).contains("/faf state set <state>"));
-        assertTrue(hasError(FafCommandHandler.handle(ctx, CONSOLE, "explode")));
-    }
 
-    @Test
-    void durationFormatting() {
-        assertEquals("0s", FafCommandHandler.duration(0));
-        assertEquals("42s", FafCommandHandler.duration(840));
-        assertEquals("1m 5s", FafCommandHandler.duration(1_300));
-        assertEquals("2h 30m", FafCommandHandler.duration(180_000));
+        String debug = text(run(CONSOLE, "debug"));
+        assertTrue(debug.contains("Chances now: Famine I 25% (stay 75%)"), debug);
+        assertTrue(debug.contains("Evaluations: on"), debug);
+        assertTrue(debug.contains("Warnings: on, delay 2s"), debug);
+
+        String evaluate = text(run(CONSOLE, "debug", "evaluate"));
+        assertTrue(evaluate.contains("Evaluation: #0 in Balance / Settled"), evaluate);
+        assertTrue(evaluate.contains("Draw: "), evaluate);
+        assertEquals(1, engine.snapshot().evaluationCount);
+
+        assertTrue(text(run(CONSOLE, "debug", "webhook")).contains("disabled"));
     }
 }

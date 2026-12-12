@@ -1,0 +1,67 @@
+# Balance: how this state BEHAVES. (What it says is in messages/balance.yaml.)
+#
+# How the world moves
+#   Every so often (see evaluation) the world reconsiders. It looks at the chances of its
+#   current phase and decides there and then; nothing is decided in advance.
+#     - If it stays, it moves on to its next phase. The final phase is kept until the state ends.
+#     - If it changes, players are warned first and the change follows after a short delay.
+#   Later phases have higher chances, so the longer a state lasts, the likelier a change becomes.
+#
+# evaluation          time between evaluations: never shorter than min or longer than max,
+#                     usually close to typical. Durations need units: 90s, 20m, 1h 30m.
+# transition-warning  optional: delay between the warning and the change (default: settings.yaml)
+# phases              in order; add, remove or rename as many as you like
+#   id                stable identifier (lowercase, digits, - or _), used by messages/ and commands
+#   name              what players see
+#   chances           chance per evaluation of changing to each state (percentages);
+#                     whatever is left over is the chance of staying. Balance can change to
+#                     plenty or famine_1.
+#   evaluation        optional: timing for this phase only
+#   silent            true: no message when the world enters this phase
+#   repeat            true: announce this phase again each time the world stays in it (final phase)
+# effects             gameplay effects while the state lasts (see below)
+# bossbar             color: pink | blue | red | green | yellow | purple | white
+#                     overlay: progress | notched_6 | notched_10 | notched_12 | notched_20
+#
+# The generator (generator/generate.py) rewrites the evaluation and chances lines to meet its
+# balancing targets. Everything else here is yours, and it keeps your phases and comments.
+
+name: "Balance"
+color: "&f"
+
+evaluation: { min: 22m 22s, typical: 29m 50s, max: 37m 18s }
+
+phases:
+  - id: settled
+    name: "Settled"
+    chances: { plenty: 2.9%, famine_1: 4.3% }
+  - id: stable
+    name: "Stable"
+    chances: { plenty: 3.9%, famine_1: 5.8% }
+  - id: restless
+    name: "Restless"
+    chances: { plenty: 5.2%, famine_1: 7.9% }
+  - id: uncertain
+    name: "Uncertain"
+    chances: { plenty: 7.1%, famine_1: 10.6% }
+  - id: crossroads
+    name: "Crossroads"
+    chances: { plenty: 9.6%, famine_1: 14.3% }
+    repeat: true
+
+# exhaustion-multiplier     scales all food exhaustion (sprinting, mining, jumping, healing)
+# hunger-drain-per-minute   extra exhaustion per minute for survival players (4.0 = 1 hunger point)
+# nutrition-multiplier      scales hunger points restored by eating
+# saturation-multiplier     scales saturation restored by eating
+# regeneration-multiplier   scales natural health regeneration; 0 turns it off
+# potion-effects            kept on every player while the state lasts:
+#                           { effect: <id>, amplifier: <0..>, show-particles: <bool>, show-icon: <bool> }
+effects:
+  exhaustion-multiplier: 1.0
+  hunger-drain-per-minute: 0.0
+  nutrition-multiplier: 1.0
+  saturation-multiplier: 1.0
+  regeneration-multiplier: 1.0
+  potion-effects: []
+
+bossbar: { color: white, overlay: progress }

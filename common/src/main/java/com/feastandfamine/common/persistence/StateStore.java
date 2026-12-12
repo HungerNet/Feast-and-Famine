@@ -1,111 +1,49 @@
 package com.feastandfamine.common.persistence;
 
 import com.feastandfamine.common.state.WorldState;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
-import java.time.Instant;
 
 /**
- * Reads and writes {@code state.json} (by default in {@code <world>/feastandfamine/}).
- *
- * <p>Writes are atomic: the new content goes to {@code state.json.tmp}, is flushed to disk,
- * the current file is copied to {@code state.json.bak}, and the temp file is moved over
- * {@code state.json}. A reader therefore sees either the old or the new state, never a mix.
- * If {@code state.json} cannot be read, {@code state.json.bak} is used.
+ * Reads and writes the world state, {@code <world>/feastandfamine/state.json} (format 2), through
+ * an {@link AtomicJsonFile}. A format-1 file from Feast and Famine 1.x is kept aside as
+ * {@code state.json.v1} and the world starts fresh (there is no migration).
  */
 public final class StateStore {
 
     public static final String FILE_NAME = "state.json";
 
-    /** Result of {@link #load()}. */
-    public record LoadResult(PersistedState state, Source source, String problem) {
-        public enum Source { PRIMARY, BACKUP, NONE }
-    }
+    public record LoadResult(PersistedState state, AtomicJsonFile.LoadResult.Source source, String problem, String note) {}
 
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().disableHtmlEscaping().create();
-
-    private final Path dir;
-    private final Path file;
-    private final Path backup;
-    private final Path temp;
+    private final AtomicJsonFile file;
 
     public StateStore(Path dir) {
-        this.dir = dir;
-        this.file = dir.resolve(FILE_NAME);
-        this.backup = dir.resolve(FILE_NAME + ".bak");
-        this.temp = dir.resolve(FILE_NAME + ".tmp");
+        this.file = new AtomicJsonFile(dir, FILE_NAME);
     }
 
-    public Path file() { return file; }
+    public Path file() { return file.file(); }
 
-    /**
-     * The persisted state: from {@code state.json}, else from the backup. When neither exists
-     * the source is NONE (first start). When files exist but none can be read, the unreadable
-     * primary file is preserved as {@code state.json.corrupt-<time>} so it is not overwritten,
-     * and the source is NONE with {@link LoadResult#problem()} set.
-     */
     public LoadResult load() {
-        String primaryProblem = null;
-        if (Files.exists(file)) {
+        String note = null;
+        if (Files.exists(file.file()) && file.formatOf() == 1) {
             try {
-                return new LoadResult(read(file), LoadResult.Source.PRIMARY, null);
-            } catch (IOException | RuntimeException e) {
-                primaryProblem = FILE_NAME + " is unreadable (" + e.getMessage() + ")";
+                Path aside = file.keepAside("v1");
+                note = FILE_NAME + " was written by Feast and Famine 1.x; it is kept as " + aside.getFileName()
+                        + " and the world starts fresh";
+            } catch (IOException e) {
+                note = FILE_NAME + " was written by Feast and Famine 1.x and could not be moved aside: " + e.getMessage();
             }
         }
-        if (Files.exists(backup)) {
-            try {
-                PersistedState fromBackup = read(backup);
-                // The next save copies state.json over the backup: keep a corrupt primary aside first.
-                return new LoadResult(fromBackup, LoadResult.Source.BACKUP, moveAside(primaryProblem));
-            } catch (IOException | RuntimeException e) {
-                primaryProblem = (primaryProblem == null ? "" : primaryProblem + "; ")
-                        + FILE_NAME + ".bak is unreadable (" + e.getMessage() + ")";
-            }
-        }
-        return new LoadResult(null, LoadResult.Source.NONE, moveAside(primaryProblem));
+        AtomicJsonFile.LoadResult<PersistedState> r = file.load(StateStore::read);
+        return new LoadResult(r.value(), r.source(), r.problem(), note);
     }
 
-    /** Renames an unreadable state.json so a later save cannot destroy it; returns the extended problem. */
-    private String moveAside(String problem) {
-        if (problem == null || !Files.exists(file)) return problem;
-        try {
-            Path aside = dir.resolve(FILE_NAME + ".corrupt-" + Instant.now().toEpochMilli());
-            Files.move(file, aside);
-            return problem + "; kept as " + aside.getFileName();
-        } catch (IOException e) {
-            return problem + "; could not move it aside: " + e.getMessage();
-        }
-    }
-
-    public synchronized void save(PersistedState state) throws IOException {
-        Files.createDirectories(dir);
-        byte[] bytes = (GSON.toJson(toJson(state)) + "\n").getBytes(StandardCharsets.UTF_8);
-        try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                StandardOpenOption.TRUNCATE_EXISTING)) {
-            ByteBuffer buffer = ByteBuffer.wrap(bytes);
-            while (buffer.hasRemaining()) channel.write(buffer);
-            channel.force(true);
-        }
-        if (Files.exists(file)) Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING);
-        try {
-            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
-        }
+    public void save(PersistedState state) throws IOException {
+        file.save(toJson(state));
     }
 
     // --- JSON ------------------------------------------------------------------------------------
@@ -114,43 +52,88 @@ public final class StateStore {
         JsonObject o = new JsonObject();
         o.addProperty("format", PersistedState.FORMAT);
         o.addProperty("state", s.state.id());
-        o.addProperty("famine_stage", s.state.famineStage());
+        JsonObject phase = new JsonObject();
+        phase.addProperty("id", s.phaseId);
+        phase.addProperty("index", s.phaseIndex);
+        o.add("phase", phase);
         o.addProperty("previous_state", s.previousState == null ? null : s.previousState.id());
-        o.addProperty("rng_seed", s.rngSeed);
-        o.addProperty("roll_index", s.rollIndex);
-        o.addProperty("rolls_in_state", s.rollsInState);
-        o.addProperty("ticks_since_last_roll", s.ticksSinceLastRoll);
+        o.addProperty("evaluation_count", s.evaluationCount);
+        o.addProperty("evaluations_in_state", s.evaluationsInState);
         o.addProperty("total_active_ticks", s.totalActiveTicks);
         o.addProperty("state_entered_tick", s.stateEnteredTick);
+        o.addProperty("phase_entered_tick", s.phaseEnteredTick);
+        JsonObject wait = new JsonObject();
+        wait.addProperty("elapsed_ticks", s.waitElapsedTicks);
+        wait.addProperty("total_ticks", s.waitTotalTicks);
+        o.add("wait", wait);
+        if (s.pending == null) {
+            o.add("pending", null);
+        } else {
+            PersistedState.Pending p = s.pending;
+            JsonObject po = new JsonObject();
+            po.addProperty("state", p.target.id());
+            po.addProperty("phase_id", p.phaseId);
+            po.addProperty("phase_index", p.phaseIndex);
+            po.addProperty("elapsed_ticks", p.elapsedTicks);
+            po.addProperty("delay_ticks", p.delayTicks);
+            po.addProperty("cause", p.cause);
+            po.addProperty("actor", p.actor);
+            po.addProperty("created_at", p.createdAt);
+            po.addProperty("event_id", p.eventId);
+            o.add("pending", po);
+        }
         o.addProperty("state_entered_at", s.stateEnteredAt);
-        o.addProperty("last_roll_at", s.lastRollAt);
+        o.addProperty("last_evaluation_at", s.lastEvaluationAt);
         o.addProperty("last_transition_cause", s.lastTransitionCause);
         o.addProperty("updated_at", s.updatedAt);
         return o;
     }
 
-    static PersistedState read(Path path) throws IOException {
-        JsonElement parsed = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8));
-        if (!parsed.isJsonObject()) throw new IOException("not a JSON object");
-        JsonObject o = parsed.getAsJsonObject();
+    static PersistedState read(JsonObject o) throws IOException {
         long format = number(o, "format");
         if (format != PersistedState.FORMAT) throw new IOException("unsupported format " + format);
-
         PersistedState s = new PersistedState();
         s.state = state(o, "state", false);
+        JsonObject phase = object(o, "phase");
+        s.phaseId = text(phase, "id");
+        s.phaseIndex = (int) nonNegative(phase, "index");
         s.previousState = state(o, "previous_state", true);
-        s.rngSeed = number(o, "rng_seed");
-        s.rollIndex = nonNegative(o, "roll_index");
-        s.rollsInState = nonNegative(o, "rolls_in_state");
-        s.ticksSinceLastRoll = nonNegative(o, "ticks_since_last_roll");
+        s.evaluationCount = nonNegative(o, "evaluation_count");
+        s.evaluationsInState = nonNegative(o, "evaluations_in_state");
         s.totalActiveTicks = nonNegative(o, "total_active_ticks");
         s.stateEnteredTick = nonNegative(o, "state_entered_tick");
+        s.phaseEnteredTick = nonNegative(o, "phase_entered_tick");
+        JsonObject wait = object(o, "wait");
+        s.waitElapsedTicks = nonNegative(wait, "elapsed_ticks");
+        s.waitTotalTicks = nonNegative(wait, "total_ticks");
+        JsonElement pending = o.get("pending");
+        if (pending != null && !pending.isJsonNull()) {
+            if (!pending.isJsonObject()) throw new IOException("pending must be an object or null");
+            JsonObject po = pending.getAsJsonObject();
+            PersistedState.Pending p = new PersistedState.Pending();
+            p.target = state(po, "state", false);
+            p.phaseId = text(po, "phase_id");
+            p.phaseIndex = (int) nonNegative(po, "phase_index");
+            p.elapsedTicks = nonNegative(po, "elapsed_ticks");
+            p.delayTicks = nonNegative(po, "delay_ticks");
+            p.cause = text(po, "cause");
+            p.actor = text(po, "actor");
+            p.createdAt = text(po, "created_at");
+            p.eventId = text(po, "event_id");
+            s.pending = p;
+        }
         s.stateEnteredAt = text(o, "state_entered_at");
-        s.lastRollAt = text(o, "last_roll_at");
+        s.lastEvaluationAt = text(o, "last_evaluation_at");
         String cause = text(o, "last_transition_cause");
         s.lastTransitionCause = cause == null ? "initial" : cause;
         s.updatedAt = text(o, "updated_at");
         return s;
+    }
+
+    private static JsonObject object(JsonObject o, String key) throws IOException {
+        JsonElement v = o.get(key);
+        if (v == null || !v.isJsonObject()) throw new IOException(key + " is missing or not an object");
+        return v.getAsJsonObject();
     }
 
     private static long number(JsonObject o, String key) throws IOException {

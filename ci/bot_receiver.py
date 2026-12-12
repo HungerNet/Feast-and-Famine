@@ -1,7 +1,13 @@
-'''Cross-language check used by ci/boot_test.py: serves HungerNet Bot's real webhook app
-(HungerCore WebhookServer + Feast and Famine handlers) on 127.0.0.1:18765 with a fake Discord
-channel, waits for one faf_state_changed delivery (token "cross-secret", faf_id "smp"), prints
-the resulting embed and exits. Run it with a Python that has HungerNet Bot installed.'''
+'''Cross-language check used by ci/boot_test.py.
+
+Serves HungerNet Bot's real webhook app (HungerCore WebhookServer + the Feast and Famine handlers,
+payload schema 2) on 127.0.0.1:18765 with a fake Discord channel and database (token
+"cross-secret", faf_id "smp"). It waits until it has posted one embed of each kind the boot test
+provokes (a state change, a phase change and a transition warning), prints every embed and the
+world the bot stored, and exits. Run it with a Python that has HungerNet Bot installed.
+
+Output lines: READY, then per embed "EMBED <kind> <title>" and "FIELD <name> = <value>", then
+"WORLD <stored record>" and DONE (or TIMEOUT with what was missing).'''
 import asyncio
 import sys
 from types import SimpleNamespace
@@ -12,51 +18,90 @@ from hungernetbot.database import GuildSettings
 from hungernetbot.feastandfamine import parseFeastAndFamineConfig
 from hungernetbot.webhooks import createBridgeWebhook
 
+WANTED = ('state', 'phase', 'warning')
+
+
+def kindOf(title):
+    if 'A change is coming' in title:
+        return 'warning'
+    if 'webhook received' in title:
+        return 'test'
+    if ': now ' in title or ': still ' in title:
+        return 'phase'
+    return 'state'
+
 
 class Channel(discord.abc.Messageable):
     def __init__(self):
         self.sent = []
-        self.event = asyncio.Event()
+        self.changed = asyncio.Event()
 
     async def _get_channel(self):
         return self
 
     async def send(self, content=None, **kwargs):
         self.sent.append({'content': content, **kwargs})
-        self.event.set()
+        self.changed.set()
+
+    def kinds(self):
+        return {kindOf(m['embed'].title) for m in self.sent if m.get('embed') is not None}
 
 
 class Database:
+    def __init__(self):
+        self.world = None
+
     async def listServerFafChannels(self, bot_id):
         return [{'guild_id': 1, 'channel_id': 10}] if bot_id == 'smp' else []
 
     async def getGuildSettings(self, guild_id):
         return GuildSettings(guild_id)
 
+    async def setFafWorld(self, bot_id, world, event=None, updated_at=None):
+        self.world = {'bot_id': bot_id, 'event': event, **world}
+
 
 async def main():
     channel = Channel()
+    database = Database()
     server = SimpleNamespace(name='smp', bot_id='smp', display_name='SMP', oxide_id=None, faf_id='smp')
     settings = SimpleNamespace(webhook_port=18765, webhook_host='127.0.0.1', bridge_webhook_token='cross-secret',
                                servers=[server], feast_and_famine=parseFeastAndFamineConfig({'enabled': True}))
-    bot = SimpleNamespace(settings=settings, database=Database(), get_channel=lambda cid: channel if cid == 10 else None)
+    bot = SimpleNamespace(settings=settings, database=database,
+                          get_channel=lambda cid: channel if cid == 10 else None)
     webhook = createBridgeWebhook(bot)
     task = asyncio.create_task(webhook.start())
     print('READY', flush=True)
-    try:
-        await asyncio.wait_for(channel.event.wait(), timeout=240)
-    except asyncio.TimeoutError:
-        print('TIMEOUT: no delivery', flush=True)
-        await webhook.stop()
-        await task
-        return 1
-    embed = channel.sent[0]['embed']
-    print('EMBED_TITLE', embed.title, flush=True)
-    for field in embed.fields:
-        print('FIELD', field.name, '=', field.value.replace('\n', ' | '), flush=True)
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 300
+    code = 0
+    while not set(WANTED) <= channel.kinds():
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            print('TIMEOUT: missing ' + ', '.join(k for k in WANTED if k not in channel.kinds()), flush=True)
+            code = 1
+            break
+        channel.changed.clear()
+        try:
+            await asyncio.wait_for(channel.changed.wait(), timeout=remaining)
+        except asyncio.TimeoutError:
+            pass
+
+    for message in channel.sent:
+        embed = message.get('embed')
+        if embed is None:
+            continue
+        print('EMBED', kindOf(embed.title), embed.title, flush=True)
+        if embed.description:
+            print('DESCRIPTION', embed.description.replace('\n', ' | '), flush=True)
+        for field in embed.fields:
+            print('FIELD', field.name, '=', field.value.replace('\n', ' | '), flush=True)
+    print('WORLD', database.world, flush=True)
+    print('DONE', flush=True)
     await webhook.stop()
     await task
-    return 0
+    return code
 
 
 sys.exit(asyncio.run(main()))

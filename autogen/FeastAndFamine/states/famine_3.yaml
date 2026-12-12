@@ -1,0 +1,31 @@
+# Famine III: how this state BEHAVES. (What it says is in messages/famine_3.yaml.)
+# Every key is explained in states/balance.yaml.
+# Famine III can recover to balance or collapse into blight: both stay possible in every phase.
+
+name: "Famine III"
+color: "&c"
+
+evaluation: { min: 7m 41s, typical: 10m 59s, max: 14m 17s }
+
+phases:
+  - id: starving
+    name: "Starving"
+    chances: { balance: 7.6%, blight: 9.8% }
+  - id: haggard
+    name: "Haggard"
+    chances: { balance: 9.9%, blight: 12.7% }
+  - id: knifes-edge
+    name: "Knife's Edge"
+    chances: { balance: 12.9%, blight: 16.5% }
+    repeat: true
+
+effects:
+  exhaustion-multiplier: 1.6
+  hunger-drain-per-minute: 1.5
+  nutrition-multiplier: 0.7
+  saturation-multiplier: 0.5
+  regeneration-multiplier: 0.5
+  potion-effects:
+    - { effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }
+
+bossbar: { color: red, overlay: notched_12 }

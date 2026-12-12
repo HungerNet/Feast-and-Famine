@@ -1,0 +1,33 @@
+# Famine I: how this state BEHAVES. (What it says is in messages/famine_1.yaml.)
+# Every key is explained in states/balance.yaml.
+# Famine I can recover to balance or deepen to famine_2: both stay possible in every phase.
+
+name: "Famine I"
+color: "&e"
+
+evaluation: { min: 12m 28s, typical: 17m 48s, max: 23m 8s }
+
+phases:
+  - id: lean
+    name: "Lean"
+    chances: { balance: 5.1%, famine_2: 6.5% }
+  - id: strained
+    name: "Strained"
+    chances: { balance: 6.6%, famine_2: 8.5% }
+  - id: uneasy
+    name: "Uneasy"
+    chances: { balance: 8.6%, famine_2: 11% }
+  - id: precarious
+    name: "Precarious"
+    chances: { balance: 11.2%, famine_2: 14.3% }
+    repeat: true
+
+effects:
+  exhaustion-multiplier: 1.2
+  hunger-drain-per-minute: 0.5
+  nutrition-multiplier: 0.9
+  saturation-multiplier: 0.8
+  regeneration-multiplier: 0.9
+  potion-effects: []
+
+bossbar: { color: yellow, overlay: notched_6 }

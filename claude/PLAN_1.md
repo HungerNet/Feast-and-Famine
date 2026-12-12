@@ -65,8 +65,9 @@ It is updated as work progresses (see [§12 Status log](#12-status-log)).
 
 ### Feast-and-Famine (target)
 
-* At plan time the repository had no commits and `config_generator.py` was not available. The
-  generator has since been adapted to emit the schema-v1 contract below; see the status log.
+* **The repository is empty**: no commits locally, and `git ls-remote origin` returns no refs.
+  `config_generator.py` does not exist anywhere on this machine (searched OneDrive, Documents,
+  Downloads, Desktop). See assumption A1.
 
 ---
 
@@ -74,7 +75,7 @@ It is updated as work progresses (see [§12 Status log](#12-status-log)).
 
 | # | Assumption | Why / consequence |
 |---|---|---|
-| A1 | **The `generated_config.json` schema is defined here** (§5), and `config_generator.py` now emits it. The mod ships an example file in `docs/`, not a seeded runtime file. | The mod must not invent balancing. Without a generated `generated_config.json` the scheduler stays inactive (manual commands still work) and a warning is logged. |
+| A1 | `config_generator.py` is not available, so **the `generated_config.json` schema is defined here** (§5) as a contract the generator must emit. The mod ships an *example* file in `docs/`, not a seeded runtime file. | The mod must not invent balancing. Without `generated_config.json` the scheduler stays inactive (manual commands still work) and a warning is logged. |
 | A2 | "1.26.1.2, 1.26.2, 1.26.3" are Minecraft **26.1.2, 26.2, 26.3** (the post-1.21 version scheme HungerBridge already targets). | Matches HungerBridge's targets and the Loom cache. |
 | A3 | "Stonecutter structure" means HungerBridge's `HB_TARGET` multi-project layout (§1). The selector is `FAF_TARGET`. | HungerBridge contains no Stonecutter plugin. |
 | A4 | The runtime customization file is `config/FeastAndFamine/config.yaml` (`.yaml`, not `.yml`). | Every YAML file in the ecosystem uses `.yaml` (HungerBridge, HungerNet Bot, `version.yaml`). Consistency over the spec's spelling. |
@@ -145,7 +146,7 @@ famine_1 → balance, famine_2         blight   → balance
 ```json
 {
   "schema_version": 1,
-  "generator": { "name": "config_generator.py", "version": "3.0.0", "generated_at": "..." },
+  "generator": { "name": "config_generator.py", "version": "1.0.0", "generated_at": "..." },
   "scheduler": { "roll_interval_seconds": 1800, "initial_state": "balance" },
   "states": {
     "balance": {
@@ -217,7 +218,7 @@ Guarantees:
 
 | Risk | Mitigation |
 |---|---|
-| Generator output drifts from the runtime schema | `config_generator.py` validates output before writing, and CI parses a generated sample with the Java runtime parser. |
+| The real `config_generator.py` emits a different schema | The schema is documented in `docs/generated-config.md`; the parser is isolated in one class; the file is rejected loudly, not misread. |
 | Mixin targets differ per version | Signatures checked with `javap` against all five versions; version-specific targets are compat constants; `defaultRequire: 1` makes a mismatch fail at startup, not silently. **Resolved:** all five boot on a real server with every mixin applied. |
 | No JDK 21 installed locally (only the JDK 25 bundled with VS Code) | **Resolved:** a portable Temurin 21 in the session scratchpad built and booted the 1.21.x targets. |
 | Repos live in OneDrive (HungerBridge's BUILDING.md warns it locks `build/`) | **Occurred:** OneDrive and the VS Code Java language server locked `build/`. Final builds ran from a copy outside OneDrive; documented in BUILDING.md. |
@@ -278,10 +279,4 @@ dashboards or extra APIs; no Forge/NeoForge/Paper/Spigot/Bukkit/Velocity/Sponge.
   section in the bot README.
   * The bot's own PLAN.md (its rewrite plan) was left unchanged. The bot integration is planned
     and recorded here.
-* Pre-push updates: added `.github/workflows/build-and-test.yml` for generator tests, common tests,
-  all five builds and real-server boots; added GPL-3.0-only metadata to each Fabric target.
-* `config_generator.py` uses direct exact-profile evaluation, three seeded differential-evolution
-  restarts, stagnation stopping, bounded local polishing, and a reusable process pool. It reports
-  target deltas and approximate Monte Carlo intervals. A full default run took 114.23 seconds on
-  two workers in this environment; Java parser integration remains for JDK-enabled CI.
 * No commits were made.

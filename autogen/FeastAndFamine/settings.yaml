@@ -1,48 +1,74 @@
-# Global Feast and Famine settings. Balancing is in generated_config.json.
-# This file is reloaded with /faf reload.
+# Feast & Famine: global settings.
+#
+# The configuration is a folder:
+#   settings.yaml        this file: everything that is not about one particular state
+#   webhooks.yaml        Discord / HungerNet Bot notifications
+#   states/<state>.yaml  how each state BEHAVES: its phases, chances, timing and gameplay effects
+#   messages/<state>.yaml  what each state SAYS: arrival, join, phase messages, transition warnings
+#
+# Edit any file and run /faf reload. A reload is all or nothing: if any file has a problem,
+# nothing changes and every problem is listed (with its file and line path).
+#
+# Durations always have units: 90s, 20m, 1h 30m, 1.5h. Chances are percentages: 6%, 12.5%.
+# All time is ACTIVE server time: a stopped or paused server does not move the world forward.
 
+# Extra diagnostics in the server log (every evaluation, every webhook delivery).
 debug: false
 
-scheduler:
+world:
+  # The state a brand-new world starts in (plenty, balance, famine_1, famine_2, famine_3, blight).
+  initial-state: balance
+  # false: the world never changes on its own; only /faf state commands change it.
+  evaluations: true
+
+# When the world decides to change, players get a warning first, and the change follows after a
+# short delay. Warnings are only ever sent for a change that has really been decided.
+transition-warnings:
   enabled: true
+  # Default delay between the warning and the change (a state can set its own in states/<state>.yaml).
+  delay: { min: 45s, typical: 1m, max: 1m 30s }
 
 persistence:
+  # How often the world's progress is saved, in seconds. Every change is also saved immediately.
   autosave-seconds: 60
 
+# Operator level needed for each command (0 = every player, 1-4 = vanilla op levels).
+# The server console can always run every command.
 permissions:
-  state: 0
-  info: 0
-  state-set: 2
-  state-advance: 2
-  state-roll: 2
-  reload: 3
-  debug: 3
+  state-query: 0      # /faf state query
+  state-set: 2        # /faf state set
+  state-next: 2       # /faf state next ... (also shows admins what is pending)
+  settings: 0         # /faf settings (each player's own preferences)
+  info: 0             # /faf info
+  reload: 3           # /faf reload
+  debug: 3            # /faf debug
 
-messages:
-  prefix: "&8[&6Feast &7& &cFamine&8]&r "
-
-announcements:
+# Channels Feast & Famine may use. Turning one off here turns it off for every message.
+display:
   chat: true
-  title: true
-  subtitle: true
-  actionbar: false
-  sound: true
+  titles: true        # title and subtitle
+  actionbar: true     # players can also turn this off for themselves: /faf settings actionbar false
+  sounds: true
   title-fade-in-ticks: 10
   title-stay-ticks: 70
   title-fade-out-ticks: 20
 
+# The message a player gets when they join (text in messages/<state>.yaml under join:).
 join:
   enabled: true
   delay-ticks: 40
-  chat: true
-  actionbar: true
-  title: false
-  subtitle: false
-  sound: false
 
 bossbar:
   enabled: true
-  progress: roll-timer
+  # phase: the bar fills as the state ages through its phases. full: always full.
+  progress: phase
 
 effects:
+  # How often potion effects and passive hunger drain are applied, in seconds.
   apply-interval-seconds: 5
+
+# What each player gets until they choose for themselves with /faf settings.
+player-defaults:
+  join-messages: true
+  actionbar: true
+  bossbar: true

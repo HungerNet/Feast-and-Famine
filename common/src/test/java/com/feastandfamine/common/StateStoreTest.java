@@ -1,5 +1,6 @@
 package com.feastandfamine.common;
 
+import com.feastandfamine.common.persistence.AtomicJsonFile;
 import com.feastandfamine.common.persistence.PersistedState;
 import com.feastandfamine.common.persistence.StateStore;
 import com.feastandfamine.common.state.WorldState;
@@ -14,46 +15,78 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StateStoreTest {
 
+    static final AtomicJsonFile.LoadResult.Source PRIMARY = AtomicJsonFile.LoadResult.Source.PRIMARY;
+    static final AtomicJsonFile.LoadResult.Source BACKUP = AtomicJsonFile.LoadResult.Source.BACKUP;
+    static final AtomicJsonFile.LoadResult.Source NONE = AtomicJsonFile.LoadResult.Source.NONE;
+
     static PersistedState sample() {
-        PersistedState s = PersistedState.fresh(WorldState.FAMINE_2, -1234567890123L, Instant.parse("2026-12-10T10:00:00Z"));
+        PersistedState s = PersistedState.fresh(WorldState.FAMINE_2, "gaunt", Instant.parse("2026-12-10T10:00:00Z"));
+        s.phaseIndex = 1;
         s.previousState = WorldState.FAMINE_1;
-        s.rollIndex = 42;
-        s.rollsInState = 3;
-        s.ticksSinceLastRoll = 17_999;
+        s.evaluationCount = 42;
+        s.evaluationsInState = 3;
         s.totalActiveTicks = 1_000_000;
         s.stateEnteredTick = 900_000;
-        s.lastRollAt = "2026-12-10T11:00:00Z";
-        s.lastTransitionCause = "roll";
+        s.phaseEnteredTick = 950_000;
+        s.waitElapsedTicks = 1_234;
+        s.waitTotalTicks = 13_000;
+        s.lastEvaluationAt = "2026-12-10T11:00:00Z";
+        s.lastTransitionCause = "evaluation";
+        PersistedState.Pending p = new PersistedState.Pending();
+        p.target = WorldState.BALANCE;
+        p.phaseId = "settled";
+        p.phaseIndex = 0;
+        p.elapsedTicks = 300;
+        p.delayTicks = 1_200;
+        p.cause = "admin-next";
+        p.actor = "Alex";
+        p.createdAt = "2026-12-10T11:05:00Z";
+        p.eventId = "e-1";
+        s.pending = p;
         return s;
     }
 
     @Test
     void roundTripsEveryField(@TempDir Path dir) throws Exception {
         StateStore store = new StateStore(dir.resolve("feastandfamine"));
-        assertEquals(StateStore.LoadResult.Source.NONE, store.load().source());
+        assertEquals(NONE, store.load().source());
         assertNull(store.load().problem());
 
-        PersistedState s = sample();
-        store.save(s);
+        store.save(sample());
         StateStore.LoadResult r = store.load();
-        assertEquals(StateStore.LoadResult.Source.PRIMARY, r.source());
+        assertEquals(PRIMARY, r.source());
+        assertNull(r.note());
         PersistedState l = r.state();
         assertEquals(WorldState.FAMINE_2, l.state);
-        assertEquals(2, l.famineStage());
+        assertEquals("gaunt", l.phaseId);
+        assertEquals(1, l.phaseIndex);
         assertEquals(WorldState.FAMINE_1, l.previousState);
-        assertEquals(s.rngSeed, l.rngSeed);
-        assertEquals(42, l.rollIndex);
-        assertEquals(3, l.rollsInState);
-        assertEquals(17_999, l.ticksSinceLastRoll);
+        assertEquals(42, l.evaluationCount);
+        assertEquals(3, l.evaluationsInState);
         assertEquals(1_000_000, l.totalActiveTicks);
         assertEquals(900_000, l.stateEnteredTick);
+        assertEquals(950_000, l.phaseEnteredTick);
+        assertEquals(1_234, l.waitElapsedTicks);
+        assertEquals(13_000, l.waitTotalTicks);
+        assertEquals(100_000, l.stateAgeTicks());
         assertEquals("2026-12-10T10:00:00Z", l.stateEnteredAt);
-        assertEquals("2026-12-10T11:00:00Z", l.lastRollAt);
-        assertEquals("roll", l.lastTransitionCause);
-
-        String json = Files.readString(store.file());
-        assertTrue(json.contains("\"famine_stage\": 2"), json);
+        assertEquals("2026-12-10T11:00:00Z", l.lastEvaluationAt);
+        assertEquals("evaluation", l.lastTransitionCause);
+        PersistedState.Pending p = l.pending;
+        assertEquals(WorldState.BALANCE, p.target);
+        assertEquals("settled", p.phaseId);
+        assertEquals(300, p.elapsedTicks);
+        assertEquals(1_200, p.delayTicks);
+        assertEquals(900, p.remainingTicks());
+        assertEquals("admin-next", p.cause);
+        assertEquals("Alex", p.actor);
+        assertEquals("e-1", p.eventId);
         assertFalse(Files.exists(dir.resolve("feastandfamine/state.json.tmp")), "no temp file is left behind");
+
+        PersistedState none = sample();
+        none.pending = null;
+        store.save(none);
+        assertNull(store.load().state().pending);
     }
 
     @Test
@@ -61,10 +94,10 @@ class StateStoreTest {
         StateStore store = new StateStore(dir);
         PersistedState s = sample();
         store.save(s);
-        s.rollIndex = 43;
+        s.evaluationCount = 43;
         store.save(s);
-        assertEquals(43, store.load().state().rollIndex);
-        assertTrue(Files.readString(dir.resolve("state.json.bak")).contains("\"roll_index\": 42"));
+        assertEquals(43, store.load().state().evaluationCount);
+        assertTrue(Files.readString(dir.resolve("state.json.bak")).contains("\"evaluation_count\": 42"));
     }
 
     @Test
@@ -72,43 +105,45 @@ class StateStoreTest {
         StateStore store = new StateStore(dir);
         PersistedState s = sample();
         store.save(s);
-        s.rollIndex = 43;
+        s.evaluationCount = 43;
         store.save(s);
         Files.writeString(store.file(), "{ truncated");
 
         StateStore.LoadResult r = store.load();
-        assertEquals(StateStore.LoadResult.Source.BACKUP, r.source());
-        assertEquals(42, r.state().rollIndex);
+        assertEquals(BACKUP, r.source());
+        assertEquals(42, r.state().evaluationCount);
         assertNotNull(r.problem());
         try (var files = Files.list(dir)) {
             assertEquals(1, files.filter(p -> p.getFileName().toString().startsWith("state.json.corrupt-")).count());
         }
-        // saving again does not destroy the good backup with the corrupt file
         store.save(r.state());
-        assertTrue(Files.readString(dir.resolve("state.json.bak")).contains("\"roll_index\": 42"));
+        assertTrue(Files.readString(dir.resolve("state.json.bak")).contains("\"evaluation_count\": 42"),
+                "saving again does not replace the good backup with the corrupt file");
     }
 
     @Test
-    void unreadableFilesAreNeverSilentlyOverwritten(@TempDir Path dir) throws Exception {
+    void aVersionOneFileIsKeptAsideAndTheWorldStartsFresh(@TempDir Path dir) throws Exception {
         StateStore store = new StateStore(dir);
-        Files.writeString(store.file(), "{\"format\": 99}");
+        Files.writeString(store.file(), "{\"format\": 1, \"state\": \"famine_2\", \"roll_index\": 12}");
         StateStore.LoadResult r = store.load();
-        assertEquals(StateStore.LoadResult.Source.NONE, r.source());
         assertNull(r.state());
-        assertTrue(r.problem().contains("unsupported format"), r.problem());
+        assertNotNull(r.note());
+        assertTrue(r.note().contains("state.json.v1"), r.note());
+        assertTrue(Files.exists(dir.resolve("state.json.v1")));
         assertFalse(Files.exists(store.file()));
-        try (var files = Files.list(dir)) {
-            assertEquals(1, files.filter(p -> p.getFileName().toString().startsWith("state.json.corrupt-")).count());
-        }
     }
 
     @Test
-    void rejectsInvalidValues(@TempDir Path dir) throws Exception {
+    void invalidValuesAreRejected(@TempDir Path dir) throws Exception {
         StateStore store = new StateStore(dir);
         store.save(sample());
-        String json = Files.readString(store.file()).replace("\"famine_2\"", "\"drought\"");
-        Files.writeString(store.file(), json);
+        Files.writeString(store.file(), Files.readString(store.file()).replace("\"famine_2\"", "\"drought\""));
         Files.deleteIfExists(dir.resolve("state.json.bak"));
-        assertNull(store.load().state());
+        StateStore.LoadResult r = store.load();
+        assertNull(r.state());
+        assertTrue(r.problem().contains("drought"), r.problem());
+
+        Files.writeString(store.file(), "{\"format\": 99}");
+        assertTrue(store.load().problem().contains("unsupported format"));
     }
 }

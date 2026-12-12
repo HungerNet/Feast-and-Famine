@@ -1,0 +1,35 @@
+# Plenty: how this state BEHAVES. (What it says is in messages/plenty.yaml.)
+# Every key is explained in states/balance.yaml. Plenty can only change to balance.
+
+name: "Plenty"
+color: "&a"
+
+evaluation: { min: 14m 50s, typical: 19m 46s, max: 24m 42s }
+
+phases:
+  - id: abundant
+    name: "Abundant"
+    chances: { balance: 9.9% }
+  - id: prosperous
+    name: "Prosperous"
+    chances: { balance: 13.9% }
+  - id: waning
+    name: "Waning"
+    chances: { balance: 19.4% }
+  - id: fading
+    name: "Fading"
+    chances: { balance: 27.2% }
+  - id: fragile
+    name: "Fragile"
+    chances: { balance: 38% }
+    repeat: true
+
+effects:
+  exhaustion-multiplier: 0.8
+  hunger-drain-per-minute: 0.0
+  nutrition-multiplier: 1.25
+  saturation-multiplier: 1.25
+  regeneration-multiplier: 1.2
+  potion-effects: []
+
+bossbar: { color: green, overlay: progress }

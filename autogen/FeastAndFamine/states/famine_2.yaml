@@ -1,0 +1,33 @@
+# Famine II: how this state BEHAVES. (What it says is in messages/famine_2.yaml.)
+# Every key is explained in states/balance.yaml.
+# Famine II can recover to balance or deepen to famine_3: both stay possible in every phase.
+
+name: "Famine II"
+color: "&6"
+
+evaluation: { min: 9m 10s, typical: 13m 6s, max: 17m 2s }
+
+phases:
+  - id: scarce
+    name: "Scarce"
+    chances: { balance: 5.8%, famine_3: 7.4% }
+  - id: gaunt
+    name: "Gaunt"
+    chances: { balance: 7.6%, famine_3: 9.7% }
+  - id: desperate
+    name: "Desperate"
+    chances: { balance: 9.8%, famine_3: 12.6% }
+  - id: teetering
+    name: "Teetering"
+    chances: { balance: 12.8%, famine_3: 16.3% }
+    repeat: true
+
+effects:
+  exhaustion-multiplier: 1.4
+  hunger-drain-per-minute: 1.0
+  nutrition-multiplier: 0.8
+  saturation-multiplier: 0.6
+  regeneration-multiplier: 0.75
+  potion-effects: []
+
+bossbar: { color: yellow, overlay: notched_10 }
