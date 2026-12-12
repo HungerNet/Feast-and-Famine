@@ -34,32 +34,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Test and smoke-generate config
+        working-directory: generator
         run: |
           python3 -m unittest discover -s tests -v
-          python3 - <<'PY'
-          from dataclasses import replace
-          import os
-          from pathlib import Path
-          import config_generator
-
-          options = replace(
-              config_generator.options_from_config(),
-              seed=123,
-              population_size=8,
-              generations=1,
-              search_restarts=1,
-              generation_patience=1,
-              final_sim_days=2,
-              validation_runs=1,
-              local_polish_iterations=2,
-              workers=2,
-          )
-          output = Path(os.environ["GITHUB_WORKSPACE"]) / "build" / "generated_config.json"
-          config_generator.generate_config(options, output)
-          PY
+          python3 generate.py
 
       - name: Test
-        run: ./gradlew :common:test -Pfaf.generatedConfig="$GITHUB_WORKSPACE/build/generated_config.json" --no-daemon --stacktrace $GRADLE_TOOLCHAINS
+        run: ./gradlew :common:test --no-daemon --stacktrace $GRADLE_TOOLCHAINS
 
       - name: Upload test reports
         if: always()
