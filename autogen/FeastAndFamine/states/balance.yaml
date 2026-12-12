@@ -29,24 +29,24 @@
 name: "Balance"
 color: "&f"
 
-evaluation: { min: 22m 22s, typical: 29m 50s, max: 37m 18s }
+evaluation: { min: 8m 38s, typical: 10m 48s, max: 12m 58s }
 
 phases:
   - id: settled
     name: "Settled"
-    chances: { plenty: 2.9%, famine_1: 4.3% }
+    chances: { plenty: 4.2%, famine_1: 5.1% }
   - id: stable
     name: "Stable"
-    chances: { plenty: 3.9%, famine_1: 5.8% }
+    chances: { plenty: 5.7%, famine_1: 6.9% }
   - id: restless
     name: "Restless"
-    chances: { plenty: 5.2%, famine_1: 7.9% }
+    chances: { plenty: 7.6%, famine_1: 9.3% }
   - id: uncertain
     name: "Uncertain"
-    chances: { plenty: 7.1%, famine_1: 10.6% }
+    chances: { plenty: 10.3%, famine_1: 12.6% }
   - id: crossroads
     name: "Crossroads"
-    chances: { plenty: 9.6%, famine_1: 14.3% }
+    chances: { plenty: 13.9%, famine_1: 17% }
     repeat: true
 
 # exhaustion-multiplier     scales all food exhaustion (sprinting, mining, jumping, healing)

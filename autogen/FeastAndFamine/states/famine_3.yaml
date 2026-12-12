@@ -5,18 +5,18 @@
 name: "Famine III"
 color: "&c"
 
-evaluation: { min: 7m 41s, typical: 10m 59s, max: 14m 17s }
+evaluation: { min: 3m 8s, typical: 4m 29s, max: 5m 50s }
 
 phases:
   - id: starving
     name: "Starving"
-    chances: { balance: 7.6%, blight: 9.8% }
+    chances: { balance: 23.7%, blight: 14.5% }
   - id: haggard
     name: "Haggard"
-    chances: { balance: 9.9%, blight: 12.7% }
+    chances: { balance: 33.2%, blight: 20.4% }
   - id: knifes-edge
     name: "Knife's Edge"
-    chances: { balance: 12.9%, blight: 16.5% }
+    chances: { balance: 46.5%, blight: 28.5% }
     repeat: true
 
 effects:

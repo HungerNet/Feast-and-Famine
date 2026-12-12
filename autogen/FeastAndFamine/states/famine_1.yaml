@@ -5,21 +5,21 @@
 name: "Famine I"
 color: "&e"
 
-evaluation: { min: 12m 28s, typical: 17m 48s, max: 23m 8s }
+evaluation: { min: 5m 35s, typical: 7m 59s, max: 10m 23s }
 
 phases:
   - id: lean
     name: "Lean"
-    chances: { balance: 5.1%, famine_2: 6.5% }
+    chances: { balance: 14%, famine_2: 8.6% }
   - id: strained
     name: "Strained"
-    chances: { balance: 6.6%, famine_2: 8.5% }
+    chances: { balance: 18.2%, famine_2: 11.2% }
   - id: uneasy
     name: "Uneasy"
-    chances: { balance: 8.6%, famine_2: 11% }
+    chances: { balance: 23.7%, famine_2: 14.5% }
   - id: precarious
     name: "Precarious"
-    chances: { balance: 11.2%, famine_2: 14.3% }
+    chances: { balance: 30.8%, famine_2: 18.9% }
     repeat: true
 
 effects:

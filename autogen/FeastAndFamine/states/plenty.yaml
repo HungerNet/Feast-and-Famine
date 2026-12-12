@@ -4,7 +4,7 @@
 name: "Plenty"
 color: "&a"
 
-evaluation: { min: 14m 50s, typical: 19m 46s, max: 24m 42s }
+evaluation: { min: 4m 50s, typical: 6m 26s, max: 8m 2s }
 
 phases:
   - id: abundant

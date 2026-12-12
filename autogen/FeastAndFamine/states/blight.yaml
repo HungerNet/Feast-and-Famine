@@ -4,7 +4,7 @@
 name: "Blight"
 color: "&4&l"
 
-evaluation: { min: 11m 3s, typical: 14m 44s, max: 18m 25s }
+evaluation: { min: 4m 29s, typical: 5m 59s, max: 7m 29s }
 
 phases:
   - id: withered

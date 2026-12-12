@@ -5,21 +5,21 @@
 name: "Famine II"
 color: "&6"
 
-evaluation: { min: 9m 10s, typical: 13m 6s, max: 17m 2s }
+evaluation: { min: 4m 53s, typical: 6m 59s, max: 9m 5s }
 
 phases:
   - id: scarce
     name: "Scarce"
-    chances: { balance: 5.8%, famine_3: 7.4% }
+    chances: { balance: 23.9%, famine_3: 14.7% }
   - id: gaunt
     name: "Gaunt"
-    chances: { balance: 7.6%, famine_3: 9.7% }
+    chances: { balance: 32.3%, famine_3: 19.8% }
   - id: desperate
     name: "Desperate"
-    chances: { balance: 9.8%, famine_3: 12.6% }
+    chances: { balance: 43.6%, famine_3: 26.7% }
   - id: teetering
     name: "Teetering"
-    chances: { balance: 12.8%, famine_3: 16.3% }
+    chances: { balance: 58.9%, famine_3: 36.1% }
     repeat: true
 
 effects:

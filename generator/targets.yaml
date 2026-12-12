@@ -16,15 +16,15 @@ states:
   # memory            each phase's chance to change is this many times the one before it
   #                   (1 = no memory; 1.4 = a long-lived state grows restless quickly)
   # spread            how much each wait varies around its typical length (min/max = typical -/+ spread)
-  balance:  { average-duration: 3h,     phases-seen: 6,   memory: 1.35, spread: 25% }
-  plenty:   { average-duration: 1h 30m, phases-seen: 4.5, memory: 1.4,  spread: 25% }
-  famine_1: { average-duration: 1h 30m, phases-seen: 5,   memory: 1.3,  spread: 30% }
-  famine_2: { average-duration: 1h,     phases-seen: 4.5, memory: 1.3,  spread: 30% }
-  famine_3: { average-duration: 45m,    phases-seen: 4,   memory: 1.3,  spread: 30% }
-  blight:   { average-duration: 1h,     phases-seen: 4,   memory: 1.5,  spread: 25% }
+  balance:  { average-duration: 55m,    phases-seen: 5,   memory: 1.35, spread: 20% }
+  plenty:   { average-duration: 30m,    phases-seen: 4.5, memory: 1.4,  spread: 25% }
+  famine_1: { average-duration: 25m,    phases-seen: 3,   memory: 1.3,  spread: 30% }
+  famine_2: { average-duration: 15m,    phases-seen: 2,   memory: 1.35, spread: 30% }
+  famine_3: { average-duration: 10m,    phases-seen: 2,   memory: 1.4,  spread: 30% }
+  blight:   { average-duration: 25m,    phases-seen: 4,   memory: 1.5,  spread: 25% }
 
 # Of Balance's changes, the share that go to Plenty (the rest begin a famine).
-plenty-share: 40%
+plenty-share: 45%
 
 # How many times per day (24 h of active time) the world falls into Blight. The generator finds
 # how often each famine stage worsens instead of recovering to hit this.
