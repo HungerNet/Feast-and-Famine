@@ -1,4 +1,4 @@
-run: false
+run: true
 version: 1.0-dev.2
 description: |
   - A living world: the next state is chosen only when the world is evaluated, at variable,
