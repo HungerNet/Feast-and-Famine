@@ -1,5 +1,5 @@
 run: true
-version: 1.0-dev.2
+version: 1.0-dev.4
 description: |
   - A living world: the next state is chosen only when the world is evaluated, at variable,
     state-aware intervals; change grows likelier the longer a state lasts
