@@ -15,7 +15,7 @@ import java.time.Clock;
  * Cross-language check against a real receiver (HungerNet Bot): starts an engine on the shipped
  * configuration with webhooks pointed at {@code faf.url}, then produces one of each world event
  * with the production {@link WebhookPublisher}:
- * {@code faf_state_changed} (Balance to Famine I), {@code faf_phase_changed} (to phase 2) and
+ * {@code faf_state_changed} (Balance to Plenty), {@code faf_tier_changed} (Plenty to tier_2) and
  * {@code faf_transition_warning} (a pending change back to Balance). Exit code 0 only if the
  * receiver answered 2xx to all three.
  *
@@ -46,9 +46,9 @@ public final class SendTestWebhook {
         }, log);
         engine.addListener(publisher);
         engine.start();
-        engine.setState(WorldState.FAMINE_1, null, "CrossLanguageTest");
-        engine.setState(WorldState.FAMINE_1, "2", "CrossLanguageTest");
-        engine.setPending(WorldState.BALANCE, null, "CrossLanguageTest");
+        engine.setState(WorldState.PLENTY, null, "CrossLanguageTest");
+        engine.setState(WorldState.PLENTY, "tier_2", "CrossLanguageTest");
+        engine.setPending(WorldState.BALANCE, "CrossLanguageTest");
         long deadline = System.currentTimeMillis() + 20_000;
         while (publisher.deliveredCount() + publisher.failedCount() < 3 && System.currentTimeMillis() < deadline) {
             Thread.sleep(50);

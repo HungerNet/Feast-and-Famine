@@ -2,8 +2,8 @@ package com.feastandfamine.fabric;
 
 import com.feastandfamine.common.command.CommandSender;
 import com.feastandfamine.common.command.FafCommandHandler;
-import com.feastandfamine.common.config.Phase;
 import com.feastandfamine.common.config.StateDefinition;
+import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.message.FafMessage;
 import com.feastandfamine.common.player.PlayerSetting;
 import com.feastandfamine.common.state.WorldState;
@@ -34,8 +34,8 @@ import java.util.function.Supplier;
  * <pre>
  * /faf [help]
  * /faf state [query]
- * /faf state set &lt;state&gt; [phase]
- * /faf state next [query] | set &lt;state&gt; [phase] | roll | clear
+ * /faf state set &lt;state&gt; [tier]
+ * /faf state next [query] | set &lt;state&gt; | roll | clear
  * /faf settings [&lt;setting&gt; [true|false]]
  * /faf info | reload | debug [evaluate|webhook]
  * </pre>
@@ -55,14 +55,14 @@ final class FabricCommandRegistrar {
                 .executes(ctx -> run(context, ctx.getSource(), "state", "query"));
         state.then(Commands.literal("query").requires(src -> allowed(context, src, "state-query"))
                 .executes(ctx -> run(context, ctx.getSource(), "state", "query")));
-        state.then(withStateAndPhase(Commands.literal("set").requires(src -> allowed(context, src, "state-set"))
-                .executes(ctx -> run(context, ctx.getSource(), "state", "set")), context, "state", "set"));
+        state.then(withState(Commands.literal("set").requires(src -> allowed(context, src, "state-set"))
+                .executes(ctx -> run(context, ctx.getSource(), "state", "set")), context, true, "state", "set"));
 
         var next = Commands.literal("next").requires(src -> allowed(context, src, "state-next"))
                 .executes(ctx -> run(context, ctx.getSource(), "state", "next", "query"));
         next.then(Commands.literal("query").executes(ctx -> run(context, ctx.getSource(), "state", "next", "query")));
-        next.then(withStateAndPhase(Commands.literal("set").executes(ctx -> run(context, ctx.getSource(), "state", "next", "set")),
-                context, "state", "next", "set"));
+        next.then(withState(Commands.literal("set").executes(ctx -> run(context, ctx.getSource(), "state", "next", "set")),
+                context, false, "state", "next", "set"));
         next.then(Commands.literal("roll").executes(ctx -> run(context, ctx.getSource(), "state", "next", "roll")));
         next.then(Commands.literal("clear").executes(ctx -> run(context, ctx.getSource(), "state", "next", "clear")));
         state.then(next);
@@ -95,17 +95,22 @@ final class FabricCommandRegistrar {
         dispatcher.register(root);
     }
 
-    /** Adds {@code <state> [phase]} below a literal, running the handler with {@code prefix}. */
-    private static LiteralArgumentBuilder<CommandSourceStack> withStateAndPhase(LiteralArgumentBuilder<CommandSourceStack> literal,
-                                                                                Supplier<FafCommandHandler.Context> context,
-                                                                                String... prefix) {
+    /**
+     * Adds {@code <state>} (and, with {@code withTier}, {@code [tier]}) below a literal, running
+     * the handler with {@code prefix}.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> withState(LiteralArgumentBuilder<CommandSourceStack> literal,
+                                                                        Supplier<FafCommandHandler.Context> context,
+                                                                        boolean withTier, String... prefix) {
         RequiredArgumentBuilder<CommandSourceStack, String> stateArg = Commands.argument("state", StringArgumentType.word())
                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(stateIds(), builder))
                 .executes(ctx -> run(context, ctx.getSource(), args(prefix, StringArgumentType.getString(ctx, "state"))));
-        stateArg.then(Commands.argument("phase", StringArgumentType.word())
-                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(phaseRefs(context, ctx), builder))
-                .executes(ctx -> run(context, ctx.getSource(),
-                        args(prefix, StringArgumentType.getString(ctx, "state"), StringArgumentType.getString(ctx, "phase")))));
+        if (withTier) {
+            stateArg.then(Commands.argument("tier", StringArgumentType.word())
+                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(tierRefs(context, ctx), builder))
+                    .executes(ctx -> run(context, ctx.getSource(),
+                            args(prefix, StringArgumentType.getString(ctx, "state"), StringArgumentType.getString(ctx, "tier")))));
+        }
         return literal.then(stateArg);
     }
 
@@ -164,16 +169,15 @@ final class FabricCommandRegistrar {
         return ids;
     }
 
-    /** Phase ids and indexes of the state typed before the phase argument. */
-    private static List<String> phaseRefs(Supplier<FafCommandHandler.Context> context, CommandContext<CommandSourceStack> ctx) {
+    /** Tier ids of the state typed before the tier argument (Balance and Plenty; none for the rest). */
+    private static List<String> tierRefs(Supplier<FafCommandHandler.Context> context, CommandContext<CommandSourceStack> ctx) {
         List<String> refs = new ArrayList<>();
         FafCommandHandler.Context c = context.get();
         if (c == null) return refs;
         Optional<WorldState> state = WorldState.parse(StringArgumentType.getString(ctx, "state"));
         if (state.isEmpty()) return refs;
         StateDefinition def = c.engine().config().state(state.get());
-        for (Phase p : def.phases()) refs.add(p.id());
-        for (int i = 0; i < def.phases().size(); i++) refs.add(Integer.toString(i));
+        for (Tier t : def.tiers()) refs.add(t.id());
         return refs;
     }
 

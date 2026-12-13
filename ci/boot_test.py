@@ -2,13 +2,13 @@
 
 Modelled on HungerBridge's ci/boot_test.py.
 
-Boot 1: fresh start in Balance's first phase; mixins applied (FoodData is force-loaded by a
-helper mod); the /faf command set (state query/set with phases, next query/set/roll/clear,
-settings, info, debug, reload); honest transition warnings (warning first, change after the
-delay); webhook delivered to HungerNet Bot's real webhook app (optional); gameplay hooks
-(26.x); a bad reload is refused; live evaluations on real ticks.
+Boot 1: fresh start in Balance, tier_1; mixins applied (FoodData is force-loaded by a helper
+mod); the /faf command set (state query/set with tiers, next query/set/roll/clear, settings,
+info, debug, reload); honest transition warnings (warning first, change after the delay);
+webhooks delivered to HungerNet Bot's real webhook app (optional); gameplay hooks (26.x); a bad
+reload is refused; live evaluations on real ticks.
 
-Boot 2: the restart resumes the exact persisted state and phase.
+Boot 2: the restart resumes the exact persisted state and its memory (evaluations held, so tier).
 
     python ci/boot_test.py --minecraft 26.3 --functional --jar <faf jar> \\
         --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \\
@@ -150,14 +150,13 @@ def prepare(cfg: Path, template: Path):
     settings.write_text(quick, encoding="utf-8")
 
 
-def quickStates(cfg: Path, originals: dict):
-    """Every state reconsiders each second (state-level timing only; phases keep theirs)."""
-    for state in STATES:
-        f = cfg / "states" / f"{state}.yaml"
-        originals[f] = f.read_text(encoding="utf-8")
-        text = re.sub(r"(?m)^evaluation: .*$", "evaluation: 1s", originals[f], count=1)
-        text = re.sub(r"(?m)^(\s+)evaluation: .*$", r"\1evaluation: 1s", text)
-        f.write_text(text, encoding="utf-8")
+def quickBalancing(cfg: Path, originals: dict):
+    """Every state reconsiders each second (balancing.yaml; chances and splits unchanged)."""
+    f = cfg / "balancing.yaml"
+    originals[f] = f.read_text(encoding="utf-8")
+    text, count = re.subn(r"(?m)^(\s+)evaluation: .*$", r"\1evaluation: 1s", originals[f])
+    check(count == len(STATES), f"balancing.yaml prepared with 1s evaluations ({count} states)")
+    f.write_text(text, encoding="utf-8")
 
 
 def main():
@@ -205,16 +204,15 @@ def main():
         s.waitFor(r"Done \(", 900)
         s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 30)   # the engine starts on the first tick
         boot = "\n".join(s.lines)
-        check("No saved world; starting in Balance / Settled" in boot, "fresh start in Balance, first phase")
+        check("No saved world; starting in Balance / Settled" in boot, "fresh start in Balance, tier_1 (Settled)")
         check("[FAF-BOOTTEST] FoodData loaded with mixins" in boot, "FoodData class loads with FoodDataMixin applied")
         mixin_errors = [l for l in s.lines if re.search(r"(?i)mixin.*(error|fail)|InvalidInjection|feastandfamine.*Exception", l)]
         check(not mixin_errors, f"no mixin/injection errors during boot {mixin_errors[:3]}")
         legacy = [l for l in s.lines if "is not a known setting" in l or "is missing" in l]
         check(not legacy, f"the shipped folder loads without warnings {legacy[:3]}")
 
-        _, out = s.run("faf state query", r"Age")
-        check(any("Balance" in l for l in out) and any("Settled" in l for l in out),
-              "`/faf state query` shows state, phase and age")
+        _, out = s.run("faf state query", r"Lasted")
+        check(any("Balance" in l and "Settled" in l for l in out), "`/faf state query` shows state, tier and age")
         if a.functional:
             food(s, work, "balance", 14, 1.0)
 
@@ -224,13 +222,18 @@ def main():
             time.sleep(0.5)
             food(s, work, "plenty", 15, 0.8)
 
-        line, out = s.run("faf state set famine_2 gaunt", r"World state: Plenty -> Famine II")
+        line, _ = s.run("faf state set plenty tier_2", r"Plenty moved to Waning \(tier_2\)")
+        check(True, "`/faf state set <state> <tier>` moves the tier (the bot posts it): " + tail(line))
+        _, out = s.run("faf state query", r"Lasted")
+        check(any("Plenty" in l and "Waning" in l for l in out), "the query shows the new tier")
+
+        line, out = s.run("faf state set famine_2", r"World state: Plenty -> Famine II")
         check(any("admin override" in l for l in out), "an off-graph set is allowed and called an admin override")
-        _, out = s.run("faf state query", r"Age")
-        check(any("Gaunt" in l for l in out), "`/faf state set <state> <phase>` lands in the named phase")
-        line, _ = s.run("faf state set famine_2 0", r"moved to phase Scarce")
-        check(True, "phase by index: " + tail(line))
-        s.run("faf state set balance", r"World state: Famine II -> Balance")
+        line, _ = s.run("faf state set famine_2 tier_2", r"Famine II has no tiers")
+        check(True, "famines have no tiers: " + tail(line))
+        s.run("faf state set balance 3", r"World state: Famine II -> Balance")
+        _, out = s.run("faf state query", r"Lasted")
+        check(any("Balance" in l and "Crossroads" in l for l in out), "a tier by number on entering a state")
 
         line, out = s.run("faf state next query", r"No change is pending")
         check(not any("A change is coming" in l for l in out), "`/faf state next query` explains and decides nothing")
@@ -247,13 +250,14 @@ def main():
             time.sleep(0.5)
             food(s, work, "famine_1", round(4 * 0.9) + 10, 1.2)
 
-        line, _ = s.run("faf state next roll", r"Rolled (Balance|Famine II) from the chances of Famine I")
+        line, _ = s.run("faf state next roll", r"Rolled (Balance|Famine II) from where Famine I leads")
         check(True, "`/faf state next roll`: " + tail(line))
         line, _ = s.run("faf state next clear", r"Cancelled the pending change")
         check(True, "`/faf state next clear` cancels it")
         time.sleep(4)
-        _, out = s.run("faf state query", r"Age")
-        check(any("Famine I" in l for l in out), "a cleared change does not happen")
+        _, out = s.run("faf state query", r"Lasted")
+        check(any("State" in l and "Famine I" in l for l in out), "a cleared change does not happen")
+        check(not any(re.search(r"State.*Famine I\W+\w", l) for l in out), "a famine shows no tier")
 
         _, out = s.run("faf state advance", r"(Incorrect argument for command|Unknown state command)")
         check(True, "`/faf state advance` is gone")
@@ -261,8 +265,9 @@ def main():
         check(True, "`/faf settings` is per player")
         _, out = s.run("faf info", r"Can become")
         check(any("Famine I" in l for l in out), "`/faf info` shows the current state")
-        _, out = s.run("faf debug", r"Chances now")
-        check(any("Next evaluation" in l for l in out), "`/faf debug` prints the evaluation schedule")
+        _, out = s.run("faf debug", r"Chance now")
+        check(any("Next evaluation" in l for l in out) and any("Leads to" in l for l in out),
+              "`/faf debug` prints the evaluation schedule and where the state leads")
         line, _ = s.run("faf debug evaluate", r"Evaluation\s+#\d+ in")
         check(True, "`/faf debug evaluate` runs a real evaluation")
         s.run("faf state next clear", r"(Cancelled|No change is pending)")
@@ -279,7 +284,7 @@ def main():
 
         # Live evaluations on real server ticks: one per second.
         originals = {}
-        quickStates(cfg, originals)
+        quickBalancing(cfg, originals)
         s.run("faf reload", r"Configuration reloaded")
         check(True, "a valid reload applies the new evaluation timing")
         time.sleep(15)
@@ -293,9 +298,10 @@ def main():
 
     state_file = next(work.glob("**/feastandfamine/state.json"))
     saved = json.loads(state_file.read_text(encoding="utf-8"))
-    print("   state.json:", {k: saved.get(k) for k in ("state", "phase", "evaluation_count", "evaluations_in_state",
+    print("   state.json:", {k: saved.get(k) for k in ("state", "evaluations_held", "evaluation_count",
                                                        "total_active_ticks", "pending")}, flush=True)
-    check(saved["format"] == 2, "state.json is format 2")
+    check(saved["format"] == 3, "state.json is format 3")
+    check("phase" not in saved and "tier" not in saved, "the tier is derived from evaluations held, not stored")
     check(saved["evaluation_count"] >= 8, f"evaluations happened on real ticks ({saved['evaluation_count']} after ~15 s at 1 s)")
     check(not any(k in saved for k in ("seed", "rng_seed", "next_state")), "no future outcome is stored")
 
@@ -307,11 +313,11 @@ def main():
             out, _ = receiver.communicate()
         print("   receiver:\n      " + "\n      ".join(out.strip().splitlines()), flush=True)
         embeds = [l for l in out.splitlines() if l.startswith("EMBED ")]
-        check("DONE" in out and "TIMEOUT" not in out, "HungerNet Bot received state, phase and warning webhooks")
+        check("DONE" in out and "TIMEOUT" not in out, "HungerNet Bot received state, tier and warning webhooks")
         check(any(l.startswith("EMBED state") and "Plenty" in l for l in embeds),
               "HungerNet Bot built the state embed from the in-game webhook")
-        check(any(l.startswith("EMBED phase") and "Scarce" in l for l in embeds),
-              "HungerNet Bot built the phase embed (`/faf state set famine_2 0`)")
+        check(any(l.startswith("EMBED tier") and "Waning" in l for l in embeds),
+              "HungerNet Bot built the tier embed (`/faf state set plenty tier_2`)")
         warning = out[out.find("EMBED warning"):].split("\nEMBED ")[0] if "EMBED warning" in out else ""
         check(warning and "Famine" not in warning, "the warning embed does not reveal where the world is heading")
         check(any(l.startswith("WORLD {") for l in out.splitlines()),
@@ -323,13 +329,14 @@ def main():
         s.waitFor(r"Done \(", 600)
         s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 30)
         boot = "\n".join(s.lines)
-        resumed = re.search(r"Resumed (.+?) / (.+?) \(age", boot)
+        resumed = re.search(r"Resumed (.+?)(?: / (.+?))? \(age", boot)
         want = NAMES.get(str(saved["state"]).lower(), str(saved["state"]))
         check(bool(resumed) and resumed.group(1) == want,
               f"restart resumes the exact state: {resumed.group(0) if resumed else 'no Resumed line'} (saved {want})")
-        _, out = s.run("faf debug", r"Chances now")
-        check(any(f"/ {saved['phase']['id']} (index {saved['phase']['index']}" in l for l in out),
-              f"restart resumes the exact phase ({saved['phase']['id']})")
+        _, out = s.run("faf debug", r"Chance now")
+        held = saved["evaluations_held"]
+        check(any(re.search(rf"State\s+{re.escape(saved['state'])}\b.*\(held {held};", l) for l in out),
+              f"restart resumes the state's memory (held {held})")
     finally:
         s.stop()
     check(s.process.returncode == 0, f"server 2 stopped cleanly (exit {s.process.returncode})")

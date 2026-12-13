@@ -1,10 +1,9 @@
 package com.feastandfamine.common.command;
 
+import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.Effects;
-import com.feastandfamine.common.config.Phase;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.StateDefinition;
-import com.feastandfamine.common.config.Timing;
 import com.feastandfamine.common.config.Units;
 import com.feastandfamine.common.config.WebhookSettings;
 import com.feastandfamine.common.engine.Evaluation;
@@ -28,8 +27,9 @@ import java.util.Optional;
  * pattern). Each subcommand checks its node's operator level from {@code settings.yaml}; the
  * console may run everything.
  *
- * <p>Output is audience-aware: players see the world as a story (state, phase, age); senders
- * with {@code state-next} also see what is pending and when the world next reconsiders.
+ * <p>Output is audience-aware: players see the world as a story (state, tier, age); senders
+ * with {@code state-next} also see what is pending and when the world next reconsiders. Chances
+ * appear only in {@code /faf debug}.
  */
 public final class FafCommandHandler {
 
@@ -37,10 +37,10 @@ public final class FafCommandHandler {
     public record Usage(String usage, String node, String description) {}
 
     public static final List<Usage> USAGE = List.of(
-            new Usage("/faf state query", "state-query", "the world's state, phase and age"),
-            new Usage("/faf state set <state> [phase]", "state-set", "change the state now (phase: name or 0-based index)"),
+            new Usage("/faf state query", "state-query", "the world's state and how long it has lasted"),
+            new Usage("/faf state set <state> [tier]", "state-set", "change the state now (tier: Balance and Plenty)"),
             new Usage("/faf state next query", "state-next", "show the pending change, if any"),
-            new Usage("/faf state next set <state> [phase]", "state-next", "decide the next state; players are warned first"),
+            new Usage("/faf state next set <state>", "state-next", "decide the next state; players are warned first"),
             new Usage("/faf state next roll", "state-next", "let the world choose its next state now"),
             new Usage("/faf state next clear", "state-next", "cancel the pending change"),
             new Usage("/faf settings <setting> [true|false]", "settings", "your join messages, actionbar and boss bar"),
@@ -116,7 +116,7 @@ public final class FafCommandHandler {
             }
             case "set" -> {
                 if (!permitted(ctx, sender, "state-set", "State not changed", out)) return;
-                Optional<WorldState> target = target(args, 2, "/faf state set <state> [phase]", out);
+                Optional<WorldState> target = target(args, 2, "/faf state set <state> [tier]", out);
                 if (target.isEmpty()) return;
                 result("State changed", "State not changed", engine.setState(target.get(), arg(args, 3), sender.name()), out);
             }
@@ -138,9 +138,9 @@ public final class FafCommandHandler {
         switch (sub) {
             case "query" -> nextQuery(engine, out);
             case "set" -> {
-                Optional<WorldState> target = target(args, 3, "/faf state next set <state> [phase]", out);
+                Optional<WorldState> target = target(args, 3, "/faf state next set <state>", out);
                 if (target.isEmpty()) return;
-                result("Next state set", "Next state not set", engine.setPending(target.get(), arg(args, 4), sender.name()), out);
+                result("Next state set", "Next state not set", engine.setPending(target.get(), sender.name()), out);
             }
             case "roll" -> result("Next state rolled", "Next state not rolled", engine.rollPending(sender.name()), out);
             case "clear" -> result("Pending change cancelled", "Nothing cancelled", engine.clearPending(sender.name()), out);
@@ -160,17 +160,16 @@ public final class FafCommandHandler {
             return;
         }
         StateDefinition def = engine.currentDefinition();
-        int index = engine.currentPhaseIndex();
-        out.add(FafMessage.detail("State", def.name()));
-        out.add(FafMessage.detail("Phase", def.phase(index).name()));
-        out.add(FafMessage.detail("Age", Units.describeSeconds(engine.stateAgeTicks() / 20.0)));
+        // "Balance · Restless": the tier reads as part of the state, not as a separate number.
+        out.add(FafMessage.detail("State", def.name() + engine.currentTier().map(t -> " · " + t.name()).orElse("")));
+        out.add(FafMessage.detail("Lasted", Units.describeSeconds(engine.stateAgeTicks() / 20.0)));
         Optional<PersistedState.Pending> pending = engine.pending();
         if (pending.isPresent()) out.add(FafMessage.warning("A change is imminent"));
         if (!allowed(engine, sender, "state-next")) return;
 
         // Admin details: never shown to players.
-        out.add(FafMessage.detail("Phase index", index + " of " + def.phases().size() + " phases (0-" + def.lastPhaseIndex() + ")"
-                + (index == def.lastPhaseIndex() ? ", final" : "")));
+        out.add(FafMessage.detail("Held", engine.evaluationsHeld() + " evaluation(s)"
+                + engine.currentTier().map(t -> ", " + t.id()).orElse("")));
         pending.ifPresent(p -> out.add(FafMessage.detail("Pending", pendingText(engine, p))));
         out.add(FafMessage.detail("Next evaluation", nextEvaluation(engine)));
     }
@@ -180,15 +179,12 @@ public final class FafCommandHandler {
         Optional<PersistedState.Pending> pending = engine.pending();
         if (pending.isEmpty()) {
             out.add(FafMessage.info("No change is pending. The world has not decided its next state; it will when it next evaluates."));
-            out.add(FafMessage.usage("/faf state next set <state> [phase]", "decide it yourself (players are warned first)"));
+            out.add(FafMessage.usage("/faf state next set <state>", "decide it yourself (players are warned first)"));
             out.add(FafMessage.usage("/faf state next roll", "let the world choose now"));
             return;
         }
         PersistedState.Pending p = pending.get();
-        StateDefinition target = engine.config().state(p.target);
-        int phase = target.indexOfId(p.phaseId).orElse(Math.min(p.phaseIndex, target.lastPhaseIndex()));
-        out.add(FafMessage.detail("Next state", target.name()));
-        out.add(FafMessage.detail("Starting phase", target.phase(phase).name() + " (index " + phase + ")"));
+        out.add(FafMessage.detail("Next state", engine.displayName(p.target)));
         out.add(FafMessage.detail("Changes in", Units.describeSeconds(p.remainingTicks() / 20.0) + " of active time"));
         out.add(FafMessage.detail("Decided by", causeText(p.cause, p.actor)));
         out.add(FafMessage.info("Players have been warned that a change is coming; they were not told where to."));
@@ -268,7 +264,7 @@ public final class FafCommandHandler {
         Effects e = def.effects();
         out.add(FafMessage.header("Info"));
         out.add(FafMessage.detail("Version", ctx.modVersion()));
-        out.add(FafMessage.detail("State", def.name() + " · " + engine.currentPhase().name()));
+        out.add(FafMessage.detail("State", def.name() + engine.currentTier().map(t -> " · " + t.name()).orElse("")));
         List<String> next = new ArrayList<>();
         for (WorldState t : engine.currentState().successors()) next.add(engine.displayName(t));
         out.add(FafMessage.detail("Can become", String.join(" or ", next)));
@@ -298,20 +294,19 @@ public final class FafCommandHandler {
         switch (sub) {
             case "evaluate" -> {
                 out.add(FafMessage.header("Debug evaluation"));
-                Phase phase = engine.currentPhase();
-                String where = engine.currentDefinition().name() + " / " + phase.name();
-                String chances = chances(engine, phase);
                 WorldEngine.Result r = engine.evaluateNow(sender.name());
                 if (!r.ok()) {
                     out.add(FafMessage.error(r.message()));
                     return;
                 }
                 Evaluation e = r.evaluation();
-                out.add(FafMessage.detail("Evaluation", "#" + e.index() + " in " + where));
-                out.add(FafMessage.detail("Chances", chances));
+                out.add(FafMessage.detail("Evaluation", "#" + e.index() + " in " + engine.displayName(e.state())
+                        + " after holding " + e.held() + " time(s)"));
+                out.add(FafMessage.detail("Chance of change", Units.describeChance(e.chance())));
                 out.add(FafMessage.detail("Draw", String.format(Locale.ROOT, "%.4f", e.draw())));
-                if (e.stays()) {
-                    out.add(FafMessage.success("Stayed; the world is now in phase " + engine.currentPhase().name()));
+                if (e.holds()) {
+                    out.add(FafMessage.success("Held" + engine.currentTier().map(t -> "; it now feels " + t.name()).orElse("")
+                            + "; next chance " + Units.describeChance(engine.currentChance())));
                 } else {
                     out.add(FafMessage.success("Decided to change to " + engine.displayName(e.target())
                             + (engine.pending().isPresent() ? "; players were warned" : "")));
@@ -345,22 +340,19 @@ public final class FafCommandHandler {
             out.add(FafMessage.error("Feast and Famine is not running"));
             return;
         }
-        StateDefinition def = engine.currentDefinition();
-        int index = engine.currentPhaseIndex();
-        Phase phase = def.phase(index);
-        out.add(FafMessage.detail("State", s.state.id() + " / " + phase.id() + " (index " + index + " of 0-" + def.lastPhaseIndex()
-                + "; previous " + (s.previousState == null ? "-" : s.previousState.id()) + ", cause " + s.lastTransitionCause + ")"));
-        out.add(FafMessage.detail("Age", "state " + Units.describeSeconds(engine.stateAgeTicks() / 20.0) + ", phase "
-                + Units.describeSeconds(engine.phaseAgeTicks() / 20.0)));
+        out.add(FafMessage.detail("State", s.state.id() + engine.currentTier().map(t -> " / " + t.id()).orElse("")
+                + " (held " + s.evaluationsHeld + "; previous " + (s.previousState == null ? "-" : s.previousState.id())
+                + ", cause " + s.lastTransitionCause + ")"));
+        out.add(FafMessage.detail("Age", Units.describeSeconds(engine.stateAgeTicks() / 20.0)));
         Settings settings = engine.config().settings();
         out.add(FafMessage.detail("Evaluations", (engine.evaluationsActive() ? "on" : engine.usingFallbackConfig()
                 ? "paused (the configuration failed to load)" : "off (settings.yaml world.evaluations)")
-                + "; " + s.evaluationCount + " made, " + s.evaluationsInState + " survived in this state"));
+                + "; " + s.evaluationCount + " made in this world"));
         out.add(FafMessage.detail("Next evaluation", nextEvaluation(engine)));
-        out.add(FafMessage.detail("Chances now", chances(engine, phase)));
+        out.add(FafMessage.detail("Chance now", Units.describeChance(engine.currentChance()) + " (" + changeText(engine.currentBalancing()) + ")"));
+        out.add(FafMessage.detail("Leads to", destinations(engine)));
         out.add(FafMessage.detail("Pending", engine.pending().map(p -> pendingText(engine, p)).orElse("none")));
-        Timing delay = def.warningDelay() != null ? def.warningDelay() : settings.warningDelay();
-        out.add(FafMessage.detail("Warnings", settings.warningsEnabled() ? "on, delay " + delay.describe() : "off"));
+        out.add(FafMessage.detail("Warnings", settings.warningsEnabled() ? "on, delay " + settings.warningDelay().describe() : "off"));
         out.add(FafMessage.detail("State file", engine.stateFile().toString()));
         out.add(FafMessage.detail("Config", engine.configDir().toString() + (engine.usingFallbackConfig() ? " (NOT LOADED: built-in defaults)" : "")));
         WebhookSettings w = engine.config().webhooks();
@@ -382,9 +374,7 @@ public final class FafCommandHandler {
     }
 
     private static String pendingText(WorldEngine engine, PersistedState.Pending p) {
-        StateDefinition target = engine.config().state(p.target);
-        int phase = target.indexOfId(p.phaseId).orElse(Math.min(p.phaseIndex, target.lastPhaseIndex()));
-        return target.name() + " / " + target.phase(phase).name() + " in " + Units.describeSeconds(p.remainingTicks() / 20.0)
+        return engine.displayName(p.target) + " in " + Units.describeSeconds(p.remainingTicks() / 20.0)
                 + " (" + causeText(p.cause, p.actor) + ")";
     }
 
@@ -407,13 +397,17 @@ public final class FafCommandHandler {
         return ticks < 0 ? "not yet scheduled (" + window + ")" : "in " + Units.describeSeconds(ticks / 20.0) + " (" + window + ")";
     }
 
-    private static String chances(WorldEngine engine, Phase phase) {
-        if (phase.chances().isEmpty()) return "none (stays)";
+    private static String changeText(Balancing b) {
+        return "start " + Units.describeChance(b.start()) + ", +" + Units.describeChance(b.rise()) + " per hold, max "
+                + Units.describeChance(b.max());
+    }
+
+    private static String destinations(WorldEngine engine) {
         List<String> parts = new ArrayList<>();
-        for (Map.Entry<WorldState, Double> e : phase.chances().entrySet()) {
+        for (Map.Entry<WorldState, Double> e : engine.currentBalancing().to().entrySet()) {
             parts.add(engine.displayName(e.getKey()) + " " + Units.describeChance(e.getValue()));
         }
-        return String.join(", ", parts) + " (stay " + Units.describeChance(Math.max(0, 1 - phase.leaveChance())) + ")";
+        return parts.isEmpty() ? "nowhere" : String.join(", ", parts);
     }
 
     private static String stateIds() {

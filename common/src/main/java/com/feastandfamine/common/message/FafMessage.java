@@ -9,10 +9,10 @@ import java.util.List;
  * <pre>
  * Feast &amp; Famine » State                       HEADER   brand + title
  *   ✔ Moved to Famine I                        SUCCESS
- *     Rolls run every 30 minutes               INFO
- *   • Phase  Restless                          DETAIL   key + value
+ *     Players were not told where to           INFO
+ *   • State  Balance · Restless                DETAIL   key + value
  *   ▲ A change is imminent                     WARNING
- *   ✖ Balance has no phase 'dusk'              ERROR
+ *   ✖ Famine I has no tiers                    ERROR
  *   › /faf state query  the world's state      USAGE    command + optional description
  * </pre>
  */

@@ -1,6 +1,6 @@
 package com.feastandfamine.common.engine;
 
-import com.feastandfamine.common.config.Phase;
+import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.state.WorldState;
 
 import java.util.ArrayList;
@@ -16,30 +16,24 @@ public final class Evaluator {
     private Evaluator() {}
 
     /**
-     * The state to change to for draw {@code u} in [0, 1), or null to stay. The phase's chances
-     * are walked in canonical state order; the first whose running total exceeds {@code u} wins,
-     * and whatever is left over means stay.
+     * The state to change to for draw {@code u} in [0, 1), or null to hold. The world changes when
+     * {@code u} is below the chance of change for {@code held}; where it goes is then read from the
+     * same draw, scaled into the destination shares (canonical state order).
      */
-    public static WorldState choose(WorldState from, Phase phase, double u) {
-        double cumulative = 0.0;
-        for (Map.Entry<WorldState, Double> entry : phase.chances().entrySet()) {
-            cumulative += entry.getValue();
-            if (u < cumulative) {
-                // Defence in depth: ConfigLoader already rejects targets off the graph.
-                return from.canTransitionTo(entry.getKey()) ? entry.getKey() : null;
-            }
-        }
-        return null;
+    public static WorldState choose(WorldState from, Balancing balancing, long held, double u) {
+        double chance = balancing.chance(held);
+        if (!(u < chance)) return null;
+        return destination(from, balancing, u / chance);
     }
 
     /**
-     * A destination given that the world changes ({@code /faf state next roll}): weighted by the
-     * phase's chances. When the phase has no chances at all, every state this one can naturally
+     * A destination given that the world changes ({@code /faf state next roll}), weighted by the
+     * state's destination shares. Without usable shares, every state this one can naturally
      * change to is equally likely.
      */
-    public static WorldState chooseGivenChange(WorldState from, Phase phase, double u) {
+    public static WorldState destination(WorldState from, Balancing balancing, double u) {
         double total = 0;
-        for (Map.Entry<WorldState, Double> e : phase.chances().entrySet()) {
+        for (Map.Entry<WorldState, Double> e : balancing.to().entrySet()) {
             if (from.canTransitionTo(e.getKey())) total += e.getValue();
         }
         if (total <= 0) {
@@ -48,7 +42,8 @@ public final class Evaluator {
         }
         double cumulative = 0;
         WorldState last = null;
-        for (Map.Entry<WorldState, Double> e : phase.chances().entrySet()) {
+        for (Map.Entry<WorldState, Double> e : balancing.to().entrySet()) {
+            // Defence in depth: ConfigLoader already rejects destinations off the graph.
             if (!from.canTransitionTo(e.getKey()) || e.getValue() <= 0) continue;
             cumulative += e.getValue() / total;
             last = e.getKey();

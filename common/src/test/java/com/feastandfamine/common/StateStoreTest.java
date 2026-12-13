@@ -20,22 +20,18 @@ class StateStoreTest {
     static final AtomicJsonFile.LoadResult.Source NONE = AtomicJsonFile.LoadResult.Source.NONE;
 
     static PersistedState sample() {
-        PersistedState s = PersistedState.fresh(WorldState.FAMINE_2, "gaunt", Instant.parse("2026-12-10T10:00:00Z"));
-        s.phaseIndex = 1;
+        PersistedState s = PersistedState.fresh(WorldState.FAMINE_2, Instant.parse("2026-12-10T10:00:00Z"));
         s.previousState = WorldState.FAMINE_1;
         s.evaluationCount = 42;
-        s.evaluationsInState = 3;
+        s.evaluationsHeld = 3;
         s.totalActiveTicks = 1_000_000;
         s.stateEnteredTick = 900_000;
-        s.phaseEnteredTick = 950_000;
         s.waitElapsedTicks = 1_234;
         s.waitTotalTicks = 13_000;
         s.lastEvaluationAt = "2026-12-10T11:00:00Z";
         s.lastTransitionCause = "evaluation";
         PersistedState.Pending p = new PersistedState.Pending();
         p.target = WorldState.BALANCE;
-        p.phaseId = "settled";
-        p.phaseIndex = 0;
         p.elapsedTicks = 300;
         p.delayTicks = 1_200;
         p.cause = "admin-next";
@@ -58,14 +54,11 @@ class StateStoreTest {
         assertNull(r.note());
         PersistedState l = r.state();
         assertEquals(WorldState.FAMINE_2, l.state);
-        assertEquals("gaunt", l.phaseId);
-        assertEquals(1, l.phaseIndex);
         assertEquals(WorldState.FAMINE_1, l.previousState);
         assertEquals(42, l.evaluationCount);
-        assertEquals(3, l.evaluationsInState);
+        assertEquals(3, l.evaluationsHeld);
         assertEquals(1_000_000, l.totalActiveTicks);
         assertEquals(900_000, l.stateEnteredTick);
-        assertEquals(950_000, l.phaseEnteredTick);
         assertEquals(1_234, l.waitElapsedTicks);
         assertEquals(13_000, l.waitTotalTicks);
         assertEquals(100_000, l.stateAgeTicks());
@@ -74,7 +67,6 @@ class StateStoreTest {
         assertEquals("evaluation", l.lastTransitionCause);
         PersistedState.Pending p = l.pending;
         assertEquals(WorldState.BALANCE, p.target);
-        assertEquals("settled", p.phaseId);
         assertEquals(300, p.elapsedTicks);
         assertEquals(1_200, p.delayTicks);
         assertEquals(900, p.remainingTicks());
@@ -87,6 +79,29 @@ class StateStoreTest {
         none.pending = null;
         store.save(none);
         assertNull(store.load().state().pending);
+    }
+
+    @Test
+    void aPhaseFileFrom2Dev1KeepsItsStateAndAge(@TempDir Path dir) throws Exception {
+        StateStore store = new StateStore(dir);
+        Files.writeString(store.file(), """
+                {"format": 2, "state": "balance", "phase": {"id": "crossroads", "index": 2},
+                 "evaluations_in_state": 7, "evaluation_count": 50, "total_active_ticks": 5000,
+                 "state_entered_tick": 1000, "phase_entered_tick": 4000,
+                 "wait": {"elapsed_ticks": 10, "total_ticks": 400},
+                 "pending": {"state": "plenty", "phase": {"id": "bountiful", "index": 0}, "elapsed_ticks": 5, "delay_ticks": 60,
+                             "cause": "evaluation", "actor": null, "created_at": null, "event_id": "x"},
+                 "last_transition_cause": "evaluation"}
+                """);
+        StateStore.LoadResult r = store.load();
+        assertNotNull(r.state(), r.problem());
+        assertEquals(WorldState.BALANCE, r.state().state);
+        assertEquals(7, r.state().evaluationsHeld, "the state's memory carries over");
+        assertEquals(4_000, r.state().stateAgeTicks());
+        assertEquals(WorldState.PLENTY, r.state().pending.target);
+        assertTrue(r.note().contains("2.0-dev.1"), r.note());
+        store.save(r.state());
+        assertFalse(Files.readString(store.file()).contains("phase"), "phases are not written back");
     }
 
     @Test

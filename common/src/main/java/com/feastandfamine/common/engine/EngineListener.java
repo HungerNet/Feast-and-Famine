@@ -5,15 +5,14 @@ import com.feastandfamine.common.state.WorldState;
 /**
  * Notified on the server thread after the engine has changed and saved its state. Exceptions
  * are caught and logged by the engine.
- *
- * <p>When a state is entered, {@link #onStateEntered} is followed by {@link #onPhaseEntered}
- * for the phase it starts in (with {@link PhaseChange#arrival()} set).
  */
 public interface EngineListener {
 
+    /** The world entered a new state (fresh: Balance and Plenty begin in tier_1). */
     default void onStateEntered(StateChange change) {}
 
-    default void onPhaseEntered(PhaseChange change) {}
+    /** Balance or Plenty moved to another age tier. Never sent for the other states. */
+    default void onTierChanged(TierChange change) {}
 
     /** A change was decided and will happen after the warning delay. */
     default void onTransitionWarning(TransitionWarning warning) {}

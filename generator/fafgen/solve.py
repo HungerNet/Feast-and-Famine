@@ -1,84 +1,97 @@
-"""Generate Mode: turns designer targets into evaluation timing and phase chances.
+"""Generate Mode: turns designer targets into balancing.yaml.
 
-Per state the designer sets how long a visit lasts on average, how many evaluations a typical
-visit sees (narrative pacing: how far through its phases it gets), how strongly a state's age
-raises the chance of change (memory) and how much each wait varies (spread). World-wide targets
-are the share of Balance's changes that go to Plenty and the number of Blights per day.
+Per state the designer sets how long a visit lasts on average, how long the world waits between
+evaluations (copied as written), and how strongly age raises the chance of change (memory). World
+targets are the share of Balance's changes that go to Plenty and the number of Blights per day.
 
-1. Leave chance of phase k: q_k = min(95%, q_0 * memory^k). q_0 is found by bisection so that
-   the mean number of evaluations per visit equals ``phases-seen`` (it falls as q_0 grows).
-2. The typical wait follows from the mean duration: the evaluations' waits plus the warning
-   delay must add up to ``average-duration``. A phase's own ``evaluation`` override is kept and
-   counted. min/max = typical -/+ spread, so the mean wait equals the typical wait.
-3. q_k is split over destinations: Balance by ``plenty-share``; each famine stage into "worsen"
-   and "recover" by a common worsen share w (times an optional per-stage ``worsen-weight``),
-   found by bisection to hit ``blights-per-day``.
-4. Chances are rounded to 0.1% and waits to whole seconds. The caller writes the rounded values
-   and analyzes the files as written, so the report shows what the configuration really does.
+1. Evaluations per visit follow from the durations: E = (average-duration - mean warning) / mean wait.
+2. Memory m sets the ramp: the chance starts at s, rises by (m - 1) * s / E per evaluation held,
+   and stops at max = m * s (at most 95%), which it reaches about when a typical visit would end.
+   s is found by bisection so that a visit makes E evaluations on average (fewer as s grows).
+3. rise and max are rounded to 0.1%, s is solved again for them and rounded to 0.1%.
+4. Balance splits by ``balance-to-plenty``. Each famine stage splits into "worsen" and "recover"
+   by a common worsen share w (times an optional per-stage ``worsen-weight``), found by bisection
+   to hit ``blights-per-day``. Splits are rounded to 0.1%.
+
+The caller writes the rounded values and analyzes the file as written, so the report shows what
+the configuration really does.
 """
 from __future__ import annotations
 
-import copy
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .markov import analyze
-from .model import (FAMINES, MIN_EVALUATION_SECONDS, NAMES, STATES, SUCCESSORS, WORSENS_TO, Config, ConfigError,
-                    Phase, State, Timing, format_duration, parse_chance, parse_duration)
+from .markov import analyze, survival
+from .model import (FAMINES, MIN_EVALUATION_SECONDS, NAMES, STATES, SUCCESSORS, WORSENS_TO, Balancing, Config,
+                    ConfigError, Timing, format_duration, parse_chance, parse_duration)
 
-MAX_LEAVE = 0.95
-MIN_CHANCE = 0.001   # 0.1%: the smallest step written
+MAX_CHANCE = 0.95
+STEP = 0.001   # 0.1%: the grain of every written chance
 
 
 @dataclass
 class StateTarget:
     average_duration: float
-    phases_seen: float
+    evaluation: Timing
     memory: float
-    spread: float
 
 
 @dataclass
 class Targets:
     config: Path
     states: dict[str, StateTarget]
-    plenty_share: float
+    balance_to_plenty: float
     blights_per_day: float
     worsen_weight: dict[str, float] = field(default_factory=lambda: {f: 1.0 for f in FAMINES})
 
 
 @dataclass
 class Solution:
-    states: dict[str, State]
+    balancing: dict[str, Balancing]
     worsen_share: float
     notes: list[str]          # infeasible or clamped targets, said plainly
 
 
 # --- targets.yaml ----------------------------------------------------------------------------------
 
+_RETIRED = {
+    "phases-seen": "phases are gone; set evaluation (the wait between evaluations) instead",
+    "spread": "set evaluation { min, typical, max } directly instead",
+}
+
+
 def read_targets(file: Path) -> Targets:
-    from .configio import _yaml  # ruamel is bootstrapped there
+    from .files import _timing, yaml  # ruamel is bootstrapped there
 
     file = Path(file)
-    doc = _yaml().load(file.read_text(encoding="utf-8")) or {}
+    try:
+        doc = yaml().load(file.read_text(encoding="utf-8")) or {}
+    except Exception as e:
+        raise ConfigError([f"{file.name}: is not valid YAML: {e}"]) from None
     problems = []
     name = file.name
 
     def number(node, key, where, low, high):
         v = node.get(key)
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not (low <= v <= high):
-            problems.append(f"{name}: {where}.{key} must be a number from {low} to {high} (got {v})")
+            problems.append(f"{name}: {where}.{key} must be a number from {low:g} to {high:g} (got {v})")
             return None
         return float(v)
 
-    def percent(node, key, where, high=1.0):
+    def percent(node, key, where):
         v = node.get(key)
         p = parse_chance(v) if isinstance(v, str) else None
-        if p is None or p > high:
-            problems.append(f"{name}: {where}.{key} must be a percentage up to {high * 100:g}% (got {v})")
+        if p is None:
+            problems.append(f"{name}: {where}.{key} must be a percentage such as 40% (got {v})")
         return p
 
+    known = {"config", "states", "balance-to-plenty", "blights-per-day", "worsen-weight"}
+    for key in doc:
+        if key == "plenty-share":
+            problems.append(f"{name}: plenty-share is now called balance-to-plenty")
+        elif key not in known:
+            problems.append(f"{name}: {key} is not a target ({', '.join(sorted(known))})")
     config = doc.get("config", "../autogen/FeastAndFamine")
     states = {}
     for sid in STATES:
@@ -87,18 +100,23 @@ def read_targets(file: Path) -> Targets:
         if not isinstance(node, dict):
             problems.append(f"{name}: {where} is required")
             continue
-        unknown = set(map(str, node)) - {"average-duration", "phases-seen", "memory", "spread"}
-        if unknown:
-            problems.append(f"{name}: {where} has unknown keys: {', '.join(sorted(unknown))}")
+        for key in map(str, node):
+            if key in _RETIRED:
+                problems.append(f"{name}: {where}.{key} is no longer used: {_RETIRED[key]}")
+            elif key not in ("average-duration", "evaluation", "memory"):
+                problems.append(f"{name}: {where}.{key} is not a target (average-duration, evaluation, memory)")
         duration = parse_duration(node.get("average-duration"))
         if duration is None or duration < 60:
             problems.append(f"{name}: {where}.average-duration must be a duration of at least 1m (got {node.get('average-duration')})")
-        seen = number(node, "phases-seen", where, 1.06, 10_000)
-        memory = number(node, "memory", where, 1.0, 10.0)
-        spread = percent(node, "spread", where, high=0.9)
-        if None not in (duration, seen, memory, spread):
-            states[sid] = StateTarget(duration, seen, memory, spread)
-    plenty = percent(doc, "plenty-share", "world")
+        local: list[str] = []
+        evaluation = _timing(node, "evaluation", MIN_EVALUATION_SECONDS, f"{name}: {where}", local)
+        if "evaluation" not in node:
+            local.append(f"{name}: {where}.evaluation is required, for example {{ min: 15m, typical: 20m, max: 25m }}")
+        problems.extend(local)
+        memory = number(node, "memory", where, 1.0, 20.0)
+        if None not in (duration, evaluation, memory):
+            states[sid] = StateTarget(duration, evaluation, memory)
+    plenty = percent(doc, "balance-to-plenty", "world")
     blights = number(doc, "blights-per-day", "world", 0.0, 1_000)
     weights = {f: 1.0 for f in FAMINES}
     for f, v in (doc.get("worsen-weight") or {}).items():
@@ -110,123 +128,92 @@ def read_targets(file: Path) -> Targets:
             weights[str(f)] = float(v)
     if problems:
         raise ConfigError(problems)
-    return Targets(config=(file.parent / str(config)).resolve(), states=states, plenty_share=plenty,
+    return Targets(config=(file.parent / str(config)).resolve(), states=states, balance_to_plenty=plenty,
                    blights_per_day=blights, worsen_weight=weights)
 
 
 # --- solving ---------------------------------------------------------------------------------------
 
-def leave_chances(q0: float, memory: float, phases: int) -> list[float]:
-    return [min(MAX_LEAVE, q0 * memory ** k) for k in range(phases)]
+def mean_evaluations(start: float, rise: float, top: float) -> float:
+    return survival(Balancing(evaluation=Timing(1, 1, 1), start=start, rise=rise, max=top))[0]
 
 
-def weights(leaves: list[float]) -> list[float]:
-    """Mean number of evaluations made in each phase per visit (the final phase repeats)."""
-    out, r = [], 1.0
-    for k, q in enumerate(leaves):
-        if k < len(leaves) - 1:
-            out.append(r)
-            r *= 1.0 - q
-        else:
-            out.append(r / q)
-    return out
+def ramp(start: float, memory: float, evaluations: float) -> tuple[float, float]:
+    """(rise, max) for a start chance: the chance reaches memory * start after ``evaluations`` holds."""
+    top = min(MAX_CHANCE, memory * start)
+    rise = (memory - 1.0) * start / max(1.0, evaluations)
+    return rise, top
 
 
-def mean_evaluations(q0: float, memory: float, phases: int) -> float:
-    return sum(weights(leave_chances(q0, memory, phases)))
-
-
-def solve_q0(target: StateTarget, phases: int) -> tuple[float, str | None]:
-    low, high = 1e-7, MAX_LEAVE
-    fewest = mean_evaluations(high, target.memory, phases)
-    if target.phases_seen <= fewest:
-        return high, (f"phases-seen {target.phases_seen:g} is fewer than the minimum of {fewest:.2f} "
-                      f"(a {MAX_LEAVE:.0%} chance to change at every evaluation); using the minimum")
+def _bisect_start(goal: float, f, high: float) -> float:
+    """The start chance in (0, high] where f(start) (mean evaluations, falling) equals goal."""
+    low = 1e-7
+    if f(high) >= goal:
+        return high
     for _ in range(200):
-        mid = math.sqrt(low * high)   # geometric: q0 spans orders of magnitude
-        if mean_evaluations(mid, target.memory, phases) > target.phases_seen:
+        mid = math.sqrt(low * high)   # geometric: chances span orders of magnitude
+        if f(mid) > goal:
             low = mid
         else:
             high = mid
-    return high, None
+    return high
 
 
-def _split(sid: str, q: float, plenty_share: float, worsen: dict[str, float]) -> dict[str, float]:
+def _round(c: float) -> float:
+    return round(c / STEP) * STEP
+
+
+def solve_state(sid: str, target: StateTarget, warning: Timing | None, notes: list[str]) -> Balancing:
+    wait = max(1.0, target.evaluation.mean)
+    warn = warning.mean if warning else 0.0
+    goal = (target.average_duration - warn) / wait
+    fewest = 1.0 / MAX_CHANCE
+    if goal < fewest:
+        notes.append(f"{NAMES[sid]}: average-duration {format_duration(target.average_duration)} is shorter than one wait "
+                     f"({format_duration(wait)}) plus the warning; it changes at almost every evaluation instead")
+        goal = fewest
+    m = target.memory
+
+    # Continuous solution, then round the ramp and solve the start again for the rounded ramp.
+    s = _bisect_start(goal, lambda x: mean_evaluations(x, *ramp(x, m, goal)), MAX_CHANCE / m)
+    rise, top = ramp(s, m, goal)
+    rise = 0.0 if m <= 1.0 else max(STEP, _round(rise))
+    top = min(MAX_CHANCE, max(STEP, _round(top)))
+    s = _bisect_start(goal, lambda x: mean_evaluations(x, rise, top), top)
+    candidates = {max(STEP, min(top, math.floor(s / STEP) * STEP)), max(STEP, min(top, math.ceil(s / STEP) * STEP))}
+    start = min(sorted(candidates), key=lambda x: abs(mean_evaluations(x, rise, top) - goal))
+    if m <= 1.0:
+        top = start
+    to = {SUCCESSORS[sid][0]: 1.0} if len(SUCCESSORS[sid]) == 1 else {}
+    return Balancing(evaluation=target.evaluation, start=round(start, 6), rise=round(rise, 6), max=round(top, 6), to=to)
+
+
+def _split(sid: str, plenty: float, worsen: dict[str, float], rounded: bool) -> dict[str, float]:
+    r = _round if rounded else (lambda x: x)
     if sid == "balance":
-        return {"plenty": q * plenty_share, "famine_1": q * (1 - plenty_share)}
+        p = r(plenty)
+        return {"plenty": round(p, 6), "famine_1": round(1.0 - p, 6)}
     if sid in FAMINES:
-        w = worsen[sid]
-        return {"balance": q * (1 - w), WORSENS_TO[sid]: q * w}
-    return {"balance": q}
-
-
-def _round_chance(c: float) -> float:
-    return round(c * 1000) / 1000
-
-
-def _round_split(split: dict[str, float], q: float) -> dict[str, float]:
-    """Rounds to 0.1%, keeping the phase's total leave chance at least 0.1%."""
-    out = {t: _round_chance(c) for t, c in split.items()}
-    if sum(out.values()) < MIN_CHANCE and q > 0:
-        biggest = max(split, key=split.get)
-        out[biggest] = MIN_CHANCE
-    return out
-
-
-def _timing(typical: float, spread: float) -> Timing:
-    typical = max(MIN_EVALUATION_SECONDS, round(typical))
-    low = max(MIN_EVALUATION_SECONDS, round(typical * (1 - spread)))
-    high = max(typical, round(typical * (1 + spread)))
-    return Timing(low, typical, high)
+        w = r(worsen[sid])
+        return {"balance": round(1.0 - w, 6), WORSENS_TO[sid]: round(w, 6)}
+    return {SUCCESSORS[sid][0]: 1.0}
 
 
 def solve(config: Config, targets: Targets) -> Solution:
     notes: list[str] = []
-    leaves: dict[str, list[float]] = {}
-    timings: dict[str, Timing] = {}
+    base = {sid: solve_state(sid, targets.states[sid], config.warning, notes) for sid in STATES}
 
-    for sid in STATES:
-        state, target = config.states[sid], targets.states[sid]
-        q0, note = solve_q0(target, len(state.phases))
-        if note:
-            notes.append(f"{NAMES[sid]}: {note}")
-        qs = leave_chances(q0, target.memory, len(state.phases))
-        leaves[sid] = qs
-        w = weights(qs)
-        warning = config.warning(sid)
-        budget = target.average_duration - (warning.mean if warning else 0.0)
-        fixed = sum(wk * p.evaluation.mean for wk, p in zip(w, state.phases) if p.evaluation)
-        free = sum(wk for wk, p in zip(w, state.phases) if not p.evaluation)
-        if free <= 0:
-            notes.append(f"{NAMES[sid]}: every phase sets its own evaluation timing, so average-duration cannot be "
-                         "applied; the state timing is left as it is")
-            timings[sid] = state.evaluation
-            continue
-        typical = (budget - fixed) / free
-        if typical < MIN_EVALUATION_SECONDS:
-            notes.append(f"{NAMES[sid]}: average-duration {format_duration(target.average_duration)} is too short for "
-                         f"{target.phases_seen:g} evaluations plus the warning delay; using 1s waits")
-            typical = MIN_EVALUATION_SECONDS
-        timings[sid] = _timing(typical, target.spread)
-
-    def build(worsen_share: float, rounded: bool) -> dict[str, State]:
+    def build(worsen_share: float, rounded: bool) -> dict[str, Balancing]:
         worsen = {f: min(1.0, worsen_share * targets.worsen_weight[f]) for f in FAMINES}
         out = {}
-        for sid in STATES:
-            state = config.states[sid]
-            phases = []
-            for p, q in zip(state.phases, leaves[sid]):
-                split = _split(sid, q, targets.plenty_share, worsen)
-                if rounded:
-                    split = _round_split(split, q)
-                phases.append(Phase(id=p.id, name=p.name, chances=split, evaluation=p.evaluation,
-                                    silent=p.silent, repeat=p.repeat))
-            out[sid] = State(id=sid, name=state.name, evaluation=timings[sid], warning=state.warning, phases=phases)
+        for sid, b in base.items():
+            out[sid] = Balancing(evaluation=b.evaluation, start=b.start, rise=b.rise, max=b.max,
+                                 to=_split(sid, targets.balance_to_plenty, worsen, rounded))
         return out
 
     def blights(w: float) -> float:
-        trial = copy.copy(config)
-        trial.states = build(w, rounded=False)
+        trial = Config(balancing=build(w, rounded=False), warnings_enabled=config.warnings_enabled,
+                       warning_delay=config.warning_delay)
         return analyze(trial).blights_per_day
 
     grid = [i / 200 for i in range(201)]
@@ -249,4 +236,4 @@ def solve(config: Config, targets: Targets) -> Solution:
         share = grid[best]
         notes.append(f"blights-per-day {goal:g} cannot be reached with these durations (possible: "
                      f"{min(values):.3g} to {max(values):.3g}); using the closest ({values[best]:.3g})")
-    return Solution(states=build(share, rounded=True), worsen_share=share, notes=notes)
+    return Solution(balancing=build(share, rounded=True), worsen_share=share, notes=notes)

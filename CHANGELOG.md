@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.0-dev.2: one rule, three tiers
+
+A simplification pass. A 2.0-dev.1 config folder is not deleted: its `states/` and `messages/`
+folders are moved aside as `states.2.0-dev.1` and `messages.2.0-dev.1`, and fresh files are
+written. A 2.0-dev.1 `state.json` (format 2) carries over: the state, its age, its memory, the
+scheduled wait and any pending change are kept. Only the phase is dropped.
+
+### Changed
+* **Phases are gone.** Every state follows one rule. At each evaluation, the chance of change
+  is `start + rise × evaluations held`, capped at `max`. A change goes by a fixed split (`to`).
+  The next state is still decided only when an evaluation happens, and nothing about the
+  future is stored.
+* **Tiers.** Balance and Plenty have exactly three tiers, `tier_1`, `tier_2` and `tier_3`.
+  Each evaluation that holds moves them one tier older, and `tier_3` is kept until the state
+  ends. Tiers express age and mood only and change no numbers. The defaults are:
+  * Balance: Settled, Restless and Crossroads.
+  * Plenty: Bountiful, Waning and Fragile.
+
+  Each tier has a configurable name, colour and messages. Famine I–III is its own
+  progression, and Blight has no tiers.
+* **Configuration.** All the numbers are in one `balancing.yaml`, which the generator writes
+  whole: `evaluation`, `change { start, rise, max }` and `to`. `states/<state>.yaml` holds
+  everything else: name, colour, tiers, arrival, join, warning, boss bar text and effects. The
+  `messages/` folder is gone.
+* **Messages.** Famine and Blight text is neutral; it describes the mood and never predicts
+  decline. The `{phase}` placeholders are now `{tier}`, `{tier_plain}` and `{tier_id}`.
+* **Commands.**
+  * `/faf state set <state> [tier]` takes a tier by id (`tier_2`), number (`2`) or name.
+  * `/faf state query` shows players the state, its tier and how long it has lasted (`Lasted`).
+  * `/faf debug` shows `Chance now` and `Leads to`.
+* **Webhooks, schema 3.** `faf_tier_changed` replaces `faf_phase_changed`. `world.tier` is
+  `{ id, name, number }`, or `null` for states without tiers.
+* **Boss bar.** `progress: progression` fills one third per tier, and one third per famine
+  level. The old `progress: phase` still loads, with a warning.
+* **Generator.** It was rebuilt around the new rule, and is solved exactly with a semi-Markov
+  model.
+  * Targets: per-state average length, evaluation window and memory, plus how often Balance
+    goes to Plenty and Blights per day.
+  * The old `phases-seen`, `spread` and `plenty-share` targets are refused with a hint.
+  * Generate and Analyze still run from VS Code's Run button.
+* **HungerNet Bot.**
+  * Tier embeds replace phase embeds.
+  * Only state changes are posted by default. `notify.tier-changes` and `notify.warnings` are
+    off.
+  * The old `phase-changes` and `phase-repeats` switches are refused with an explanation.
+
+### Removed
+* Phases, `messages/`, `Phase`, `PhaseChange` and per-phase chances, timing, `silent` and
+  `repeat`.
+
 ## 2.0-dev.1: a living world
 
 A new design. 1.x configuration (`config.yaml`, `generated_config.json`) is no longer read, and

@@ -3,6 +3,16 @@
 Durations always carry units (``90s``, ``20m``, ``1h 30m``, ``1.5h``); chances are percentages
 (``6%``, ``12.5%``). The transition graph is a game rule and is fixed, exactly as in
 ``WorldState.java``.
+
+One rule moves the world, the same for every state (``balancing.yaml``):
+
+* the world waits (a fresh draw from ``evaluation``), then evaluates;
+* it changes with chance ``min(max, start + rise * held)``, where ``held`` is the number of
+  evaluations this visit has already held: the state's memory;
+* a change goes to a destination by the fixed split ``to``, then follows a warning delay.
+
+Balance and Plenty show their age as tier_1, tier_2, tier_3 (``min(held, 2) + 1``). That is
+presentation only: it changes nothing above.
 """
 from __future__ import annotations
 
@@ -24,10 +34,12 @@ SUCCESSORS = {
 #: Where each famine stage worsens to.
 WORSENS_TO = {"famine_1": "famine_2", "famine_2": "famine_3", "famine_3": "blight"}
 FAMINES = ("famine_1", "famine_2", "famine_3")
+#: States that show their age as three tiers.
+TIERED = ("plenty", "balance")
+TIER_IDS = ("tier_1", "tier_2", "tier_3")
 
 DAY = 86_400.0
 MIN_EVALUATION_SECONDS = 1.0
-PHASE_ID = re.compile(r"^[a-z0-9_-]{1,32}$")
 
 _DURATION = re.compile(r"^\s*(?:\d+(?:\.\d+)?\s*[dhms]\s*)+$")
 _DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*([dhms])")
@@ -115,16 +127,6 @@ class Timing:
     def mean(self) -> float:
         return (self.min + 4 * self.typical + self.max) / 6.0
 
-    @property
-    def variance(self) -> float:
-        """Variance of the PERT (scaled Beta) distribution."""
-        r = self.max - self.min
-        if r <= 0:
-            return 0.0
-        a = 1 + 4 * (self.typical - self.min) / r
-        b = 1 + 4 * (self.max - self.typical) / r
-        return r * r * a * b / ((a + b) ** 2 * (a + b + 1))
-
     def sample(self, rng) -> float:
         r = self.max - self.min
         if r <= 0:
@@ -140,41 +142,45 @@ class Timing:
 
 
 @dataclass
-class Phase:
-    id: str
-    name: str
-    chances: dict[str, float] = field(default_factory=dict)
-    evaluation: Timing | None = None
-    silent: bool = False
-    repeat: bool = False
+class Balancing:
+    """One state's entry in balancing.yaml."""
+    evaluation: Timing
+    start: float
+    rise: float = 0.0
+    max: float = 1.0
+    to: dict[str, float] = field(default_factory=dict)
+
+    def chance(self, held: int) -> float:
+        return max(0.0, min(self.max, self.start + self.rise * max(0, held)))
 
     @property
-    def leave(self) -> float:
-        return sum(self.chances.values())
+    def never(self) -> bool:
+        return self.max <= 0 or (self.start <= 0 and self.rise <= 0)
 
-
-@dataclass
-class State:
-    id: str
-    name: str
-    evaluation: Timing
-    warning: Timing | None
-    phases: list[Phase]
-
-    def timing(self, index: int) -> Timing:
-        phase = self.phases[min(index, len(self.phases) - 1)]
-        return phase.evaluation or self.evaluation
+    def settles(self) -> tuple[int, float]:
+        """(N, q): from evaluation N on, the chance of change no longer moves and is q."""
+        if self.rise <= 0:
+            return 0, self.chance(0)
+        n = max(0, math.ceil((self.max - self.start) / self.rise - 1e-12))
+        return n, self.chance(n)
 
 
 @dataclass
 class Config:
-    states: dict[str, State]
+    balancing: dict[str, Balancing]
+    names: dict[str, str] = field(default_factory=lambda: dict(NAMES))
+    tier_names: dict[str, list[str]] = field(default_factory=dict)
     warnings_enabled: bool = True
     warning_delay: Timing = Timing(45, 60, 90)
     evaluations_enabled: bool = True
 
-    def warning(self, state: str) -> Timing | None:
-        """The warning delay before ``state`` changes, or None when warnings are off."""
-        if not self.warnings_enabled:
-            return None
-        return self.states[state].warning or self.warning_delay
+    @property
+    def warning(self) -> Timing | None:
+        """The warning delay before a change, or None when warnings are off."""
+        return self.warning_delay if self.warnings_enabled else None
+
+    def name(self, sid: str) -> str:
+        return self.names.get(sid, NAMES[sid])
+
+    def tiers(self, sid: str) -> list[str]:
+        return self.tier_names.get(sid) or ["Young", "Aging", "Old"]

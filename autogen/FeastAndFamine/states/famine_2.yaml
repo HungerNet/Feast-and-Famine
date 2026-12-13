@@ -1,26 +1,39 @@
-# Famine II: how this state BEHAVES. (What it says is in messages/famine_2.yaml.)
-# Every key is explained in states/balance.yaml.
-# Famine II can recover to balance or deepen to famine_3: both stay possible in every phase.
+# Famine II: what this state is like. (How often it changes, and how it splits between recovery
+# and getting worse, is in balancing.yaml.) Every key and the message format are explained in
+# states/balance.yaml.
+#
+# Famines have no tiers: their progression is their severity. Famine II can still recover.
+# These messages describe hardship and stubborn hope, not how it ends.
 
 name: "Famine II"
 color: "&6"
 
-evaluation: { min: 9m 10s, typical: 13m 6s, max: 17m 2s }
+arrival:
+  - chat: "{prefix}&6Granaries run dry. The famine deepens to {state}&6."
+    title: "{state}"
+    subtitle: "&7Food nourishes less"
+    sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.6 }
+  - chat: "{prefix}&6Bread is scarce and every crumb is shared. The famine deepens to {state}&6."
+    title: "{state}"
+    subtitle: "&7Food nourishes less"
+    sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.6 }
 
-phases:
-  - id: scarce
-    name: "Scarce"
-    chances: { balance: 5.8%, famine_3: 7.4% }
-  - id: gaunt
-    name: "Gaunt"
-    chances: { balance: 7.6%, famine_3: 9.7% }
-  - id: desperate
-    name: "Desperate"
-    chances: { balance: 9.8%, famine_3: 12.6% }
-  - id: teetering
-    name: "Teetering"
-    chances: { balance: 12.8%, famine_3: 16.3% }
-    repeat: true
+join:
+  - "{prefix}&7The world has suffered {state}&7 for {age}. Hardship is everywhere; so is stubborn hope."
+  - "{prefix}&7{state}&7 has lasted {age}. Seed grain is guarded like gold, in case the land gives it a chance."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThunder rolls in the distance. The famine is about to turn.", actionbar: "&eThe famine is about to turn" }
+    - { chat: "{prefix}&eThe land holds its breath. Change is close.", actionbar: "&eChange is close" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.8 }
+  toward: {}
+
+bossbar:
+  text: "{state}"
+  pending: "{state} &8· &eThe famine is turning"
+  color: yellow
+  overlay: notched_10
 
 effects:
   exhaustion-multiplier: 1.4
@@ -29,5 +42,3 @@ effects:
   saturation-multiplier: 0.6
   regeneration-multiplier: 0.75
   potion-effects: []
-
-bossbar: { color: yellow, overlay: notched_10 }

@@ -23,8 +23,8 @@ import java.time.Clock;
  * Fabric entry point. Lifecycle hooks come from {@code MinecraftServerMixin} and
  * {@code PlayerListMixin}, so the mod depends on Fabric Loader only (like HungerBridge).
  *
- * <p>Files: the configuration folder {@code config/FeastAndFamine/} (settings.yaml, webhooks.yaml,
- * states/, messages/); with the world, {@code <world>/feastandfamine/state.json} and
+ * <p>Files: the configuration folder {@code config/FeastAndFamine/} (settings.yaml, balancing.yaml,
+ * states/, webhooks.yaml); with the world, {@code <world>/feastandfamine/state.json} and
  * {@code players.json} (each player's {@code /faf settings}).
  */
 public final class FeastAndFamineFabric implements DedicatedServerModInitializer {
@@ -85,7 +85,7 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
         registerCommands(server);
         LOG.info("Enabled (fabric, Minecraft " + server.getServerVersion() + ", Feast and Famine " + modVersion
                 + "); world state: " + engine.displayName(engine.currentState())
-                + " / " + engine.currentPhase().name()
+                + engine.currentTier().map(t -> " / " + t.name()).orElse("")
                 + (engine.evaluationsActive() ? "" : engine.usingFallbackConfig()
                         ? " (configuration not loaded: the world holds still)" : " (evaluations off in settings.yaml)"));
     }

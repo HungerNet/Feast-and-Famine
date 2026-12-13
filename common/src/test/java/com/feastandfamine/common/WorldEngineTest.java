@@ -1,14 +1,15 @@
 package com.feastandfamine.common;
 
+import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.MessageVariant;
-import com.feastandfamine.common.config.Phase;
+import com.feastandfamine.common.config.Timing;
 import com.feastandfamine.common.engine.Cause;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.Evaluation;
 import com.feastandfamine.common.engine.Evaluator;
-import com.feastandfamine.common.engine.PhaseChange;
 import com.feastandfamine.common.engine.StateChange;
+import com.feastandfamine.common.engine.TierChange;
 import com.feastandfamine.common.engine.TransitionWarning;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.persistence.PersistedState;
@@ -32,94 +33,78 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WorldEngineTest {
 
-    /** One evaluation of the quick balance: one second of active time. */
+    /** One evaluation of the quick balancing: one second of active time. */
     static final int EVAL = 20;
     /** The quick settings' warning delay: two seconds. */
     static final int DELAY = 40;
 
     @TempDir Path root;
 
-    // --- phases --------------------------------------------------------------------------------
+    // --- age and tiers -------------------------------------------------------------------------
 
     @Test
-    void phasesAdvanceOnlyOnEvaluationsThatStayAndTheFinalPhaseIsSticky() throws Exception {
+    void tiersAdvanceOnlyOnEvaluationsThatHoldAndTier3IsSticky() throws Exception {
         TestWorld w = new TestWorld(root).quick();
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
         assertFalse(engine.usingFallbackConfig());
         assertEquals(WorldState.BALANCE, engine.currentState());
-        assertEquals("settled", engine.currentPhase().id());
+        assertEquals("tier_1", engine.currentTier().orElseThrow().id());
+        assertEquals("Settled", engine.currentTier().orElseThrow().name());
 
         ticks(engine, EVAL - 1);
-        assertEquals(0, engine.currentPhaseIndex(), "time alone does not advance a phase");
+        assertEquals(1, engine.currentTierNumber(), "time alone does not age a state");
         ticks(engine, 1);
-        assertEquals("stable", engine.currentPhase().id());
+        assertEquals(2, engine.currentTierNumber());
         assertEquals(1, r.evaluations.size());
-        assertTrue(r.evaluations.get(0).stays());
-        PhaseChange first = r.phases.get(0);
-        assertEquals(0, first.fromPhase());
-        assertEquals(1, first.toPhase());
-        assertFalse(first.arrival());
+        assertTrue(r.evaluations.get(0).holds());
+        TierChange first = r.tiers.get(0);
+        assertEquals(WorldState.BALANCE, first.state());
+        assertEquals(1, first.fromTier());
+        assertEquals(2, first.toTier());
         assertEquals(Cause.EVALUATION, first.cause());
-        assertEquals("{prefix}Things are stable.", first.message().chat());
+        assertEquals("{prefix}Restless now.", first.message().chat());
 
         ticks(engine, EVAL);
-        assertEquals("crossroads", engine.currentPhase().id());
+        assertEquals("tier_3", engine.currentTier().orElseThrow().id());
         ticks(engine, EVAL * 3);
-        assertEquals("crossroads", engine.currentPhase().id(), "the final phase is sticky");
+        assertEquals(3, engine.currentTierNumber(), "tier_3 is sticky");
         assertEquals(5, r.evaluations.size());
-        // The final phase has repeat: true, so each further evaluation repeats its message.
-        List<PhaseChange> repeats = r.phases.stream().filter(PhaseChange::repeat).toList();
-        assertEquals(3, repeats.size());
-        assertTrue(repeats.stream().allMatch(p -> p.fromPhase() == 2 && p.toPhase() == 2));
+        assertEquals(2, r.tiers.size(), "tier_3 does not repeat itself");
         assertTrue(r.states.isEmpty());
-        assertEquals(EVAL * 5, engine.stateAgeTicks(), "staying keeps the state's age growing");
-        assertEquals(5, engine.snapshot().evaluationsInState);
+        assertEquals(EVAL * 5, engine.stateAgeTicks(), "holding keeps the state's age growing");
+        assertEquals(5, engine.evaluationsHeld(), "memory keeps counting past tier_3");
     }
 
     @Test
-    void aFinalPhaseWithoutRepeatStaysQuiet() throws Exception {
-        TestWorld w = new TestWorld(root).quick()
-                .write(ConfigLoader.stateFile(WorldState.BALANCE), TestWorld.QUICK_BALANCE.replace("    repeat: true\n", ""));
+    void statesWithoutTiersStillRememberTheirAge() throws Exception {
+        TestWorld w = new TestWorld(root).quick();
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
-        ticks(engine, EVAL * 6);
-        assertEquals(2, r.phases.size(), "only the two real phase changes");
+        assertTrue(engine.setState(WorldState.FAMINE_1, null, "Admin").ok());
+        assertTrue(engine.currentTier().isEmpty());
+        ticks(engine, EVAL * 4);
+        assertEquals(4, engine.evaluationsHeld());
+        assertTrue(r.tiers.isEmpty(), "a famine has no tiers");
     }
 
     @Test
-    void silentPhasesSendNoMessage() throws Exception {
-        TestWorld w = new TestWorld(root).quick()
-                .write(ConfigLoader.stateFile(WorldState.BALANCE), TestWorld.QUICK_BALANCE.replace("name: \"Stable Times\"\n",
-                        "name: \"Stable Times\"\n    silent: true\n"));
-        TestWorld.Recorder r = new TestWorld.Recorder();
-        WorldEngine engine = w.started(1, r);
-        ticks(engine, EVAL);
-        assertEquals("stable", engine.currentPhase().id());
-        assertTrue(r.phases.get(0).silent());
-        assertNull(r.phases.get(0).message());
-        assertNull(engine.pickCurrentPhaseMessage());
-    }
-
-    @Test
-    void phaseTimingOverridesTheStateTiming() throws Exception {
-        TestWorld w = new TestWorld(root).quick()
-                .write(ConfigLoader.stateFile(WorldState.BALANCE), TestWorld.QUICK_BALANCE.replace("name: \"Stable Times\"\n",
-                        "name: \"Stable Times\"\n    evaluation: 5s\n"));
+    void theChanceOfChangeRisesWithAge() throws Exception {
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 10%, rise: 5%, max: 30% }", "{ plenty: 50%, famine_1: 50% }");
         WorldEngine engine = w.started(1);
-        ticks(engine, EVAL);
-        assertEquals(1, engine.currentPhaseIndex());
-        ticks(engine, EVAL);
-        assertEquals(1, engine.currentPhaseIndex(), "the stable phase waits five seconds");
-        ticks(engine, 100 - EVAL);
-        assertEquals(2, engine.currentPhaseIndex());
+        Balancing b = engine.currentBalancing();
+        assertEquals(0.10, b.chance(0), 1e-12);
+        assertEquals(0.20, b.chance(2), 1e-12);
+        assertEquals(0.30, b.chance(4), 1e-12);
+        assertEquals(0.30, b.chance(400), 1e-12, "capped at max");
+        assertEquals(0.10, engine.currentChance(), 1e-12);
     }
 
     // --- changes -------------------------------------------------------------------------------
 
     @Test
     void aDecidedChangeIsSavedThenWarnedThenApplied() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ famine_1: 100% }");
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 100% }", "{ famine_1: 100% }");
         TestWorld.Recorder r = new TestWorld.Recorder();
         AtomicReference<String> savedAtWarning = new AtomicReference<>();
         EngineListener checkDisk = new EngineListener() {
@@ -136,7 +121,7 @@ class WorldEngineTest {
 
         // decided and announced, not yet applied
         assertEquals(WorldState.BALANCE, engine.currentState());
-        assertEquals(0, engine.currentPhaseIndex(), "a change does not advance the phase");
+        assertEquals(1, engine.currentTierNumber(), "a change does not age the state");
         assertEquals(1, r.warnings.size());
         TransitionWarning warning = r.warnings.get(0);
         assertEquals(WorldState.FAMINE_1, warning.target());
@@ -156,7 +141,7 @@ class WorldEngineTest {
         assertEquals(1, r.evaluations.size());
         ticks(engine, 1);
         assertEquals(WorldState.FAMINE_1, engine.currentState());
-        assertEquals(0, engine.currentPhaseIndex(), "a new state starts at its first phase");
+        assertEquals(0, engine.evaluationsHeld(), "a new state starts young");
         assertTrue(engine.pending().isEmpty());
         assertEquals(0, engine.stateAgeTicks());
 
@@ -165,20 +150,31 @@ class WorldEngineTest {
         assertEquals(WorldState.FAMINE_1, change.to());
         assertEquals(EVAL + DELAY, change.previousStateAgeTicks());
         assertNotNull(change.arrival());
-        PhaseChange arrival = r.phases.get(r.phases.size() - 1);
-        assertTrue(arrival.arrival());
-        assertEquals(-1, arrival.fromPhase());
-        assertEquals(WorldState.FAMINE_1, arrival.state());
-        // Order: warning, (evaluation), state entered, arrival phase.
+        assertNull(change.tierMessage(), "a famine has no tier message");
+        // Order: warning, evaluation, state entered.
         assertInstanceOf(TransitionWarning.class, r.events.get(0));
-        assertInstanceOf(StateChange.class, r.events.get(r.events.size() - 2));
+        assertInstanceOf(Evaluation.class, r.events.get(1));
+        assertInstanceOf(StateChange.class, r.events.get(2));
         assertEquals(WorldState.BALANCE, engine.snapshot().previousState);
         assertEquals("evaluation", engine.snapshot().lastTransitionCause);
     }
 
     @Test
+    void enteringATieredStateCarriesItsTier1Message() throws Exception {
+        TestWorld w = new TestWorld(root).quick();
+        TestWorld.Recorder r = new TestWorld.Recorder();
+        WorldEngine engine = w.started(1, r);
+        engine.setState(WorldState.FAMINE_1, null, "Admin");
+        engine.setState(WorldState.BALANCE, null, "Admin");
+        StateChange back = r.states.get(1);
+        assertEquals("{prefix}Balance returns.", back.arrival().chat());
+        assertTrue(back.tierMessage().chat().startsWith("{prefix}Settled"), back.tierMessage().chat());
+        assertTrue(r.tiers.isEmpty(), "entering a state is not a tier change");
+    }
+
+    @Test
     void aPendingChangeSurvivesARestart() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ famine_1: 100% }");
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 100% }", "{ famine_1: 100% }");
         WorldEngine first = w.started(1);
         ticks(first, EVAL + 10);
         assertTrue(first.pending().isPresent());
@@ -196,7 +192,7 @@ class WorldEngineTest {
 
     @Test
     void withoutWarningsAChangeIsImmediate() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ plenty: 100% }")
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 100% }", "{ plenty: 100% }")
                 .write(ConfigLoader.SETTINGS, "transition-warnings: { enabled: false }\n");
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
@@ -208,86 +204,94 @@ class WorldEngineTest {
 
     @Test
     void evaluationsCanBeTurnedOff() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ plenty: 100% }")
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 100% }", "{ plenty: 100% }")
                 .write(ConfigLoader.SETTINGS, "world: { evaluations: false }\n");
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
         ticks(engine, EVAL * 10);
         assertEquals(WorldState.BALANCE, engine.currentState());
-        assertEquals(0, engine.currentPhaseIndex());
+        assertEquals(1, engine.currentTierNumber());
         assertTrue(r.evaluations.isEmpty());
         assertFalse(engine.evaluationsActive());
         assertEquals(EVAL * 10, engine.stateAgeTicks(), "age still grows");
     }
 
-    /** Each state's chances decide where the world goes; the share follows the configured odds. */
+    /** The chance decides whether the world changes; the split decides where. */
     @Test
-    void outcomesFollowTheChances() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ plenty: 20%, famine_1: 30% }")
+    void outcomesFollowTheChanceAndTheSplit() throws Exception {
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 50% }", "{ plenty: 40%, famine_1: 60% }")
                 .write(ConfigLoader.SETTINGS, "transition-warnings: { enabled: false }\n");
         WorldEngine engine = w.started(99);
         Map<WorldState, Integer> outcomes = new EnumMap<>(WorldState.class);
-        int stays = 0, n = 4_000;
+        int holds = 0, n = 4_000;
         for (int i = 0; i < n; i++) {
-            if (engine.currentState() != WorldState.BALANCE) engine.setState(WorldState.BALANCE, null, "test");
+            if (engine.currentState() != WorldState.BALANCE || engine.evaluationsHeld() != 0) {
+                engine.setState(WorldState.FAMINE_1, null, "test");
+                engine.setState(WorldState.BALANCE, null, "test");
+            }
             Evaluation e = engine.evaluateNow("test").evaluation();
-            if (e.stays()) stays++;
+            if (e.holds()) holds++;
             else outcomes.merge(e.target(), 1, Integer::sum);
         }
-        assertEquals(0.5, stays / (double) n, 0.03);
+        assertEquals(0.5, holds / (double) n, 0.03);
         assertEquals(0.2, outcomes.getOrDefault(WorldState.PLENTY, 0) / (double) n, 0.03);
         assertEquals(0.3, outcomes.getOrDefault(WorldState.FAMINE_1, 0) / (double) n, 0.03);
     }
 
     @Test
-    void evaluatorWalksTheChancesInOrder() {
-        Map<WorldState, Double> chances = new EnumMap<>(WorldState.class);
-        chances.put(WorldState.PLENTY, 0.1);
-        chances.put(WorldState.FAMINE_1, 0.2);
-        Phase phase = new Phase("p", "P", chances, null, false, false);
-        assertEquals(WorldState.PLENTY, Evaluator.choose(WorldState.BALANCE, phase, 0.05));
-        assertEquals(WorldState.FAMINE_1, Evaluator.choose(WorldState.BALANCE, phase, 0.25));
-        assertNull(Evaluator.choose(WorldState.BALANCE, phase, 0.31));
-        assertNull(Evaluator.choose(WorldState.BALANCE, phase, 0.99));
+    void evaluatorChecksTheChanceThenWalksTheSplit() {
+        Map<WorldState, Double> to = new EnumMap<>(WorldState.class);
+        to.put(WorldState.PLENTY, 0.25);
+        to.put(WorldState.FAMINE_1, 0.75);
+        Balancing b = new Balancing(new Timing(60, 60, 60), 0.2, 0.1, 0.4, to);
+        assertEquals(WorldState.PLENTY, Evaluator.choose(WorldState.BALANCE, b, 0, 0.04));
+        assertEquals(WorldState.FAMINE_1, Evaluator.choose(WorldState.BALANCE, b, 0, 0.06));
+        assertNull(Evaluator.choose(WorldState.BALANCE, b, 0, 0.2));
+        assertEquals(WorldState.FAMINE_1, Evaluator.choose(WorldState.BALANCE, b, 1, 0.29), "older: a higher chance");
+        assertNull(Evaluator.choose(WorldState.BALANCE, b, 50, 0.41), "never above max");
 
-        // Given that it changes: in proportion, and an even split when no chance is set.
-        assertEquals(WorldState.PLENTY, Evaluator.chooseGivenChange(WorldState.BALANCE, phase, 0.33));
-        assertEquals(WorldState.FAMINE_1, Evaluator.chooseGivenChange(WorldState.BALANCE, phase, 0.34));
-        Phase none = new Phase("q", "Q", new EnumMap<>(WorldState.class), null, false, false);
+        assertEquals(WorldState.PLENTY, Evaluator.destination(WorldState.BALANCE, b, 0.24));
+        assertEquals(WorldState.FAMINE_1, Evaluator.destination(WorldState.BALANCE, b, 0.26));
+        Balancing none = new Balancing(new Timing(60, 60, 60), 0.2, 0, 0.2, new EnumMap<>(WorldState.class));
         Set<WorldState> seen = EnumSet.noneOf(WorldState.class);
-        for (double u = 0; u < 1; u += 0.1) seen.add(Evaluator.chooseGivenChange(WorldState.BALANCE, none, u));
-        assertEquals(EnumSet.of(WorldState.PLENTY, WorldState.FAMINE_1), seen);
+        for (double u = 0; u < 1; u += 0.1) seen.add(Evaluator.destination(WorldState.BALANCE, none, u));
+        assertEquals(EnumSet.of(WorldState.PLENTY, WorldState.FAMINE_1), seen, "no split: every successor equally");
     }
 
     // --- admin operations ----------------------------------------------------------------------
 
     @Test
-    void setStateChangesNowAndAcceptsAPhase() throws Exception {
+    void setStateChangesNowAndAcceptsATier() throws Exception {
         TestWorld w = new TestWorld(root).quick();
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
         ticks(engine, 7);
 
-        WorldEngine.Result ok = engine.setState(WorldState.FAMINE_1, "strained", "Admin");
+        WorldEngine.Result ok = engine.setState(WorldState.PLENTY, "tier_2", "Admin");
         assertTrue(ok.ok(), ok.message());
-        assertEquals(WorldState.FAMINE_1, engine.currentState());
-        assertEquals("strained", engine.currentPhase().id());
+        assertEquals(WorldState.PLENTY, engine.currentState());
+        assertEquals(2, engine.currentTierNumber());
+        assertEquals(1, engine.evaluationsHeld(), "a tier sets the state's memory");
         assertTrue(r.warnings.isEmpty(), "set is immediate, without a warning");
         assertEquals(Cause.ADMIN_SET, r.states.get(0).cause());
         assertEquals("Admin", r.states.get(0).actor());
         assertEquals(7, r.states.get(0).previousStateAgeTicks());
 
-        assertTrue(engine.setState(WorldState.FAMINE_1, "0", "Admin").ok(), "phase by index");
-        assertEquals(0, engine.currentPhaseIndex());
-        assertTrue(engine.setState(WorldState.FAMINE_1, "Precarious", "Admin").ok(), "phase by display name");
-        assertEquals("precarious", engine.currentPhase().id());
+        assertTrue(engine.setState(WorldState.PLENTY, "3", "Admin").ok(), "tier by number");
+        assertEquals(3, engine.currentTierNumber());
+        String bountiful = engine.config().state(WorldState.PLENTY).tier(1).orElseThrow().name();
+        assertTrue(engine.setState(WorldState.PLENTY, bountiful.toUpperCase(), "Admin").ok(), "tier by display name");
+        assertEquals(1, engine.currentTierNumber());
 
-        WorldEngine.Result same = engine.setState(WorldState.FAMINE_1, null, "Admin");
+        WorldEngine.Result same = engine.setState(WorldState.PLENTY, null, "Admin");
         assertFalse(same.ok());
-        assertTrue(same.message().contains("/faf state set famine_1 <phase>"), same.message());
-        WorldEngine.Result bad = engine.setState(WorldState.FAMINE_1, "nowhere", "Admin");
+        assertTrue(same.message().contains("/faf state set plenty <tier>"), same.message());
+        WorldEngine.Result bad = engine.setState(WorldState.PLENTY, "tier_4", "Admin");
         assertFalse(bad.ok());
-        assertTrue(bad.message().contains("0 lean"), bad.message());
+        assertTrue(bad.message().contains("tier_1"), bad.message());
+        WorldEngine.Result famine = engine.setState(WorldState.FAMINE_2, "tier_2", "Admin");
+        assertFalse(famine.ok());
+        assertTrue(famine.message().contains("has no tiers"), famine.message());
 
         WorldEngine.Result off = engine.setState(WorldState.BLIGHT, null, "Admin");
         assertTrue(off.ok());
@@ -300,33 +304,31 @@ class WorldEngineTest {
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
         ticks(engine, 13);
-        assertTrue(engine.setState(WorldState.BALANCE, "crossroads", "Admin").ok());
-        assertEquals(2, engine.currentPhaseIndex());
+        assertTrue(engine.setState(WorldState.BALANCE, "tier_3", "Admin").ok());
+        assertEquals(3, engine.currentTierNumber());
         assertEquals(13, engine.stateAgeTicks());
-        assertEquals(0, engine.phaseAgeTicks());
         assertTrue(r.states.isEmpty());
-        assertEquals(Cause.ADMIN_SET, r.phases.get(0).cause());
+        assertEquals(Cause.ADMIN_SET, r.tiers.get(0).cause());
+        assertEquals("{prefix}At the crossroads.", r.tiers.get(0).message().chat());
     }
 
     @Test
     void nextSetRollAndClear() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ plenty: 1% }");
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 0% }", "{ plenty: 100% }");
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
 
-        assertFalse(engine.setPending(WorldState.BALANCE, null, "Admin").ok(), "the next state must differ");
-        WorldEngine.Result set = engine.setPending(WorldState.FAMINE_2, "gaunt", "Admin");
+        assertFalse(engine.setPending(WorldState.BALANCE, "Admin").ok(), "the next state must differ");
+        WorldEngine.Result set = engine.setPending(WorldState.FAMINE_2, "Admin");
         assertTrue(set.ok(), set.message());
         assertTrue(String.join(" ", set.notes()).contains("admin override"));
         assertEquals(Cause.ADMIN_NEXT, r.warnings.get(0).cause());
-        PersistedState.Pending p = engine.pending().orElseThrow();
-        assertEquals(WorldState.FAMINE_2, p.target);
-        assertEquals("gaunt", p.phaseId);
+        assertEquals(WorldState.FAMINE_2, engine.pending().orElseThrow().target);
 
         assertFalse(engine.rollPending("Admin").ok(), "a roll does not replace a decided change");
         assertFalse(engine.evaluateNow("Admin").ok());
 
-        WorldEngine.Result replaced = engine.setPending(WorldState.FAMINE_1, null, "Admin");
+        WorldEngine.Result replaced = engine.setPending(WorldState.FAMINE_1, "Admin");
         assertTrue(String.join(" ", replaced.notes()).contains("Replaced the pending change"));
         assertEquals(2, r.warnings.size());
 
@@ -336,14 +338,14 @@ class WorldEngineTest {
         assertFalse(engine.clearPending("Admin").ok());
         assertTrue(engine.ticksUntilEvaluation() > 0, "evaluations resume");
 
-        // The roll uses the phase's chances given a change: only plenty has one.
+        // The roll uses the destination split: only plenty has a share.
         WorldEngine.Result roll = engine.rollPending("Admin");
         assertTrue(roll.ok(), roll.message());
         assertEquals(WorldState.PLENTY, engine.pending().orElseThrow().target);
         assertEquals(Cause.ADMIN_ROLL, r.warnings.get(2).cause());
         ticks(engine, DELAY);
         assertEquals(WorldState.PLENTY, engine.currentState());
-        assertEquals(0, engine.currentPhaseIndex(), "a rolled state begins at its first phase");
+        assertEquals(1, engine.currentTierNumber(), "a rolled state begins at tier_1");
         assertEquals("admin-roll", engine.snapshot().lastTransitionCause);
     }
 
@@ -352,7 +354,7 @@ class WorldEngineTest {
         TestWorld w = new TestWorld(root).quick();
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
-        engine.setPending(WorldState.FAMINE_1, null, "Admin");
+        engine.setPending(WorldState.FAMINE_1, "Admin");
         WorldEngine.Result set = engine.setState(WorldState.PLENTY, null, "Admin");
         assertTrue(String.join(" ", set.notes()).contains("was cancelled"));
         assertEquals(List.of(WorldState.FAMINE_1), r.cancelled);
@@ -366,59 +368,52 @@ class WorldEngineTest {
         WorldEngine engine = w.started(1);
         WorldEngine.Result r = engine.evaluateNow("Admin");
         assertTrue(r.ok());
-        assertTrue(r.evaluation().stays());
+        assertTrue(r.evaluation().holds());
         assertEquals("Admin", r.evaluation().actor());
-        assertEquals(1, engine.currentPhaseIndex());
+        assertEquals(2, engine.currentTierNumber());
         assertEquals(1, engine.snapshot().evaluationCount);
     }
 
     // --- config and persistence ----------------------------------------------------------------
 
     @Test
-    void reloadFindsThePhaseByIdAndKeepsTheWaitInsideTheNewWindow() throws Exception {
+    void reloadKeepsTheAgeAndKeepsTheWaitInsideTheNewWindow() throws Exception {
         TestWorld w = new TestWorld(root).quick();
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
         ticks(engine, EVAL);
-        assertEquals("stable", engine.currentPhase().id());
+        assertEquals(2, engine.currentTierNumber());
 
-        w.write(ConfigLoader.stateFile(WorldState.BALANCE), """
-                name: "Balance"
-                evaluation: { min: 10s, typical: 20s, max: 30s }
-                phases:
-                  - id: stable
-                  - id: settled
-                  - id: crossroads
-                """);
+        w.write(ConfigLoader.BALANCING, TestWorld.quickBalancing("{ start: 0% }", "{ plenty: 50%, famine_1: 50% }")
+                .replaceFirst("evaluation: 1s", "evaluation: { min: 10s, typical: 20s, max: 30s }"));
         WorldEngine.ReloadResult ok = engine.reload();
         assertTrue(ok.ok(), ok.messages().toString());
-        assertEquals("stable", engine.currentPhase().id());
-        assertEquals(0, engine.currentPhaseIndex());
+        assertEquals(2, engine.currentTierNumber());
         long until = engine.ticksUntilEvaluation();
         assertTrue(until >= 200 && until <= 600, "wait " + until);
         assertEquals(2, r.configApplied);
 
-        w.write(ConfigLoader.stateFile(WorldState.BALANCE), "evaluation: 1s\nphases:\n  - id: stable\n    chances: { blight: 5% }\n");
+        w.write(ConfigLoader.BALANCING, TestWorld.quickBalancing("{ start: 5% }", "{ blight: 100% }"));
         WorldEngine.ReloadResult bad = engine.reload();
         assertFalse(bad.ok());
-        assertTrue(String.join("\n", bad.messages()).contains("states/balance.yaml"), bad.messages().toString());
-        assertEquals(3, engine.currentDefinition().phases().size(), "a failed reload changes nothing");
+        assertTrue(String.join("\n", bad.messages()).contains("balancing.yaml"), bad.messages().toString());
+        assertEquals(new Timing(10, 20, 30), engine.currentEvaluationTiming(), "a failed reload changes nothing");
     }
 
     @Test
-    void aRemovedPhaseResolvesToTheNearestIndex() throws Exception {
+    void renamingATierChangesOnlyWhatPlayersSee() throws Exception {
         TestWorld w = new TestWorld(root).quick();
         WorldEngine engine = w.started(1);
-        engine.setState(WorldState.BALANCE, "crossroads", "Admin");
-        w.write(ConfigLoader.stateFile(WorldState.BALANCE), "evaluation: 1s\nphases:\n  - id: settled\n  - id: stable\n")
-                .write(ConfigLoader.messagesFile(WorldState.BALANCE), "warning: { messages: \"x\" }\n");
+        engine.setState(WorldState.BALANCE, "tier_3", "Admin");
+        w.write(ConfigLoader.stateFile(WorldState.BALANCE), TestWorld.QUICK_BALANCE.replace("\"Crossroads\"", "\"Old\""));
         assertTrue(engine.reload().ok());
-        assertEquals("stable", engine.currentPhase().id());
+        assertEquals("Old", engine.currentTier().orElseThrow().name());
+        assertEquals(2, engine.evaluationsHeld());
     }
 
     @Test
     void aBrokenConfigurationHoldsTheWorldStill() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ plenty: 100% }")
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 100% }", "{ plenty: 100% }")
                 .write(ConfigLoader.SETTINGS, "world: { initial-state: drought }\n");
         TestWorld.Recorder r = new TestWorld.Recorder();
         WorldEngine engine = w.started(1, r);
@@ -437,7 +432,7 @@ class WorldEngineTest {
 
     @Test
     void theFutureIsNeverStored() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ plenty: 50% }");
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 50% }", "{ plenty: 100% }");
         WorldEngine engine = w.started(1);
         ticks(engine, 5);
         engine.stop();
@@ -446,8 +441,9 @@ class WorldEngineTest {
         for (String key : saved.keySet()) {
             assertFalse(key.contains("seed") || key.contains("rng") || key.contains("next") || key.contains("outcome"), key);
         }
-        assertEquals(2, saved.get("format").getAsInt());
-        assertEquals("settled", saved.getAsJsonObject("phase").get("id").getAsString());
+        assertEquals(3, saved.get("format").getAsInt());
+        assertEquals(0, saved.get("evaluations_held").getAsInt());
+        assertFalse(saved.has("tier"), "the tier is derived from the age, not stored");
     }
 
     @Test
@@ -460,23 +456,23 @@ class WorldEngineTest {
         assertEquals(15, second.stateAgeTicks());
         ticks(second, 10);
         assertEquals(25, second.stateAgeTicks());
-        assertEquals(1, second.currentPhaseIndex(), "the wait drawn before the restart is kept");
+        assertEquals(2, second.currentTierNumber(), "the wait drawn before the restart is kept");
     }
 
     @Test
     void messagesVaryWithoutRepeatingBackToBack() throws Exception {
         TestWorld w = new TestWorld(root).quick();
-        WorldEngine engine = w.started(3);
+        TestWorld.Recorder r = new TestWorld.Recorder();
+        WorldEngine engine = w.started(3, r);
         MessageVariant last = null;
-        int distinct = 0;
         for (int i = 0; i < 30; i++) {
-            MessageVariant v = engine.pickCurrentPhaseMessage();
+            engine.setState(WorldState.FAMINE_1, null, "test");
+            engine.setState(WorldState.BALANCE, null, "test");
+            MessageVariant v = r.states.get(r.states.size() - 1).tierMessage();
             assertNotNull(v);
             assertNotEquals(last, v, "the same line is never shown twice in a row");
-            if (last == null || !last.equals(v)) distinct++;
             last = v;
         }
-        assertEquals(30, distinct);
         assertNotNull(engine.pickJoin());
     }
 
@@ -485,7 +481,7 @@ class WorldEngineTest {
         TestWorld w = new TestWorld(root).write(ConfigLoader.SETTINGS, "world: { initial-state: plenty }\n");
         WorldEngine engine = w.started(1);
         assertEquals(WorldState.PLENTY, engine.currentState());
-        assertEquals(0, engine.currentPhaseIndex());
+        assertEquals(1, engine.currentTierNumber());
         assertEquals("initial", engine.snapshot().lastTransitionCause);
     }
 }

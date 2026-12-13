@@ -1,26 +1,40 @@
-# Famine I: how this state BEHAVES. (What it says is in messages/famine_1.yaml.)
-# Every key is explained in states/balance.yaml.
-# Famine I can recover to balance or deepen to famine_2: both stay possible in every phase.
+# Famine I: what this state is like. (How often it changes, and how it splits between recovery
+# and getting worse, is in balancing.yaml.) Every key and the message format are explained in
+# states/balance.yaml.
+#
+# Famines have no tiers: their progression is their severity (Famine I, II, III). A famine can
+# recover or it can deepen. These messages describe hardship, tension and risk; they
+# deliberately do not say which way it will go.
 
 name: "Famine I"
 color: "&e"
 
-evaluation: { min: 12m 28s, typical: 17m 48s, max: 23m 8s }
+arrival:
+  - chat: "{prefix}&eCrops wither. The world falls into {state}&e."
+    title: "{state}"
+    subtitle: "&7Hunger comes faster"
+    sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.8 }
+  - chat: "{prefix}&eThe first empty shelves appear at the market. The world falls into {state}&e."
+    title: "{state}"
+    subtitle: "&7Hunger comes faster"
+    sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.8 }
 
-phases:
-  - id: lean
-    name: "Lean"
-    chances: { balance: 5.1%, famine_2: 6.5% }
-  - id: strained
-    name: "Strained"
-    chances: { balance: 6.6%, famine_2: 8.5% }
-  - id: uneasy
-    name: "Uneasy"
-    chances: { balance: 8.6%, famine_2: 11% }
-  - id: precarious
-    name: "Precarious"
-    chances: { balance: 11.2%, famine_2: 14.3% }
-    repeat: true
+join:
+  - "{prefix}&7The world has suffered {state}&7 for {age}. It could recover. It could get worse."
+  - "{prefix}&7{state}&7 has lasted {age}. Rations are counted twice; every cloud is watched."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThe sky darkens over the fields. The famine is about to turn.", actionbar: "&eThe famine is about to turn" }
+    - { chat: "{prefix}&eA strange wind rises. Whatever comes next, it comes soon.", actionbar: "&eWhatever comes next, it comes soon" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.9 }
+  toward: {}
+
+bossbar:
+  text: "{state}"
+  pending: "{state} &8· &eThe famine is turning"
+  color: yellow
+  overlay: notched_6
 
 effects:
   exhaustion-multiplier: 1.2
@@ -29,5 +43,3 @@ effects:
   saturation-multiplier: 0.8
   regeneration-multiplier: 0.9
   potion-effects: []
-
-bossbar: { color: yellow, overlay: notched_6 }

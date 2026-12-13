@@ -1,17 +1,18 @@
 package com.feastandfamine.common.engine;
 
 import com.feastandfamine.common.Logger;
+import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigException;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.MessageVariant;
-import com.feastandfamine.common.config.Phase;
 import com.feastandfamine.common.config.StateDefinition;
-import com.feastandfamine.common.config.StateMessages;
+import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.config.Timing;
 import com.feastandfamine.common.config.Units;
 import com.feastandfamine.common.display.MessagePicker;
+import com.feastandfamine.common.persistence.AtomicJsonFile;
 import com.feastandfamine.common.persistence.PersistedState;
 import com.feastandfamine.common.persistence.StateStore;
 import com.feastandfamine.common.state.WorldState;
@@ -23,6 +24,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.UUID;
@@ -33,9 +35,9 @@ import java.util.random.RandomGenerator;
  * Owns the world. All methods are called on the server thread.
  *
  * <pre>
- * tick ─► wait for the next evaluation elapses ─► evaluate (fresh random draw, now)
- *           stays  ─► phase = min(phase + 1, last) ─► draw the next wait ─► phase message
- *           change ─► save pending change ─► transition warning ─► delay ─► enter the new state
+ * tick ─► the wait for the next evaluation elapses ─► evaluate (fresh random draw, now)
+ *           holds  ─► held + 1 (the chance of change rises) ─► Balance/Plenty: next tier ─► draw the next wait
+ *           change ─► save the pending change ─► transition warning ─► delay ─► enter the new state, fresh
  * </pre>
  *
  * <p>The future is never stored: an outcome only exists once its evaluation has happened, and
@@ -107,19 +109,17 @@ public final class WorldEngine {
             config = ConfigLoader.defaults();
             fallbackConfig = true;
         }
-        config.warnings().forEach(w -> logger.warn(w));
+        config.warnings().forEach(logger::warn);
 
         StateStore.LoadResult loaded = store.load();
         if (loaded.note() != null) logger.warn(loaded.note());
         if (loaded.problem() != null) logger.error("Saved world: " + loaded.problem());
         if (loaded.state() != null) {
             state = loaded.state();
-            resolvePhase();
-            logger.info("Resumed " + describeWorld() + (loaded.source() == com.feastandfamine.common.persistence.AtomicJsonFile.LoadResult.Source.BACKUP
+            logger.info("Resumed " + describeWorld() + (loaded.source() == AtomicJsonFile.LoadResult.Source.BACKUP
                     ? " from the backup file" : ""));
         } else {
-            WorldState initial = config.settings().initialState();
-            state = PersistedState.fresh(initial, config.state(initial).phase(0).id(), now());
+            state = PersistedState.fresh(config.settings().initialState(), now());
             logger.info("No saved world; starting in " + describeWorld());
         }
         started = true;
@@ -152,41 +152,46 @@ public final class WorldEngine {
     // --- operations -----------------------------------------------------------------------------
 
     /**
-     * {@code /faf state set <state> [phase]}: changes immediately, without a warning. Any state
-     * is allowed (an admin override). Setting the current state with a phase moves within the
-     * state and keeps its age. A pending change is cancelled.
+     * {@code /faf state set <state> [tier]}: changes immediately, without a warning. Any state is
+     * allowed (an admin override). Setting the current state with a tier moves Balance or Plenty
+     * to that tier and keeps its age; the state's memory follows the tier. A pending change is
+     * cancelled.
      */
-    public Result setState(WorldState target, String phaseRef, String actor) {
+    public Result setState(WorldState target, String tierRef, String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
         StateDefinition def = config.state(target);
-        int index = 0;
-        if (phaseRef != null) {
-            Optional<Integer> found = def.findPhase(phaseRef);
-            if (found.isEmpty()) return Result.fail(def.name() + " has no phase '" + phaseRef + "' (phases: " + phaseList(def) + ")");
-            index = found.get();
+        int tier = 1;
+        if (tierRef != null) {
+            if (!def.hasTiers()) {
+                return Result.fail(def.name() + " has no tiers (only " + name(WorldState.BALANCE) + " and "
+                        + name(WorldState.PLENTY) + " do); use /faf state set " + target.id());
+            }
+            Optional<Integer> found = Tier.find(def.tiers(), tierRef);
+            if (found.isEmpty()) return Result.fail(def.name() + " has no tier '" + tierRef + "' (tiers: " + tierList(def) + ")");
+            tier = found.get();
         }
         List<String> notes = new ArrayList<>();
         PersistedState.Pending pending = state.pending;
         if (target == state.state) {
-            if (phaseRef == null) {
-                return Result.fail("The world is already in " + def.name() + ". To move to another of its phases: /faf state set "
-                        + target.id() + " <phase>");
+            if (tierRef == null) {
+                return Result.fail("The world is already in " + def.name()
+                        + (def.hasTiers() ? ". To move it to another tier: /faf state set " + target.id() + " <tier>" : ""));
             }
-            if (index == state.phaseIndex && pending == null) {
-                return Result.fail("The world is already in " + def.name() + ", phase " + def.phase(index).name());
+            int from = currentTierNumber();
+            if (tier == from && pending == null) {
+                return Result.fail("The world is already in " + def.name() + ", " + def.tier(tier).orElseThrow().name());
             }
             if (pending != null) {
                 state.pending = null;
                 notes.add("The pending change to " + name(pending.target) + " was cancelled");
             }
-            int from = state.phaseIndex;
-            setPhase(index);
+            state.evaluationsHeld = Tier.heldForNumber(tier);
             scheduleWait();
             save();
             if (pending != null) notifyPendingCancelled(pending.target, actor);
-            if (from != index) firePhase(from, index, false, false, Cause.ADMIN_SET, actor);
-            return Result.ok(def.name() + " moved to phase " + def.phase(index).name() + "; its age is kept ("
-                    + Units.describeSeconds(stateAgeTicks() / 20.0) + ")", notes);
+            if (from != tier) fireTier(from, tier, Cause.ADMIN_SET, actor);
+            return Result.ok(def.name() + " moved to " + def.tier(tier).orElseThrow().name() + " (" + Tier.IDS.get(tier - 1)
+                    + "); its age is kept (" + Units.describeSeconds(stateAgeTicks() / 20.0) + ")", notes);
         }
         if (pending != null) {
             state.pending = null;
@@ -197,50 +202,44 @@ public final class WorldEngine {
         }
         WorldState from = state.state;
         if (pending != null) notifyPendingCancelled(pending.target, actor);
-        enterState(target, index, Cause.ADMIN_SET, actor);
-        return Result.ok("Changed from " + name(from) + " to " + def.name() + ", phase " + def.phase(index).name(), notes);
+        enterState(target, tier, Cause.ADMIN_SET, actor);
+        return Result.ok("Changed from " + name(from) + " to " + def.name()
+                + def.tier(tier).map(t -> ", " + t.name()).orElse(""), notes);
     }
 
     /**
-     * {@code /faf state next set <state> [phase]}: decides the next state now. Players are warned
-     * and the change follows after the warning delay. Replaces an existing pending change.
+     * {@code /faf state next set <state>}: decides the next state now. Players are warned and the
+     * change follows after the warning delay. Replaces an existing pending change.
      */
-    public Result setPending(WorldState target, String phaseRef, String actor) {
+    public Result setPending(WorldState target, String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
         StateDefinition def = config.state(target);
         if (target == state.state) {
-            return Result.fail("The world is already in " + def.name() + "; to change its phase use /faf state set "
-                    + target.id() + " <phase>");
-        }
-        int index = 0;
-        if (phaseRef != null) {
-            Optional<Integer> found = def.findPhase(phaseRef);
-            if (found.isEmpty()) return Result.fail(def.name() + " has no phase '" + phaseRef + "' (phases: " + phaseList(def) + ")");
-            index = found.get();
+            return Result.fail("The world is already in " + def.name()
+                    + (def.hasTiers() ? "; to change its tier use /faf state set " + target.id() + " <tier>" : ""));
         }
         List<String> notes = new ArrayList<>();
         if (state.pending != null) notes.add("Replaced the pending change to " + name(state.pending.target));
         if (!state.state.canTransitionTo(target)) {
             notes.add(name(state.state) + " does not change to " + def.name() + " on its own; this is an admin override");
         }
-        beginTransition(target, index, Cause.ADMIN_NEXT, actor);
-        return Result.ok(pendingSummary(def.name(), index, def), notes);
+        beginTransition(target, Cause.ADMIN_NEXT, actor);
+        return Result.ok(pendingSummary(def.name()), notes);
     }
 
     /**
-     * {@code /faf state next roll}: the world changes, and chooses where to by the current phase's
-     * chances (given that it changes). The new state starts at its first phase.
+     * {@code /faf state next roll}: the world changes, and chooses where to by the current state's
+     * destination shares.
      */
     public Result rollPending(String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
         if (state.pending != null) {
             return Result.fail("A change to " + name(state.pending.target) + " is already pending. Cancel it first: /faf state next clear");
         }
-        WorldState target = Evaluator.chooseGivenChange(state.state, currentPhase(), random.nextDouble());
-        StateDefinition def = config.state(target);
-        String from = name(state.state) + " / " + currentPhase().name();
-        beginTransition(target, 0, Cause.ADMIN_ROLL, actor);
-        return Result.ok("Rolled " + def.name() + " from the chances of " + from + ". " + pendingSummary(def.name(), 0, def), List.of());
+        WorldState target = Evaluator.destination(state.state, currentBalancing(), random.nextDouble());
+        String from = name(state.state);
+        beginTransition(target, Cause.ADMIN_ROLL, actor);
+        return Result.ok("Rolled " + name(target) + " from where " + from + " leads. " + pendingSummary(name(target)), List.of());
     }
 
     /** {@code /faf state next clear}: cancels a pending change (players already saw its warning). */
@@ -257,12 +256,12 @@ public final class WorldEngine {
                 List.of("Players already saw its warning; the world stays in " + name(state.state)));
     }
 
-    /** {@code /faf debug evaluate}: runs a real evaluation now (it may well stay). */
+    /** {@code /faf debug evaluate}: runs a real evaluation now (it may well hold). */
     public Result evaluateNow(String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
         if (state.pending != null) return Result.fail("A change to " + name(state.pending.target) + " is already pending");
         Evaluation e = evaluate(actor);
-        return new Result(true, e.stays() ? "Stayed in " + name(e.state()) : "Decided to change to " + name(e.target()),
+        return new Result(true, e.holds() ? "Held in " + name(e.state()) : "Decided to change to " + name(e.target()),
                 List.of(), e);
     }
 
@@ -280,10 +279,9 @@ public final class WorldEngine {
         config = next;
         fallbackConfig = false;
         picker.clear();
-        resolvePhase();
         clampWait();
         save();
-        config.warnings().forEach(w -> logger.warn(w));
+        config.warnings().forEach(logger::warn);
         logger.info("Configuration reloaded");
         notifyConfigApplied();
         return new ReloadResult(true, config.warnings());
@@ -296,12 +294,17 @@ public final class WorldEngine {
     public boolean usingFallbackConfig() { return fallbackConfig; }
     public WorldState currentState() { return state == null ? WorldState.BALANCE : state.state; }
     public StateDefinition currentDefinition() { return config.state(currentState()); }
-    public StateMessages currentMessages() { return config.messages(currentState()); }
-    public int currentPhaseIndex() { return state == null ? 0 : Math.min(state.phaseIndex, currentDefinition().lastPhaseIndex()); }
-    public Phase currentPhase() { return currentDefinition().phase(currentPhaseIndex()); }
+    public Balancing currentBalancing() { return config.balancing(currentState()); }
     public Effects currentEffects() { return currentDefinition().effects(); }
+    /** Evaluations the current state has held: its memory. Admin and debug use only. */
+    public long evaluationsHeld() { return state == null ? 0 : state.evaluationsHeld; }
+    /** The current tier (Balance and Plenty), or empty. */
+    public Optional<Tier> currentTier() { return currentDefinition().tierForHeld(evaluationsHeld()); }
+    /** The current tier number 1-3 (1 for states without tiers). */
+    public int currentTierNumber() { return Tier.numberForHeld(evaluationsHeld()); }
+    /** The chance of change at the next evaluation. Admin and debug use only. */
+    public double currentChance() { return currentBalancing().chance(evaluationsHeld()); }
     public long stateAgeTicks() { return state == null ? 0 : state.stateAgeTicks(); }
-    public long phaseAgeTicks() { return state == null ? 0 : Math.max(0, state.totalActiveTicks - state.phaseEnteredTick); }
     public Optional<PersistedState.Pending> pending() { return state == null || state.pending == null ? Optional.empty() : Optional.of(state.pending.copy()); }
     public PersistedState snapshot() { return state == null ? null : state.copy(); }
     public Path stateFile() { return store.file(); }
@@ -321,65 +324,55 @@ public final class WorldEngine {
 
     /** The current timing window of evaluations (admin use only). */
     public Timing currentEvaluationTiming() {
-        return currentDefinition().evaluationTiming(currentPhaseIndex());
-    }
-
-    /** A random line from the current phase's messages, or null (silent or none). */
-    public MessageVariant pickCurrentPhaseMessage() {
-        return pickPhase(currentState(), currentPhaseIndex());
+        return currentBalancing().evaluation();
     }
 
     /** A join message for the current state, or null. */
     public MessageVariant pickJoin() {
-        return picker.pick("join:" + currentState().id(), currentMessages().join());
+        return picker.pick("join:" + currentState().id(), currentDefinition().join());
     }
 
     // --- internals ------------------------------------------------------------------------------
 
     private Evaluation evaluate(String actor) {
-        StateDefinition def = currentDefinition();
-        int index = currentPhaseIndex();
-        Phase phase = def.phase(index);
+        WorldState current = state.state;
+        long held = state.evaluationsHeld;
+        Balancing balancing = currentBalancing();
+        double chance = balancing.chance(held);
         double u = random.nextDouble();
-        WorldState target = Evaluator.choose(state.state, phase, u);
-        Evaluation e = new Evaluation(state.evaluationCount, state.state, index, u, target, actor);
+        WorldState target = Evaluator.choose(current, balancing, held, u);
+        Evaluation e = new Evaluation(state.evaluationCount, current, held, chance, u, target, actor);
         state.evaluationCount++;
         state.lastEvaluationAt = now().toString();
-        logger.debug("Evaluation #" + e.index() + " in " + def.name() + " / " + phase.name() + " (leave chance "
-                + Units.describeChance(phase.leaveChance()) + ", draw " + String.format(java.util.Locale.ROOT, "%.4f", u) + ") -> "
-                + (target == null ? "stays" : "changes to " + name(target)) + (actor == null ? "" : " [forced by " + actor + "]"));
+        logger.debug("Evaluation #" + e.index() + " in " + name(current) + " (held " + held + ", chance "
+                + Units.describeChance(chance) + ", draw " + String.format(Locale.ROOT, "%.4f", u) + ") -> "
+                + (target == null ? "holds" : "changes to " + name(target)) + (actor == null ? "" : " [forced by " + actor + "]"));
 
         if (target == null) {
-            state.evaluationsInState++;
-            int next = Math.min(index + 1, def.lastPhaseIndex());
-            if (next != index) setPhase(next);
+            int fromTier = currentTierNumber();
+            state.evaluationsHeld++;
+            int toTier = currentTierNumber();
             scheduleWait();
             save();
             notifyEvaluation(e);
-            if (next != index) firePhase(index, next, false, false, Cause.EVALUATION, actor);
-            else if (def.phase(next).repeat()) firePhase(index, next, false, true, Cause.EVALUATION, actor);
+            if (currentDefinition().hasTiers() && toTier != fromTier) fireTier(fromTier, toTier, Cause.EVALUATION, actor);
         } else {
-            beginTransition(target, 0, Cause.EVALUATION, actor);
+            beginTransition(target, Cause.EVALUATION, actor);
             notifyEvaluation(e);
         }
         return e;
     }
 
     /** Saves the decided change, then warns. Without warnings the change happens at once. */
-    private void beginTransition(WorldState target, int phaseIndex, Cause cause, String actor) {
-        StateDefinition targetDef = config.state(target);
+    private void beginTransition(WorldState target, Cause cause, String actor) {
         if (!config.settings().warningsEnabled()) {
             state.pending = null;
-            enterState(target, phaseIndex, cause, actor);
+            enterState(target, 1, cause, actor);
             return;
         }
-        StateDefinition def = currentDefinition();
-        Timing delayTiming = def.warningDelay() != null ? def.warningDelay() : config.settings().warningDelay();
         PersistedState.Pending p = new PersistedState.Pending();
         p.target = target;
-        p.phaseIndex = phaseIndex;
-        p.phaseId = targetDef.phase(phaseIndex).id();
-        p.delayTicks = delayTiming.sampleTicks(random, 0);
+        p.delayTicks = config.settings().warningDelay().sampleTicks(random, 0);
         p.elapsedTicks = 0;
         p.cause = cause.id();
         p.actor = actor;
@@ -389,14 +382,13 @@ public final class WorldEngine {
         state.waitElapsedTicks = 0;
         state.waitTotalTicks = 0;
         save();
-        logger.info("A change is coming: " + def.name() + " -> " + targetDef.name() + " in " + Units.describeSeconds(p.delayTicks / 20.0)
+        logger.info("A change is coming: " + name(state.state) + " -> " + name(target) + " in " + Units.describeSeconds(p.delayTicks / 20.0)
                 + " (" + cause.id() + (actor == null ? "" : " by " + actor) + ")");
 
-        StateMessages messages = currentMessages();
-        MessageVariant message = picker.pick("warning:" + state.state.id() + ":" + target.id(), messages.warningsFor(target));
-        if (message != null) message = message.withDefaultSound(messages.warningSound());
-        TransitionWarning warning = new TransitionWarning(p.eventId, state.state, currentPhaseIndex(), target, p.delayTicks,
-                cause, actor, message, now());
+        StateDefinition def = currentDefinition();
+        MessageVariant message = picker.pick("warning:" + state.state.id() + ":" + target.id(), def.warningsFor(target));
+        if (message != null) message = message.withDefaultSound(def.warningSound());
+        TransitionWarning warning = new TransitionWarning(p.eventId, state.state, target, p.delayTicks, cause, actor, message, now());
         for (EngineListener l : listeners) {
             try {
                 l.onTransitionWarning(warning);
@@ -410,12 +402,10 @@ public final class WorldEngine {
     private void applyPending() {
         PersistedState.Pending p = state.pending;
         if (p == null) return;
-        StateDefinition targetDef = config.state(p.target);
-        int index = targetDef.indexOfId(p.phaseId).orElse(Math.min(p.phaseIndex, targetDef.lastPhaseIndex()));
-        enterState(p.target, index, Cause.fromId(p.cause), p.actor);
+        enterState(p.target, 1, Cause.fromId(p.cause), p.actor);
     }
 
-    private void enterState(WorldState target, int phaseIndex, Cause cause, String actor) {
+    private void enterState(WorldState target, int tier, Cause cause, String actor) {
         WorldState from = state.state;
         long previousAge = state.stateAgeTicks();
         state.previousState = from;
@@ -423,17 +413,18 @@ public final class WorldEngine {
         state.pending = null;
         state.stateEnteredTick = state.totalActiveTicks;
         state.stateEnteredAt = now().toString();
-        state.evaluationsInState = 0;
+        state.evaluationsHeld = Tier.heldForNumber(tier);
         state.lastTransitionCause = cause.id();
-        setPhase(phaseIndex);
         scheduleWait();
         save();
         logger.info("World state: " + from.defaultName() + " -> " + target.defaultName() + " (" + cause.id()
                 + (actor == null ? "" : " by " + actor) + ", after " + Units.describeSeconds(previousAge / 20.0) + ")");
 
-        MessageVariant arrival = picker.pick("arrival:" + target.id(), config.messages(target).arrival());
-        StateChange change = new StateChange(UUID.randomUUID().toString(), from, target, currentPhaseIndex(), cause, actor,
-                previousAge, arrival, now());
+        StateDefinition def = config.state(target);
+        MessageVariant arrival = picker.pick("arrival:" + target.id(), def.arrival());
+        MessageVariant tierMessage = def.tier(tier).map(t -> pickTier(target, t)).orElse(null);
+        StateChange change = new StateChange(UUID.randomUUID().toString(), from, target, cause, actor, previousAge,
+                arrival, tierMessage, now());
         for (EngineListener l : listeners) {
             try {
                 l.onStateEntered(change);
@@ -441,42 +432,32 @@ public final class WorldEngine {
                 logger.error("State listener failed: " + ex);
             }
         }
-        firePhase(-1, currentPhaseIndex(), true, false, cause, actor);
     }
 
-    private void firePhase(int from, int to, boolean arrival, boolean repeat, Cause cause, String actor) {
-        Phase phase = currentDefinition().phase(to);
-        PhaseChange change = new PhaseChange(UUID.randomUUID().toString(), state.state, from, to, arrival, repeat,
-                phase.silent(), cause, actor, pickPhase(state.state, to), now());
-        if (!arrival) logger.info("Phase: " + currentDefinition().name() + " / " + phase.name() + (repeat ? " (again)" : ""));
+    private void fireTier(int from, int to, Cause cause, String actor) {
+        StateDefinition def = currentDefinition();
+        Tier tier = def.tier(to).orElseThrow();
+        logger.info("Tier: " + def.name() + " is now " + tier.name() + " (" + tier.id() + ", age "
+                + Units.describeSeconds(stateAgeTicks() / 20.0) + ")");
+        TierChange change = new TierChange(UUID.randomUUID().toString(), state.state, from, to, cause, actor,
+                pickTier(state.state, tier), now());
         for (EngineListener l : listeners) {
             try {
-                l.onPhaseEntered(change);
+                l.onTierChanged(change);
             } catch (RuntimeException ex) {
-                logger.error("Phase listener failed: " + ex);
+                logger.error("Tier listener failed: " + ex);
             }
         }
     }
 
-    private MessageVariant pickPhase(WorldState s, int index) {
-        Phase phase = config.state(s).phase(index);
-        if (phase.silent()) return null;
-        return picker.pick("phase:" + s.id() + ":" + phase.id(), config.messages(s).phase(phase.id()));
+    private MessageVariant pickTier(WorldState s, Tier tier) {
+        return picker.pick("tier:" + s.id() + ":" + tier.id(), tier.messages());
     }
 
-    private void setPhase(int index) {
-        StateDefinition def = currentDefinition();
-        int clamped = Math.max(0, Math.min(index, def.lastPhaseIndex()));
-        state.phaseIndex = clamped;
-        state.phaseId = def.phase(clamped).id();
-        state.phaseEnteredTick = state.totalActiveTicks;
-    }
-
-    /** Draws the wait until the next evaluation from the current phase's timing. */
+    /** Draws the wait until the next evaluation from the current state's timing. */
     private void scheduleWait() {
-        Timing timing = currentEvaluationTiming();
         state.waitElapsedTicks = 0;
-        state.waitTotalTicks = timing.sampleTicks(random, MIN_WAIT_TICKS);
+        state.waitTotalTicks = currentEvaluationTiming().sampleTicks(random, MIN_WAIT_TICKS);
     }
 
     /** After a reload: keep the drawn wait, but inside the new timing window (no bursts). */
@@ -488,32 +469,20 @@ public final class WorldEngine {
         state.waitTotalTicks = Math.max(min, Math.min(max, state.waitTotalTicks));
     }
 
-    /** Finds the saved phase in the (possibly changed) definition: by id, else the nearest index. */
-    private void resolvePhase() {
-        if (fallbackConfig) return; // keep the saved phase until a real configuration is loaded
-        StateDefinition def = currentDefinition();
-        int index = def.indexOfId(state.phaseId).orElse(Math.min(state.phaseIndex, def.lastPhaseIndex()));
-        if (index != state.phaseIndex || !def.phase(index).id().equals(state.phaseId)) {
-            logger.info("Phase '" + state.phaseId + "' (index " + state.phaseIndex + ") resolved to '" + def.phase(index).id()
-                    + "' (index " + index + ") in the current configuration");
-        }
-        state.phaseIndex = index;
-        state.phaseId = def.phase(index).id();
-    }
-
-    private String pendingSummary(String targetName, int phaseIndex, StateDefinition def) {
+    private String pendingSummary(String targetName) {
         PersistedState.Pending p = state.pending;
         if (p == null) {
             return "Changed to " + targetName + " immediately ("
                     + (config.settings().warningsEnabled() ? "the warning delay is 0s" : "transition warnings are disabled") + ")";
         }
-        return targetName + " (phase " + def.phase(phaseIndex).name() + ") is pending: players have been warned, and the change comes in "
+        return targetName + " is pending: players have been warned, and the change comes in "
                 + Units.describeSeconds(p.remainingTicks() / 20.0);
     }
 
     private String describeWorld() {
         StateDefinition def = currentDefinition();
-        return def.name() + " / " + def.phase(currentPhaseIndex()).name() + " (age " + Units.describeSeconds(stateAgeTicks() / 20.0)
+        return def.name() + currentTier().map(t -> " / " + t.name()).orElse("")
+                + " (age " + Units.describeSeconds(stateAgeTicks() / 20.0)
                 + (state.pending != null ? ", change to " + name(state.pending.target) + " pending" : "") + ")";
     }
 
@@ -564,9 +533,9 @@ public final class WorldEngine {
         return List.of(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
     }
 
-    private static String phaseList(StateDefinition def) {
+    private static String tierList(StateDefinition def) {
         List<String> parts = new ArrayList<>();
-        for (int i = 0; i < def.phases().size(); i++) parts.add(i + " " + def.phases().get(i).id());
+        for (Tier t : def.tiers()) parts.add(t.id() + " " + t.name());
         return String.join(", ", parts);
     }
 

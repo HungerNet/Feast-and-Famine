@@ -84,9 +84,9 @@ class WebhookPublisherTest {
 
     record Running(WorldEngine engine, WebhookPublisher publisher, TestWorld world) {}
 
-    Running start(String token, String events, String chances) throws Exception {
+    Running start(String token, String events, String to) throws Exception {
         TestWorld w = new TestWorld(root).quick().write(ConfigLoader.WEBHOOKS, webhooks(token, events));
-        if (chances != null) w.quickChances(chances);
+        if (to != null) w.quickChange("{ start: 100% }", to);
         WorldEngine engine = w.engine(1);
         WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
         engine.addListener(publisher);
@@ -107,21 +107,21 @@ class WebhookPublisherTest {
     @Test
     void stateChangeIsPostedWithTheHungerCoreTokenHeader() throws Exception {
         Running run = start("good-token", "[]", null);
-        // Thirty quiet seconds (no evaluations, so no phase events), then an admin change.
+        // Thirty quiet seconds (no evaluations, so no tier events), then an admin change.
         run.world().write(ConfigLoader.SETTINGS, TestWorld.QUICK_SETTINGS + "world: { evaluations: false }\n");
         assertTrue(run.engine().reload().ok());
         TestWorld.ticks(run.engine(), 20 * 30);
-        assertTrue(run.engine().setState(WorldState.FAMINE_1, "strained", "Admin").ok());
+        assertTrue(run.engine().setState(WorldState.FAMINE_1, null, "Admin").ok());
         await(() -> received.size() == 1);
         run.publisher().close(1_000);
 
-        assertEquals(1, received.size(), "the arrival phase travels inside faf_state_changed");
+        assertEquals(1, received.size(), "one event per state change");
         Received r = received.get(0);
         assertEquals("good-token", r.token());
         assertTrue(r.contentType().startsWith("application/json"));
         JsonObject b = r.body();
         assertEquals("faf_state_changed", b.get("event").getAsString());
-        assertEquals(2, b.get("schema_version").getAsInt());
+        assertEquals(3, b.get("schema_version").getAsInt());
         assertEquals("smp", b.get("faf_id").getAsString());
         assertFalse(b.get("event_id").getAsString().isEmpty());
         JsonObject world = b.getAsJsonObject("world");
@@ -129,9 +129,8 @@ class WebhookPublisherTest {
         assertEquals("Famine I", world.getAsJsonObject("state").get("name").getAsString());
         assertEquals(1, world.getAsJsonObject("state").get("famine_stage").getAsInt());
         assertTrue(world.getAsJsonObject("state").get("is_famine").getAsBoolean());
-        assertEquals("strained", world.getAsJsonObject("phase").get("id").getAsString());
-        assertEquals(1, world.getAsJsonObject("phase").get("index").getAsInt());
-        assertEquals(4, world.getAsJsonObject("phase").get("count").getAsInt());
+        assertTrue(world.get("tier").isJsonNull(), "a famine has no tier");
+        assertFalse(world.has("phase"));
         assertEquals(0, world.get("state_age_seconds").getAsLong());
         assertFalse(world.get("pending").getAsBoolean());
         assertEquals("balance", b.getAsJsonObject("previous_state").get("id").getAsString());
@@ -140,7 +139,7 @@ class WebhookPublisherTest {
         assertEquals("admin-set", b.get("cause").getAsString());
         assertEquals("Admin", b.get("actor").getAsString());
         assertFalse(b.get("message").getAsString().contains("&"), "plain text: " + b.get("message"));
-        assertFalse(b.get("phase_message").isJsonNull());
+        assertFalse(b.has("phase_message"));
         assertTrue(b.getAsJsonObject("effects").has("exhaustion_multiplier"));
         assertEquals("26.3", b.getAsJsonObject("server").get("minecraft_version").getAsString());
         assertEquals(3, b.getAsJsonObject("server").get("players_online").getAsInt());
@@ -148,19 +147,20 @@ class WebhookPublisherTest {
     }
 
     @Test
-    void phasesAndWarningsAreSentWithoutRevealingTheFuture() throws Exception {
+    void tiersAndWarningsAreSentWithoutRevealingTheFuture() throws Exception {
         Running run = start("good-token", "[]", "{ famine_1: 100% }");
-        // An admin phase move (faf_phase_changed), then an evaluation that decides a change (warning).
-        run.engine().setState(WorldState.BALANCE, "stable", "Admin");
+        // An admin tier move (faf_tier_changed), then an evaluation that decides a change (warning).
+        run.engine().setState(WorldState.BALANCE, "tier_2", "Admin");
         TestWorld.ticks(run.engine(), 20);
         await(() -> received.size() == 2);
 
-        Received phase = event("faf_phase_changed");
-        JsonObject pb = phase.body();
-        assertEquals("settled", pb.getAsJsonObject("previous_phase").get("id").getAsString());
-        assertEquals("stable", pb.getAsJsonObject("world").getAsJsonObject("phase").get("id").getAsString());
-        assertEquals("Things are stable.", pb.get("message").getAsString(), "prefix and colours removed");
-        assertFalse(pb.get("silent").getAsBoolean());
+        JsonObject tb = event("faf_tier_changed").body();
+        assertEquals("tier_1", tb.getAsJsonObject("previous_tier").get("id").getAsString());
+        JsonObject tier = tb.getAsJsonObject("world").getAsJsonObject("tier");
+        assertEquals("tier_2", tier.get("id").getAsString());
+        assertEquals("Restless", tier.get("name").getAsString());
+        assertEquals(2, tier.get("number").getAsInt());
+        assertEquals("Restless now.", tb.get("message").getAsString(), "prefix and colours removed");
 
         JsonObject wb = event("faf_transition_warning").body();
         assertTrue(wb.getAsJsonObject("world").get("pending").getAsBoolean());
@@ -176,8 +176,8 @@ class WebhookPublisherTest {
     @Test
     void endpointsReceiveOnlyTheEventsTheyAskFor() throws Exception {
         Running run = start("good-token", "[faf_state_changed]", null);
-        run.engine().setState(WorldState.BALANCE, "stable", "Admin");
-        run.engine().setPending(WorldState.PLENTY, null, "Admin");
+        run.engine().setState(WorldState.BALANCE, "tier_2", "Admin");
+        run.engine().setPending(WorldState.PLENTY, "Admin");
         run.engine().setState(WorldState.FAMINE_1, null, "Admin");
         await(() -> received.size() == 1);
         Thread.sleep(200);

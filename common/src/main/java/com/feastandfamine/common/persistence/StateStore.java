@@ -9,9 +9,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Reads and writes the world state, {@code <world>/feastandfamine/state.json} (format 2), through
- * an {@link AtomicJsonFile}. A format-1 file from Feast and Famine 1.x is kept aside as
- * {@code state.json.v1} and the world starts fresh (there is no migration).
+ * Reads and writes the world state, {@code <world>/feastandfamine/state.json} (format 3), through
+ * an {@link AtomicJsonFile}.
+ *
+ * <ul>
+ *   <li>Format 2 (2.0-dev.1, phases) is read and carried over: the state, its age, the
+ *       evaluations it has held, the scheduled wait and a pending change are kept; the phase is
+ *       dropped. The next save writes format 3.</li>
+ *   <li>Format 1 (1.x) is kept aside as {@code state.json.v1} and the world starts fresh.</li>
+ * </ul>
  */
 public final class StateStore {
 
@@ -29,13 +35,18 @@ public final class StateStore {
 
     public LoadResult load() {
         String note = null;
-        if (Files.exists(file.file()) && file.formatOf() == 1) {
-            try {
-                Path aside = file.keepAside("v1");
-                note = FILE_NAME + " was written by Feast and Famine 1.x; it is kept as " + aside.getFileName()
-                        + " and the world starts fresh";
-            } catch (IOException e) {
-                note = FILE_NAME + " was written by Feast and Famine 1.x and could not be moved aside: " + e.getMessage();
+        if (Files.exists(file.file())) {
+            long format = file.formatOf();
+            if (format == 1) {
+                try {
+                    Path aside = file.keepAside("v1");
+                    note = FILE_NAME + " was written by Feast and Famine 1.x; it is kept as " + aside.getFileName()
+                            + " and the world starts fresh";
+                } catch (IOException e) {
+                    note = FILE_NAME + " was written by Feast and Famine 1.x and could not be moved aside: " + e.getMessage();
+                }
+            } else if (format == 2) {
+                note = FILE_NAME + " was written by Feast and Famine 2.0-dev.1; the state and its age carry over (phases are gone)";
             }
         }
         AtomicJsonFile.LoadResult<PersistedState> r = file.load(StateStore::read);
@@ -52,16 +63,11 @@ public final class StateStore {
         JsonObject o = new JsonObject();
         o.addProperty("format", PersistedState.FORMAT);
         o.addProperty("state", s.state.id());
-        JsonObject phase = new JsonObject();
-        phase.addProperty("id", s.phaseId);
-        phase.addProperty("index", s.phaseIndex);
-        o.add("phase", phase);
+        o.addProperty("evaluations_held", s.evaluationsHeld);
         o.addProperty("previous_state", s.previousState == null ? null : s.previousState.id());
         o.addProperty("evaluation_count", s.evaluationCount);
-        o.addProperty("evaluations_in_state", s.evaluationsInState);
         o.addProperty("total_active_ticks", s.totalActiveTicks);
         o.addProperty("state_entered_tick", s.stateEnteredTick);
-        o.addProperty("phase_entered_tick", s.phaseEnteredTick);
         JsonObject wait = new JsonObject();
         wait.addProperty("elapsed_ticks", s.waitElapsedTicks);
         wait.addProperty("total_ticks", s.waitTotalTicks);
@@ -72,8 +78,6 @@ public final class StateStore {
             PersistedState.Pending p = s.pending;
             JsonObject po = new JsonObject();
             po.addProperty("state", p.target.id());
-            po.addProperty("phase_id", p.phaseId);
-            po.addProperty("phase_index", p.phaseIndex);
             po.addProperty("elapsed_ticks", p.elapsedTicks);
             po.addProperty("delay_ticks", p.delayTicks);
             po.addProperty("cause", p.cause);
@@ -91,18 +95,15 @@ public final class StateStore {
 
     static PersistedState read(JsonObject o) throws IOException {
         long format = number(o, "format");
-        if (format != PersistedState.FORMAT) throw new IOException("unsupported format " + format);
+        if (format != PersistedState.FORMAT && format != 2) throw new IOException("unsupported format " + format);
         PersistedState s = new PersistedState();
         s.state = state(o, "state", false);
-        JsonObject phase = object(o, "phase");
-        s.phaseId = text(phase, "id");
-        s.phaseIndex = (int) nonNegative(phase, "index");
+        // Format 2 counted the same thing as evaluations_in_state.
+        s.evaluationsHeld = nonNegative(o, format == 2 ? "evaluations_in_state" : "evaluations_held");
         s.previousState = state(o, "previous_state", true);
         s.evaluationCount = nonNegative(o, "evaluation_count");
-        s.evaluationsInState = nonNegative(o, "evaluations_in_state");
         s.totalActiveTicks = nonNegative(o, "total_active_ticks");
         s.stateEnteredTick = nonNegative(o, "state_entered_tick");
-        s.phaseEnteredTick = nonNegative(o, "phase_entered_tick");
         JsonObject wait = object(o, "wait");
         s.waitElapsedTicks = nonNegative(wait, "elapsed_ticks");
         s.waitTotalTicks = nonNegative(wait, "total_ticks");
@@ -112,8 +113,6 @@ public final class StateStore {
             JsonObject po = pending.getAsJsonObject();
             PersistedState.Pending p = new PersistedState.Pending();
             p.target = state(po, "state", false);
-            p.phaseId = text(po, "phase_id");
-            p.phaseIndex = (int) nonNegative(po, "phase_index");
             p.elapsedTicks = nonNegative(po, "elapsed_ticks");
             p.delayTicks = nonNegative(po, "delay_ticks");
             p.cause = text(po, "cause");

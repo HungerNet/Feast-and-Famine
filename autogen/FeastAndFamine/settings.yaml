@@ -1,13 +1,13 @@
-# Feast & Famine: global settings.
+# Feast & Famine: settings.
 #
 # The configuration is a folder:
-#   settings.yaml        this file: everything that is not about one particular state
+#   settings.yaml        this file: how the mod runs
+#   balancing.yaml       how the world moves between states (the generator writes it)
+#   states/<state>.yaml  what each state is like: name, effects, boss bar, messages, tiers
 #   webhooks.yaml        Discord / HungerNet Bot notifications
-#   states/<state>.yaml  how each state BEHAVES: its phases, chances, timing and gameplay effects
-#   messages/<state>.yaml  what each state SAYS: arrival, join, phase messages, transition warnings
 #
 # Edit any file and run /faf reload. A reload is all or nothing: if any file has a problem,
-# nothing changes and every problem is listed (with its file and line path).
+# nothing changes and every problem is listed (with its file and key).
 #
 # Durations always have units: 90s, 20m, 1h 30m, 1.5h. Chances are percentages: 6%, 12.5%.
 # All time is ACTIVE server time: a stopped or paused server does not move the world forward.
@@ -25,7 +25,6 @@ world:
 # short delay. Warnings are only ever sent for a change that has really been decided.
 transition-warnings:
   enabled: true
-  # Default delay between the warning and the change (a state can set its own in states/<state>.yaml).
   delay: { min: 45s, typical: 1m, max: 1m 30s }
 
 persistence:
@@ -45,6 +44,8 @@ permissions:
 
 # Channels Feast & Famine may use. Turning one off here turns it off for every message.
 display:
+  # {prefix} in any message.
+  prefix: "&8[&6Feast &7& &cFamine&8]&r "
   chat: true
   titles: true        # title and subtitle
   actionbar: true     # players can also turn this off for themselves: /faf settings actionbar false
@@ -53,15 +54,16 @@ display:
   title-stay-ticks: 70
   title-fade-out-ticks: 20
 
-# The message a player gets when they join (text in messages/<state>.yaml under join:).
+# The message a player gets when they join (text in states/<state>.yaml under join:).
 join:
   enabled: true
   delay-ticks: 40
 
 bossbar:
   enabled: true
-  # phase: the bar fills as the state ages through its phases. full: always full.
-  progress: phase
+  # progression: the bar fills as Balance and Plenty age (one third per tier) and as a famine
+  #              deepens (Famine I a third, Famine III full). full: always full.
+  progress: progression
 
 effects:
   # How often potion effects and passive hunger drain are applied, in seconds.

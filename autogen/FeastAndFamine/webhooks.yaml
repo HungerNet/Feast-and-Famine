@@ -6,7 +6,7 @@
 #
 # Events:
 #   faf_state_changed       the world entered a new state
-#   faf_phase_changed       the state moved to its next phase (silent phases are flagged)
+#   faf_tier_changed        Balance or Plenty grew older (tier_1 -> tier_2 -> tier_3)
 #   faf_transition_warning  a change has been decided and comes soon
 #   faf_webhook_test        sent by /faf debug webhook
 

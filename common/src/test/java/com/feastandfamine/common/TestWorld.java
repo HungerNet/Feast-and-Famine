@@ -3,8 +3,8 @@ package com.feastandfamine.common;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.Evaluation;
-import com.feastandfamine.common.engine.PhaseChange;
 import com.feastandfamine.common.engine.StateChange;
+import com.feastandfamine.common.engine.TierChange;
 import com.feastandfamine.common.engine.TransitionWarning;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.persistence.StateStore;
@@ -27,40 +27,30 @@ final class TestWorld {
     static final class Recorder implements EngineListener {
         final List<Object> events = new CopyOnWriteArrayList<>();
         final List<StateChange> states = new ArrayList<>();
-        final List<PhaseChange> phases = new ArrayList<>();
+        final List<TierChange> tiers = new ArrayList<>();
         final List<TransitionWarning> warnings = new ArrayList<>();
         final List<Evaluation> evaluations = new ArrayList<>();
         final List<WorldState> cancelled = new ArrayList<>();
         int configApplied;
 
         @Override public void onStateEntered(StateChange c) { states.add(c); events.add(c); }
-        @Override public void onPhaseEntered(PhaseChange c) { phases.add(c); events.add(c); }
+        @Override public void onTierChanged(TierChange c) { tiers.add(c); events.add(c); }
         @Override public void onTransitionWarning(TransitionWarning w) { warnings.add(w); events.add(w); }
         @Override public void onEvaluation(Evaluation e) { evaluations.add(e); events.add(e); }
         @Override public void onPendingCancelled(WorldState target, String actor) { cancelled.add(target); events.add("cancel:" + target.id()); }
         @Override public void onConfigApplied() { configApplied++; }
     }
 
-    /** A small balance state for engine tests: one second between evaluations, three phases. */
+    /** A Balance for engine tests: three tiers with messages. */
     static final String QUICK_BALANCE = """
             name: "Balance"
             color: "&a"
-            evaluation: 1s
-            phases:
-              - id: settled
-              - id: stable
-                name: "Stable Times"
-              - id: crossroads
-                repeat: true
-            """;
-
-    static final String QUICK_BALANCE_MESSAGES = """
+            tiers:
+              tier_1: { name: "Settled", messages: ["{prefix}Settled one.", "{prefix}Settled two."] }
+              tier_2: { name: "Restless", color: "&7", messages: "{prefix}Restless now." }
+              tier_3: { name: "Crossroads", color: "&e", messages: { chat: "{prefix}At the crossroads.", actionbar: "crossroads" } }
             arrival: "{prefix}Balance returns."
-            join: "{prefix}You join in {state}, {phase}. {phase_message}"
-            phases:
-              settled: ["{prefix}Settled one.", "{prefix}Settled two."]
-              stable: "{prefix}Things are stable."
-              crossroads: { chat: "{prefix}At the crossroads.", actionbar: "crossroads" }
+            join: "{prefix}You join in {state}, {tier}."
             warning:
               messages: ["{prefix}Something is changing.", "{prefix}The air shifts."]
               sound: { id: "minecraft:block.bell.resonate" }
@@ -71,6 +61,23 @@ final class TestWorld {
             transition-warnings: { enabled: true, delay: 2s }
             persistence: { autosave-seconds: 5 }
             """;
+
+    /** One second between evaluations everywhere; Balance changes with {@code change}, toward {@code to}. */
+    static String quickBalancing(String change, String to) {
+        StringBuilder b = new StringBuilder();
+        b.append("balance:\n  evaluation: 1s\n  change: ").append(change).append("\n  to: ").append(to).append('\n');
+        for (WorldState s : WorldState.values()) {
+            if (s == WorldState.BALANCE) continue;
+            b.append(s.id()).append(":\n  evaluation: 1s\n  change: { start: 0% }\n");
+            if (s.successors().size() > 1) b.append("  to: { balance: 50%, ").append(worse(s).id()).append(": 50% }\n");
+        }
+        return b.toString();
+    }
+
+    private static WorldState worse(WorldState s) {
+        for (WorldState t : s.successors()) if (t != WorldState.BALANCE) return t;
+        throw new IllegalArgumentException(s.id());
+    }
 
     final Path root;
     final Path config;
@@ -90,19 +97,16 @@ final class TestWorld {
         return this;
     }
 
-    /** The quick test balance (and its messages) plus quick settings. */
+    /** The quick Balance and settings; Balance never changes on its own. */
     TestWorld quick() throws IOException {
         return write(ConfigLoader.SETTINGS, QUICK_SETTINGS)
                 .write(ConfigLoader.stateFile(WorldState.BALANCE), QUICK_BALANCE)
-                .write(ConfigLoader.messagesFile(WorldState.BALANCE), QUICK_BALANCE_MESSAGES);
+                .write(ConfigLoader.BALANCING, quickBalancing("{ start: 0% }", "{ plenty: 50%, famine_1: 50% }"));
     }
 
-    /** Sets the chances of every phase of the quick balance. */
-    TestWorld quickChances(String chances) throws IOException {
-        return write(ConfigLoader.stateFile(WorldState.BALANCE), QUICK_BALANCE
-                .replace("  - id: settled\n", "  - id: settled\n    chances: " + chances + "\n")
-                .replace("    name: \"Stable Times\"\n", "    name: \"Stable Times\"\n    chances: " + chances + "\n")
-                .replace("    repeat: true\n", "    repeat: true\n    chances: " + chances + "\n"));
+    /** Sets how Balance changes. */
+    TestWorld quickChange(String change, String to) throws IOException {
+        return write(ConfigLoader.BALANCING, quickBalancing(change, to));
     }
 
     StateStore store() {

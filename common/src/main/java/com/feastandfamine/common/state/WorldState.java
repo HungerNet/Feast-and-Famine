@@ -8,10 +8,10 @@ import java.util.Set;
 
 /**
  * The single, server-wide world state. The declaration order is the canonical order used
- * wherever states are iterated (for example when a roll walks its transition targets).
+ * wherever states are iterated (for example when an evaluation walks its destinations).
  *
  * <p>The transition graph is a game rule, not balancing data: it is fixed here, and every
- * evaluation (and every chance in {@code states/*.yaml}) follows it. Admin commands may override
+ * evaluation (and every destination in {@code balancing.yaml}) follows it. Admin commands may override
  * it on purpose.
  */
 public enum WorldState {
@@ -42,6 +42,12 @@ public enum WorldState {
     public int famineStage() { return famineStage; }
 
     public boolean isFamine() { return famineStage >= 1 && famineStage <= 3; }
+
+    /**
+     * Balance and Plenty show their age as exactly three tiers (a game rule, not configuration).
+     * Famine I-III progress by severity instead, and Blight stands alone: they have no tiers.
+     */
+    public boolean hasTiers() { return this == PLENTY || this == BALANCE; }
 
     /** States this state may move to directly. */
     public Set<WorldState> successors() {

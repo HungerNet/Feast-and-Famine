@@ -45,7 +45,7 @@ tasks.test {
 // HungerNet Bot:  ./gradlew :common:sendTestWebhook -Pfaf.url=http://127.0.0.1:8000/webhook -Pfaf.token=...
 tasks.register('sendTestWebhook', JavaExec) {
     group = 'verification'
-    description = 'Posts a state, a phase and a warning event with the production WebhookPublisher.'
+    description = 'Posts a state, a tier and a warning event with the production WebhookPublisher.'
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.feastandfamine.common.testing.SendTestWebhook'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }

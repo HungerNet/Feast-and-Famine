@@ -3,15 +3,16 @@ package com.feastandfamine.common.webhook;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.MessageVariant;
-import com.feastandfamine.common.config.Phase;
 import com.feastandfamine.common.config.StateDefinition;
+import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.display.DisplayText;
-import com.feastandfamine.common.engine.PhaseChange;
 import com.feastandfamine.common.engine.StateChange;
+import com.feastandfamine.common.engine.TierChange;
 import com.feastandfamine.common.engine.TransitionWarning;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.state.WorldState;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 
 import java.time.Instant;
@@ -19,18 +20,19 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Builds webhook bodies (schema 2). The shape follows HungerCore's {@code WebhookClient.send(event,
+ * Builds webhook bodies (schema 3). The shape follows HungerCore's {@code WebhookClient.send(event,
  * **ctx)}: one JSON object with an {@code event} name plus context fields. Every event carries a
- * {@code world} block (state, phase, age, whether a change is pending).
+ * {@code world} block: the state, its tier (Balance and Plenty, else null), its age and whether a
+ * change is pending.
  *
  * <p>Like the game, webhooks never reveal chances, timers or a pending destination: Discord is as
  * uncertain as the players are. Receivers must ignore fields they do not know.
  */
 public final class WebhookPayloads {
 
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
     public static final String STATE_CHANGED = "faf_state_changed";
-    public static final String PHASE_CHANGED = "faf_phase_changed";
+    public static final String TIER_CHANGED = "faf_tier_changed";
     public static final String TRANSITION_WARNING = "faf_transition_warning";
     public static final String WEBHOOK_TEST = "faf_webhook_test";
 
@@ -43,12 +45,7 @@ public final class WebhookPayloads {
 
     private WebhookPayloads() {}
 
-    /**
-     * @param arrivalPhase the phase event that followed the state change (its message is the
-     *                     line players saw), or null
-     */
-    public static JsonObject stateChanged(WorldEngine engine, StateChange c, PhaseChange arrivalPhase, String serverId,
-                                          ServerInfo info) {
+    public static JsonObject stateChanged(WorldEngine engine, StateChange c, String serverId, ServerInfo info) {
         JsonObject o = base(STATE_CHANGED, c.eventId(), serverId, c.at(), engine);
         o.add("previous_state", state(engine.config(), c.from()));
         o.addProperty("previous_state_lasted_seconds", c.previousStateAgeTicks() / 20);
@@ -56,18 +53,15 @@ public final class WebhookPayloads {
         o.addProperty("cause", c.cause().id());
         o.addProperty("actor", c.actor());
         o.addProperty("message", text(engine, c.arrival(), c.from()));
-        o.addProperty("phase_message", arrivalPhase == null ? null : text(engine, arrivalPhase.message(), null));
         o.add("effects", effects(engine.config().state(c.to()).effects()));
         o.add("server", server(info));
         return o;
     }
 
-    public static JsonObject phaseChanged(WorldEngine engine, PhaseChange c, String serverId, ServerInfo info) {
-        JsonObject o = base(PHASE_CHANGED, c.eventId(), serverId, c.at(), engine);
+    public static JsonObject tierChanged(WorldEngine engine, TierChange c, String serverId, ServerInfo info) {
+        JsonObject o = base(TIER_CHANGED, c.eventId(), serverId, c.at(), engine);
         StateDefinition def = engine.config().state(c.state());
-        o.add("previous_phase", c.fromPhase() < 0 ? null : phase(def, c.fromPhase()));
-        o.addProperty("repeat", c.repeat());
-        o.addProperty("silent", c.silent());
+        o.add("previous_tier", def.tier(c.fromTier()).map(WebhookPayloads::tier).orElse(null));
         o.addProperty("cause", c.cause().id());
         o.addProperty("actor", c.actor());
         o.addProperty("message", text(engine, c.message(), null));
@@ -105,7 +99,7 @@ public final class WebhookPayloads {
     static JsonObject world(WorldEngine engine) {
         JsonObject o = new JsonObject();
         o.add("state", state(engine.config(), engine.currentState()));
-        o.add("phase", phase(engine.currentDefinition(), engine.currentPhaseIndex()));
+        o.add("tier", engine.currentTier().isPresent() ? tier(engine.currentTier().get()) : JsonNull.INSTANCE);
         o.addProperty("state_age_seconds", engine.stateAgeTicks() / 20);
         o.addProperty("pending", engine.pending().isPresent());
         return o;
@@ -120,14 +114,11 @@ public final class WebhookPayloads {
         return o;
     }
 
-    static JsonObject phase(StateDefinition def, int index) {
-        Phase p = def.phase(index);
+    static JsonObject tier(Tier t) {
         JsonObject o = new JsonObject();
-        o.addProperty("id", p.id());
-        o.addProperty("name", p.name());
-        o.addProperty("index", Math.min(index, def.lastPhaseIndex()));
-        o.addProperty("count", def.phases().size());
-        o.addProperty("is_final", index >= def.lastPhaseIndex());
+        o.addProperty("id", t.id());
+        o.addProperty("name", t.name());
+        o.addProperty("number", t.number());
         return o;
     }
 

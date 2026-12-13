@@ -35,26 +35,28 @@ class DisplayTextTest {
     }
 
     @Test
-    void worldValuesNameTheStatePhaseAndAge(@TempDir Path root) throws Exception {
+    void worldValuesNameTheStateTierAndAge(@TempDir Path root) throws Exception {
         FafConfig config = ConfigLoader.load(new TestWorld(root).config);
-        Map<String, String> v = DisplayText.values(config, WorldState.FAMINE_3, 2, 20 * 3_660, WorldState.FAMINE_2, "Steve");
-        assertEquals("Famine III", v.get("state_plain"));
-        assertEquals("famine_3", v.get("state_id"));
-        assertEquals("3", v.get("stage"));
-        assertEquals("Knife's Edge", v.get("phase_plain"));
-        assertEquals("knifes-edge", v.get("phase_id"));
+        Map<String, String> v = DisplayText.values(config, WorldState.BALANCE, 5, 20 * 3_660, WorldState.FAMINE_2, "Steve");
+        assertEquals("Balance", v.get("state_plain"));
+        assertEquals("balance", v.get("state_id"));
+        assertEquals("0", v.get("stage"));
+        assertEquals("Crossroads", v.get("tier_plain"));
+        assertEquals("tier_3", v.get("tier_id"));
         assertEquals("1h 1m", v.get("age"));
         assertEquals("Steve", v.get("player"));
         assertTrue(v.get("previous_state").contains("Famine II"));
-        assertEquals("Famine III, Knife's Edge, 1h 1m", DisplayText.plain("{prefix}{state}, {phase}, {age}", v));
+        assertEquals("Balance, Crossroads, 1h 1m", DisplayText.plain("{prefix}{state}, {tier}, {age}", v));
     }
 
     @Test
-    void phaseMessagesNestWithoutADoubledPrefix() {
-        Map<String, String> v = new HashMap<>(Map.of("prefix", "[F] ", "state", "Balance"));
-        v.put(DisplayText.PHASE_MESSAGE, "{prefix}The fields are quiet in {state}.");
-        assertEquals("[F] Welcome. The fields are quiet in Balance.", DisplayText.format("{prefix}Welcome. {phase_message}", v));
-        v.remove(DisplayText.PHASE_MESSAGE);
-        assertEquals("[F] Welcome.", DisplayText.format("{prefix}Welcome. {phase_message}", v), "a silent phase leaves no gap");
+    void statesWithoutTiersLeaveTheTierEmpty(@TempDir Path root) throws Exception {
+        FafConfig config = ConfigLoader.load(new TestWorld(root).config);
+        Map<String, String> v = DisplayText.values(config, WorldState.FAMINE_3, 4, 0, null, null);
+        assertEquals("3", v.get("stage"));
+        assertEquals("", v.get("tier"));
+        assertEquals("", v.get("tier_id"));
+        assertEquals("-", v.get("previous_state"));
+        assertEquals("Famine III", DisplayText.plain("{state}{tier}", v));
     }
 }

@@ -1,43 +1,45 @@
 """Exact long-run behaviour of a configuration.
 
-One visit to a state walks its phases: phase k waits (mean w_k), then evaluates and leaves with
-chance q_k (split over destinations by the phase's chances), or stays and moves to phase k+1. The
-final phase repeats until the world leaves. With R_k = prod_{j<k} (1 - q_j), the chance of reaching
-phase k:
+One visit to a state: wait (mean w), evaluate; change with chance q_n = min(max, start + rise*n)
+where n is the number of evaluations already held, else hold (n + 1) and wait again. With
+R_n = prod_{j<n} (1 - q_j), the chance that a visit holds its first n evaluations:
 
-    E[evaluations] = sum_{k<P-1} R_k            + R_{P-1} / q_{P-1}
-    E[duration]    = sum_{k<P-1} R_k * w_k      + R_{P-1} * w_{P-1} / q_{P-1}   + E[warning]
-    P(s -> t)      = sum_{k<P-1} R_k * c_{k,t}  + R_{P-1} * c_{P-1,t} / q_{P-1}
+    E[evaluations] = sum_n R_n          (from N on q_n is constant, so the tail is R_N / q_N)
+    E[duration]    = E[evaluations] * w + E[warning]
+    P(s -> t)      = to[t]               (the split does not depend on age)
 
-The visits form a semi-Markov chain: the stationary distribution of the embedded jump chain,
-weighted by the mean visit lengths, gives each state's share of time and visits per day.
+Balance and Plenty are in tier_1 for the first wait, tier_2 for the second (reached with chance
+R_1) and tier_3 from then on (reached with chance R_2).
+
+The visits form a semi-Markov chain: the stationary distribution of the jump chain, weighted by
+the mean visit lengths, gives each state's share of time and visits per day.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
 
-from .model import DAY, FAMINES, STATES, SUCCESSORS, WORSENS_TO, Config, State
+from .model import DAY, FAMINES, STATES, SUCCESSORS, TIERED, WORSENS_TO, Balancing, Config
 
 
 @dataclass
 class StateMetrics:
     id: str
     name: str
-    phases: int
     evaluations: float           # mean evaluations per visit
     duration: float              # mean visit length in seconds, including the warning
+    wait: float                  # mean wait between evaluations
     warning: float               # mean warning delay at the end of a visit
-    reach: list[float]           # chance that a visit reaches phase k
+    first_chance: float          # chance of change at the first evaluation
+    settled_chance: float        # the chance once it stops rising
+    settles_after: int           # evaluations held before the chance stops rising
+    reach: list[float]           # R_1, R_2: chance that a visit holds 1 / 2 evaluations (reaches tier_2 / tier_3)
+    tier_time: list[float]       # tiered states: share of a visit's evaluations spent in tier_1, tier_2, tier_3
     leave: dict[str, float]      # P(next state = t)
 
     @property
     def endless(self) -> bool:
         return not math.isfinite(self.duration)
-
-    @property
-    def reach_final(self) -> float:
-        return self.reach[-1]
 
 
 @dataclass
@@ -51,7 +53,7 @@ class WorldMetrics:
     famine_episodes_per_day: float = math.nan
     famine_episode_length: float = math.nan
     famine_reaches_blight: float = math.nan
-    plenty_share: float = math.nan
+    balance_to_plenty: float = math.nan
     worsen: dict[str, float] = field(default_factory=dict)
 
     @property
@@ -59,35 +61,45 @@ class WorldMetrics:
         return not self.problems
 
 
+def survival(b: Balancing) -> tuple[float, list[float]]:
+    """(E[evaluations], [R_0, R_1, R_2, ...up to the point the chance settles]) for one visit."""
+    if b.never:
+        return math.inf, [1.0, 1.0, 1.0]
+    settle, q_end = b.settles()
+    if q_end <= 0:
+        return math.inf, [1.0, 1.0, 1.0]
+    r, total, rs = 1.0, 0.0, []
+    for n in range(settle):
+        rs.append(r)
+        total += r
+        r *= 1.0 - b.chance(n)
+    # From `settle` on the chance is q_end: a geometric tail.
+    total += r / q_end
+    tail = r
+    while len(rs) < 3:
+        rs.append(tail)
+        tail *= 1.0 - q_end
+    return total, rs
+
+
 def state_metrics(config: Config, sid: str) -> StateMetrics:
-    state: State = config.states[sid]
-    warning = config.warning(sid)
+    b: Balancing = config.balancing[sid]
+    warning = config.warning
     warn = warning.mean if warning else 0.0
-    count = len(state.phases)
-    reach = []
+    wait = max(1.0, b.evaluation.mean)
+    evaluations, rs = survival(b)
+    duration = evaluations * wait + warn if math.isfinite(evaluations) else math.inf
+    settle, q_end = b.settles()
+    tier_time = []
+    if sid in TIERED and math.isfinite(evaluations):
+        tier_time = [rs[0] / evaluations, rs[1] / evaluations, (evaluations - rs[0] - rs[1]) / evaluations]
     leave = {t: 0.0 for t in SUCCESSORS[sid]}
-    r = 1.0
-    evaluations = waited = 0.0
-    for k, phase in enumerate(state.phases):
-        w = max(1.0, state.timing(k).mean)
-        q = phase.leave
-        reach.append(r)
-        if k < count - 1:
-            evaluations += r
-            waited += r * w
-            for t, c in phase.chances.items():
-                leave[t] += r * c
-            r *= 1.0 - q
-        elif q <= 0:
-            evaluations = waited = math.inf
-        else:
-            evaluations += r / q
-            waited += r * w / q
-            for t, c in phase.chances.items():
-                leave[t] += r * c / q
-    duration = waited + warn if math.isfinite(waited) else math.inf
-    return StateMetrics(id=sid, name=state.name, phases=count, evaluations=evaluations, duration=duration,
-                        warning=warn, reach=reach, leave=leave)
+    total = sum(v for t, v in b.to.items() if t in leave and v > 0)
+    for t in leave:
+        leave[t] = (b.to.get(t, 0.0) / total) if total > 0 else 1.0 / len(leave)
+    return StateMetrics(id=sid, name=config.name(sid), evaluations=evaluations, duration=duration, wait=wait,
+                        warning=warn, first_chance=b.chance(0), settled_chance=q_end, settles_after=settle,
+                        reach=[rs[1], rs[2]], tier_time=tier_time, leave=leave)
 
 
 def _stationary(p: dict[str, dict[str, float]]) -> dict[str, float]:
@@ -114,16 +126,15 @@ def _stationary(p: dict[str, dict[str, float]]) -> dict[str, float]:
 
 
 def analyze(config: Config) -> WorldMetrics:
-    states = {sid: state_metrics(config, sid) for sid in STATES if sid in config.states}
+    states = {sid: state_metrics(config, sid) for sid in STATES if sid in config.balancing}
     world = WorldMetrics(states=states)
-    missing = [s for s in STATES if s not in config.states]
+    missing = [s for s in STATES if s not in config.balancing]
     if missing:
         world.problems.append("missing states: " + ", ".join(missing))
         return world
     endless = [m.name for m in states.values() if m.endless]
     if endless:
-        world.problems.append(", ".join(endless) + " never end once the final phase is reached "
-                              "(the final phase has no chance to change)")
+        world.problems.append(", ".join(endless) + " never end (the chance of change never rises above 0%)")
         return world
     if not config.evaluations_enabled:
         world.problems.append("evaluations are off in settings.yaml (world.evaluations: false): the world never changes")
@@ -140,7 +151,7 @@ def analyze(config: Config) -> WorldMetrics:
     world.visits_per_day = {s: pi[s] * DAY / cycle for s in STATES}
     world.blights_per_day = world.visits_per_day["blight"]
     world.famine_episodes_per_day = world.visits_per_day["balance"] * p["balance"]["famine_1"]
-    world.plenty_share = p["balance"]["plenty"] / max(1e-300, p["balance"]["plenty"] + p["balance"]["famine_1"])
+    world.balance_to_plenty = p["balance"]["plenty"]
     world.worsen = {f: p[f][WORSENS_TO[f]] for f in FAMINES}
 
     w1, w2, w3 = (world.worsen[f] for f in FAMINES)

@@ -1,14 +1,15 @@
 '''Cross-language check used by ci/boot_test.py.
 
 Serves HungerNet Bot's real webhook app (HungerCore WebhookServer + the Feast and Famine handlers,
-payload schema 2) on 127.0.0.1:18765 with a fake Discord channel and database (token
+payload schema 3) on 127.0.0.1:18765 with a fake Discord channel and database (token
 "cross-secret", faf_id "smp"). It waits until it has posted one embed of each kind the boot test
-provokes (a state change, a phase change and a transition warning), prints every embed and the
+provokes (a state change, a tier change and a transition warning), prints every embed and the
 world the bot stored, and exits. Run it with a Python that has HungerNet Bot installed.
 
 Output lines: READY, then per embed "EMBED <kind> <title>" and "FIELD <name> = <value>", then
 "WORLD <stored record>" and DONE (or TIMEOUT with what was missing).'''
 import asyncio
+import re
 import sys
 from types import SimpleNamespace
 
@@ -18,7 +19,9 @@ from hungernetbot.database import GuildSettings
 from hungernetbot.feastandfamine import parseFeastAndFamineConfig
 from hungernetbot.webhooks import createBridgeWebhook
 
-WANTED = ('state', 'phase', 'warning')
+WANTED = ('state', 'tier', 'warning')
+# Tier posts and warnings are off by default in config.yaml; this run turns them on.
+NOTIFY = {'state-changes': True, 'tier-changes': True, 'warnings': True}
 
 
 def kindOf(title):
@@ -26,8 +29,8 @@ def kindOf(title):
         return 'warning'
     if 'webhook received' in title:
         return 'test'
-    if ': now ' in title or ': still ' in title:
-        return 'phase'
+    if re.search(r' on [^:]+: ', title):   # ':clock_blue: Plenty on SMP: Waning'
+        return 'tier'
     return 'state'
 
 
@@ -66,7 +69,7 @@ async def main():
     database = Database()
     server = SimpleNamespace(name='smp', bot_id='smp', display_name='SMP', oxide_id=None, faf_id='smp')
     settings = SimpleNamespace(webhook_port=18765, webhook_host='127.0.0.1', bridge_webhook_token='cross-secret',
-                               servers=[server], feast_and_famine=parseFeastAndFamineConfig({'enabled': True}))
+                               servers=[server], feast_and_famine=parseFeastAndFamineConfig({'enabled': True, 'notify': NOTIFY}))
     bot = SimpleNamespace(settings=settings, database=database,
                           get_channel=lambda cid: channel if cid == 10 else None)
     webhook = createBridgeWebhook(bot)

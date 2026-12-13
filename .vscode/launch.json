@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Generator: Generate (writes the config)",
+      "name": "Generator: Generate (writes balancing.yaml)",
       "type": "debugpy",
       "request": "launch",
       "program": "${workspaceFolder}/generator/generate.py",

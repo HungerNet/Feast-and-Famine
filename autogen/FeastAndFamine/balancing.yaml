@@ -1,0 +1,54 @@
+# Feast & Famine balancing: how long each state lasts and where it goes.
+#
+# Written by the generator (generator/generate.py) from generator/targets.yaml. Editing it by
+# hand is fine, but the next Generate replaces the whole file: if you use the generator, change
+# targets.yaml instead. generator/analyze.py reports what this file does without changing it.
+#
+# Every state has the same three keys:
+#   evaluation   how long the world waits before it reconsiders. A new wait is drawn each time,
+#                between min and max and most often near typical (active server time).
+#   change       the chance that an evaluation changes the state: start at the first evaluation,
+#                plus rise for every evaluation the state has already held, never above max.
+#                This is the state's memory: the longer a state lasts, the likelier it ends.
+#   to           where a change goes (the shares add up to 100%). The split does not depend on
+#                age. Plenty and Blight always return to Balance, so they have none.
+#
+# Nothing about the future is decided in advance: each evaluation is a fresh draw at that moment.
+# Balance and Plenty grow one tier older (tier_1, tier_2, tier_3) each time they hold; tiers are
+# presentation only (states/<state>.yaml) and change nothing here.
+#
+# Players never see these numbers.
+
+# Plenty: about 1h 30m per visit
+plenty:
+  evaluation: { min: 15m, typical: 20m, max: 25m }
+  change: { start: 11.4%, rise: 5.2%, max: 34.5% }
+
+# Balance: about 3h per visit
+balance:
+  evaluation: { min: 15m, typical: 20m, max: 25m }
+  change: { start: 5.4%, rise: 1.2%, max: 16.1% }
+  to: { plenty: 40%, famine_1: 60% }
+
+# Famine I: about 1h 30m per visit
+famine_1:
+  evaluation: { min: 10m, typical: 15m, max: 20m }
+  change: { start: 9.5%, rise: 2.4%, max: 23.8% }
+  to: { balance: 43.9%, famine_2: 56.1% }
+
+# Famine II: about 1h per visit
+famine_2:
+  evaluation: { min: 8m, typical: 11m, max: 15m }
+  change: { start: 10.7%, rise: 3.1%, max: 27% }
+  to: { balance: 43.9%, famine_3: 56.1% }
+
+# Famine III: about 45m per visit
+famine_3:
+  evaluation: { min: 5m, typical: 7m, max: 10m }
+  change: { start: 9.3%, rise: 2.2%, max: 22.9% }
+  to: { balance: 43.9%, blight: 56.1% }
+
+# Blight: about 1h per visit
+blight:
+  evaluation: { min: 10m, typical: 15m, max: 20m }
+  change: { start: 17.2%, rise: 4.4%, max: 34.4% }

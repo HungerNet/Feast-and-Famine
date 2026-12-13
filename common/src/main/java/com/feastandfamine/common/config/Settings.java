@@ -5,7 +5,7 @@ import com.feastandfamine.common.state.WorldState;
 import java.util.List;
 import java.util.Map;
 
-/** {@code settings.yaml}: everything that is not specific to one state. */
+/** {@code settings.yaml}: how the mod runs. Nothing here is about one particular state. */
 public record Settings(boolean debug, WorldState initialState, boolean evaluationsEnabled, boolean warningsEnabled,
                        Timing warningDelay, int autosaveSeconds, Map<String, Integer> permissions, Display display,
                        Join join, Bossbar bossbar, int effectApplyIntervalSeconds, PlayerDefaults playerDefaults) {
@@ -18,17 +18,21 @@ public record Settings(boolean debug, WorldState initialState, boolean evaluatio
             "state-query", 0, "state-set", 2, "state-next", 2, "settings", 0, "info", 0, "reload", 3, "debug", 3);
 
     public static final Timing DEFAULT_WARNING_DELAY = new Timing(45, 60, 90);
+    public static final String DEFAULT_PREFIX = "&8[&6Feast &7& &cFamine&8]&r ";
 
-    /** Global channel switches and title timings. */
-    public record Display(boolean chat, boolean titles, boolean actionbar, boolean sounds,
+    /** The {@code {prefix}}, global channel switches and title timings. */
+    public record Display(String prefix, boolean chat, boolean titles, boolean actionbar, boolean sounds,
                           int fadeInTicks, int stayTicks, int fadeOutTicks) {}
 
     public record Join(boolean enabled, int delayTicks) {}
 
-    /** {@code progress}: {@code phase} fills the bar as the state ages, {@code full} keeps it full. */
+    /**
+     * {@code progress}: {@code progression} fills the bar by age tier in Balance and Plenty and by
+     * severity in a famine; {@code full} keeps it full.
+     */
     public record Bossbar(boolean enabled, String progress) {
-        public static final List<String> PROGRESS = List.of("phase", "full");
-        public boolean showsPhase() { return "phase".equals(progress); }
+        public static final List<String> PROGRESS = List.of("progression", "full");
+        public boolean showsProgression() { return "progression".equals(progress); }
     }
 
     /** What a player gets until they choose otherwise with {@code /faf settings}. */

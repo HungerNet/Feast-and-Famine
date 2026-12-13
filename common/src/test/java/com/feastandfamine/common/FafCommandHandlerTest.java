@@ -34,7 +34,7 @@ class FafCommandHandlerTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChances("{ famine_1: 25% }");
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 25% }", "{ famine_1: 100% }");
         engine = w.started(1);
         players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
         players.load();
@@ -57,33 +57,40 @@ class FafCommandHandlerTest {
         return lines.stream().anyMatch(m -> m.kind() == FafMessage.Kind.ERROR);
     }
 
+    static final List<String> HIDDEN = List.of("%", "evaluation", "Evaluation", "Held", "held", "tier_", "roll", "Pending", "chance", "window");
+
     // --- query ---------------------------------------------------------------------------------
 
     @Test
     void playersSeeTheStoryNotTheMachine() {
-        // Famine I reconsiders every 10-20 minutes, so a minute passes without any change.
-        assertFalse(hasError(run(OP, "state", "set", "famine_1", "strained")));
-        TestWorld.ticks(engine, 20 * 65);
+        assertFalse(hasError(run(OP, "state", "set", "balance", "tier_2")));
+        TestWorld.ticks(engine, 7);
         String out = text(run(PLAYER, "state", "query"));
-        assertTrue(out.contains("State: Famine I"), out);
-        assertTrue(out.contains("Phase: Strained"), out);
-        assertTrue(out.contains("Age: 1m 5s"), out);
-        for (String hidden : List.of("%", "evaluation", "Evaluation", "index", "roll", "Pending", "chance")) {
+        assertTrue(out.contains("State: Balance · Restless"), out);
+        for (String hidden : HIDDEN) {
             assertFalse(out.contains(hidden), "players must not see '" + hidden + "':\n" + out);
         }
         assertEquals(out, text(run(PLAYER, "state")), "/faf state is /faf state query");
+
+        // A famine has no tier: just the state and how long it has lasted.
+        assertFalse(hasError(run(OP, "state", "set", "famine_1")));
+        TestWorld.ticks(engine, 20 * 65);
+        String famine = text(run(PLAYER, "state", "query"));
+        assertTrue(famine.contains("State: Famine I\n"), famine);
+        assertTrue(famine.contains("Lasted: 1m 5s"), famine);
+        for (String hidden : HIDDEN) assertFalse(famine.contains(hidden), hidden + "\n" + famine);
     }
 
     @Test
     void playersLearnOnlyThatAChangeIsImminent() {
-        engine.setPending(WorldState.PLENTY, null, "Admin");
+        engine.setPending(WorldState.PLENTY, "Admin");
         String player = text(run(PLAYER, "state", "query"));
         assertTrue(player.contains("A change is imminent"), player);
         assertFalse(player.contains("Plenty"), "the destination is not revealed:\n" + player);
 
         String admin = text(run(OP, "state", "query"));
         assertTrue(admin.contains("Pending: Plenty"), admin);
-        assertTrue(admin.contains("Phase index"), admin);
+        assertTrue(admin.contains("Held: 0 evaluation(s), tier_1"), admin);
         assertTrue(admin.contains("Next evaluation: none while a change is pending"), admin);
     }
 
@@ -92,25 +99,27 @@ class FafCommandHandlerTest {
         TestWorld.ticks(engine, 1);
         String admin = text(run(OP, "state", "query"));
         assertTrue(admin.contains("Next evaluation: in "), admin);
-        assertTrue(admin.contains("Phase index: 0 of 3 phases (0-2)"), admin);
     }
 
     // --- set / next ----------------------------------------------------------------------------
 
     @Test
-    void setAcceptsAPhaseByNameOrIndex() {
-        List<FafMessage> ok = run(OP, "state", "set", "famine_1", "2");
+    void setAcceptsATierOnlyForBalanceAndPlenty() {
+        List<FafMessage> ok = run(OP, "state", "set", "plenty", "3");
         assertFalse(hasError(ok), text(ok));
+        assertEquals(WorldState.PLENTY, engine.currentState());
+        assertEquals(3, engine.currentTierNumber());
+        assertFalse(hasError(run(OP, "state", "set", "Famine I")), "state by display name");
         assertEquals(WorldState.FAMINE_1, engine.currentState());
-        assertEquals(2, engine.currentPhaseIndex());
-        assertFalse(hasError(run(OP, "state", "set", "Famine I", "lean")), "state by display name");
-        assertEquals(0, engine.currentPhaseIndex());
 
         assertTrue(hasError(run(OP, "state", "set", "drought")));
         assertTrue(hasError(run(OP, "state", "set")));
-        List<FafMessage> badPhase = run(OP, "state", "set", "famine_2", "99");
-        assertTrue(hasError(badPhase));
-        assertTrue(text(badPhase).contains("phases: 0 scarce"), text(badPhase));
+        List<FafMessage> famineTier = run(OP, "state", "set", "famine_2", "tier_2");
+        assertTrue(hasError(famineTier));
+        assertTrue(text(famineTier).contains("Famine II has no tiers"), text(famineTier));
+        List<FafMessage> badTier = run(OP, "state", "set", "balance", "9");
+        assertTrue(hasError(badTier));
+        assertTrue(text(badTier).contains("tier_1 Settled, tier_2 Restless, tier_3 Crossroads"), text(badTier));
     }
 
     @Test
@@ -126,7 +135,7 @@ class FafCommandHandlerTest {
         List<FafMessage> out = run(OP, "state", "next", "query");
         String t = text(out);
         assertTrue(t.contains("No change is pending"), t);
-        assertTrue(t.contains("/faf state next set <state> [phase]"), t);
+        assertTrue(t.contains("/faf state next set <state>"), t);
         assertTrue(t.contains("/faf state next roll"), t);
         assertTrue(engine.pending().isEmpty(), "querying does not decide anything");
         assertEquals(t, text(run(OP, "state", "next")));
@@ -145,11 +154,10 @@ class FafCommandHandlerTest {
         assertFalse(hasError(run(OP, "state", "next", "clear")));
         List<FafMessage> rolled = run(OP, "state", "next", "roll");
         assertFalse(hasError(rolled), text(rolled));
-        assertEquals(WorldState.FAMINE_1, engine.pending().orElseThrow().target, "only famine_1 has a chance in this test");
+        assertEquals(WorldState.FAMINE_1, engine.pending().orElseThrow().target, "only famine_1 has a share in this test");
         assertTrue(text(run(OP, "state", "next")).contains("rolled by Alex"));
         assertTrue(hasError(run(OP, "state", "next", "set", "balance")), "the current state cannot be next");
     }
-
     // --- permissions ---------------------------------------------------------------------------
 
     @Test
@@ -210,17 +218,21 @@ class FafCommandHandlerTest {
         String info = text(run(PLAYER, "info"));
         assertTrue(info.contains("Version: 2.0-test"), info);
         assertTrue(info.contains("Can become: Plenty or Famine I"), info);
+        assertTrue(info.contains("State: Balance · Settled"), info);
 
         List<FafMessage> reload = run(CONSOLE, "reload");
         assertFalse(hasError(reload), text(reload));
 
         String debug = text(run(CONSOLE, "debug"));
-        assertTrue(debug.contains("Chances now: Famine I 25% (stay 75%)"), debug);
+        assertTrue(debug.contains("Chance now: 25% (start 25%, +0% per hold, max 100%)"), debug);
+        assertTrue(debug.contains("Leads to: Famine I 100%"), debug);
+        assertTrue(debug.contains("State: balance / tier_1 (held 0"), debug);
         assertTrue(debug.contains("Evaluations: on"), debug);
         assertTrue(debug.contains("Warnings: on, delay 2s"), debug);
 
         String evaluate = text(run(CONSOLE, "debug", "evaluate"));
-        assertTrue(evaluate.contains("Evaluation: #0 in Balance / Settled"), evaluate);
+        assertTrue(evaluate.contains("Evaluation: #0 in Balance after holding 0 time(s)"), evaluate);
+        assertTrue(evaluate.contains("Chance of change: 25%"), evaluate);
         assertTrue(evaluate.contains("Draw: "), evaluate);
         assertEquals(1, engine.snapshot().evaluationCount);
 

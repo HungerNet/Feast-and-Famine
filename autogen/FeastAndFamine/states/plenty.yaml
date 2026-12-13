@@ -1,28 +1,51 @@
-# Plenty: how this state BEHAVES. (What it says is in messages/plenty.yaml.)
-# Every key is explained in states/balance.yaml. Plenty can only change to balance.
+# Plenty: what this state is like. (How often it changes is in balancing.yaml; Plenty always
+# returns to Balance.) Every key, the message format and tiers are explained in states/balance.yaml.
 
 name: "Plenty"
 color: "&a"
 
-evaluation: { min: 14m 50s, typical: 19m 46s, max: 24m 42s }
-
-phases:
-  - id: abundant
-    name: "Abundant"
-    chances: { balance: 9.9% }
-  - id: prosperous
-    name: "Prosperous"
-    chances: { balance: 13.9% }
-  - id: waning
+tiers:
+  tier_1:
+    name: "Bountiful"
+    color: "&a"
+    messages: []
+  tier_2:
     name: "Waning"
-    chances: { balance: 19.4% }
-  - id: fading
-    name: "Fading"
-    chances: { balance: 27.2% }
-  - id: fragile
+    color: "&2"
+    messages:
+      - "{prefix}&2The surplus is being eaten faster than it grows."
+      - "{prefix}&2The feasts are a little smaller than they were."
+      - "{prefix}&2Fewer carts arrive at market each morning."
+  tier_3:
     name: "Fragile"
-    chances: { balance: 38% }
-    repeat: true
+    color: "&e"
+    messages:
+      - "{prefix}&eThe good times feel fragile."
+      - "{prefix}&ePlenty lingers, but it would not take much to end it."
+      - "{prefix}&ePeople still eat well, but they have started to count."
+
+arrival:
+  chat: "{prefix}&aThe harvest is bountiful. The world enters {state}&a."
+  title: "{state}"
+  subtitle: "&7Food is plentiful and nourishing"
+  sound: { id: "minecraft:entity.player.levelup", volume: 1.0, pitch: 1.2 }
+
+join:
+  - "{prefix}&7The world enjoys {state}&7, {tier}&7, and has for {age}."
+  - "{prefix}&7{state}&7 has lasted {age}. The harvest feels {tier_plain}."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThe wind shifts over the fields. The good times are about to change.", actionbar: "&eThe good times are about to change" }
+    - { chat: "{prefix}&eA chill runs through the orchards. Something is coming.", actionbar: "&eSomething is coming" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 1.1 }
+  toward: {}
+
+bossbar:
+  text: "{state} &8· {tier}"
+  pending: "{state} &8· &eThe good times are shifting"
+  color: green
+  overlay: progress
 
 effects:
   exhaustion-multiplier: 0.8
@@ -31,5 +54,3 @@ effects:
   saturation-multiplier: 1.25
   regeneration-multiplier: 1.2
   potion-effects: []
-
-bossbar: { color: green, overlay: progress }

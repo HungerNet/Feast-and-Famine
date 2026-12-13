@@ -26,11 +26,10 @@ import java.util.regex.Pattern;
  * Reads {@code config/FeastAndFamine/}:
  *
  * <pre>
- * settings.yaml            global settings
- * webhooks.yaml            webhook delivery
- * states/&lt;state&gt;.yaml     how each state behaves: phases, chances, timing, effects
- * messages/general.yaml    shared text (prefix)
- * messages/&lt;state&gt;.yaml   what each state says: arrival, join, phase messages, warnings
+ * settings.yaml          how the mod runs
+ * balancing.yaml         how the world moves (written by the generator; editable by hand)
+ * states/&lt;state&gt;.yaml   what each state is: name, colour, effects, boss bar, messages, tiers
+ * webhooks.yaml          webhook delivery
  * </pre>
  *
  * Loading is all or nothing: every problem in every file is collected (with its file and path)
@@ -39,36 +38,39 @@ import java.util.regex.Pattern;
 public final class ConfigLoader {
 
     public static final String SETTINGS = "settings.yaml";
+    public static final String BALANCING = "balancing.yaml";
     public static final String WEBHOOKS = "webhooks.yaml";
-    public static final String GENERAL_MESSAGES = "messages/general.yaml";
     public static final String PLACEHOLDER_TOKEN = "CHANGE_ME";
     /** Files of Feast and Famine 1.x that this version no longer reads. */
     public static final List<String> LEGACY_FILES = List.of("config.yaml", "generated_config.json");
+    /** Suffix given to the folders of a 2.0-dev.1 configuration (phases) when they are moved aside. */
+    public static final String LEGACY_SUFFIX = ".2.0-dev.1";
 
     public static final List<String> BOSSBAR_COLORS = List.of("pink", "blue", "red", "green", "yellow", "purple", "white");
     public static final List<String> BOSSBAR_OVERLAYS = List.of("progress", "notched_6", "notched_10", "notched_12", "notched_20");
 
-    private static final Pattern PHASE_ID = Pattern.compile("[a-z0-9_-]{1,32}");
-    private static final double EPSILON = 1e-9;
+    private static final double EPSILON = 1e-6;
     /** Evaluations are at least one second apart. */
     private static final double MIN_EVALUATION_SECONDS = 1;
+    private static final Pattern LEGACY_PHASES = Pattern.compile("(?m)^phases\\s*:");
 
     private ConfigLoader() {}
 
     public static String stateFile(WorldState state) { return "states/" + state.id() + ".yaml"; }
-    public static String messagesFile(WorldState state) { return "messages/" + state.id() + ".yaml"; }
 
     /** Every file of the folder, in load order (also the bundled templates under /autogen/). */
     public static List<String> files() {
-        List<String> files = new ArrayList<>(List.of(SETTINGS, WEBHOOKS));
+        List<String> files = new ArrayList<>(List.of(SETTINGS, BALANCING, WEBHOOKS));
         for (WorldState s : WorldState.values()) files.add(stateFile(s));
-        files.add(GENERAL_MESSAGES);
-        for (WorldState s : WorldState.values()) files.add(messagesFile(s));
         return files;
     }
 
-    /** Copies each bundled template whose file does not exist yet. Existing files are never touched. */
+    /**
+     * Copies each bundled template whose file does not exist yet. Existing files are never
+     * overwritten; a 2.0-dev.1 folder (with phases) is moved aside first, so it is kept.
+     */
     public static List<String> seed(Path dir, Logger logger) throws IOException {
+        moveAsideLegacy(dir, logger);
         List<String> created = new ArrayList<>();
         for (String name : files()) {
             Path target = dir.resolve(name);
@@ -84,11 +86,40 @@ public final class ConfigLoader {
         return created;
     }
 
+    /**
+     * 2.0-dev.1 kept phases in {@code states/} and text in {@code messages/}. Both folders are
+     * moved aside (never deleted) so fresh templates can be created. Returns the folders moved.
+     */
+    static List<Path> moveAsideLegacy(Path dir, Logger logger) throws IOException {
+        boolean legacy = Files.isDirectory(dir.resolve("messages"));
+        for (WorldState s : WorldState.values()) {
+            Path file = dir.resolve(stateFile(s));
+            if (!legacy && Files.isRegularFile(file) && LEGACY_PHASES.matcher(Files.readString(file, StandardCharsets.UTF_8)).find()) {
+                legacy = true;
+            }
+        }
+        List<Path> moved = new ArrayList<>();
+        if (!legacy) return moved;
+        for (String folder : List.of("states", "messages")) {
+            Path from = dir.resolve(folder);
+            if (!Files.exists(from)) continue;
+            Path to = dir.resolve(folder + LEGACY_SUFFIX);
+            for (int i = 2; Files.exists(to); i++) to = dir.resolve(folder + LEGACY_SUFFIX + "-" + i);
+            Files.move(from, to);
+            moved.add(to);
+        }
+        if (logger != null) {
+            logger.warn("The configuration was written for Feast and Famine 2.0-dev.1 (phases). Its folders were kept as "
+                    + String.join(", ", moved.stream().map(p -> p.getFileName().toString()).toList())
+                    + " and new defaults were created. Copy any text you want to keep into states/<state>.yaml.");
+        }
+        return moved;
+    }
+
     /** Built-in neutral configuration, used only when the folder cannot be read at startup. */
     public static FafConfig defaults() {
-        Map<String, Object> empty = Map.of();
         try {
-            return build(name -> empty, List.of());
+            return build(name -> Map.of(), List.of());
         } catch (ConfigException e) {
             throw new IllegalStateException(e);
         }
@@ -98,8 +129,7 @@ public final class ConfigLoader {
         List<String> warnings = new ArrayList<>();
         for (String legacy : LEGACY_FILES) {
             if (Files.exists(dir.resolve(legacy))) {
-                warnings.add(legacy + " is from Feast and Famine 1.x and is no longer read; its settings now live in "
-                        + "settings.yaml, states/ and messages/ (see the README). You can delete it.");
+                warnings.add(legacy + " is from Feast and Famine 1.x and is no longer read (see the README). You can delete it.");
             }
         }
         Map<String, Object> raw = new LinkedHashMap<>();
@@ -130,7 +160,7 @@ public final class ConfigLoader {
         return build(name -> raw.getOrDefault(name, Map.of()), warnings);
     }
 
-    /** Parses already-loaded YAML documents (for tests and the generator's cross-check). */
+    /** Parses YAML documents given as text, by file name (for tests). Missing files are empty. */
     public static FafConfig parse(Map<String, String> yamlByFile) throws ConfigException {
         Map<String, Object> raw = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
@@ -148,7 +178,7 @@ public final class ConfigLoader {
             }
         }
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return build(name -> raw.get(name), List.of());
+        return build(raw::get, List.of());
     }
 
     // --- building ------------------------------------------------------------------------------
@@ -164,45 +194,26 @@ public final class ConfigLoader {
         Settings settings = settings(node(source, SETTINGS, problems), warnings);
         WebhookSettings webhooks = webhooks(node(source, WEBHOOKS, problems), warnings);
 
-        Map<WorldState, StateDefinition> states = new EnumMap<>(WorldState.class);
-        Map<WorldState, StateMessages> messages = new EnumMap<>(WorldState.class);
+        Map<?, ?> balancingDoc = map(source.document(BALANCING));
+        Map<WorldState, Balancing> balancing = new EnumMap<>(WorldState.class);
+        YamlNode balancingRoot = new YamlNode(balancingDoc, "", new FilePrefixedList(BALANCING, problems));
+        unknownKeys(balancingRoot, stateIdSet(), prefixed(BALANCING, warnings));
         for (WorldState state : WorldState.values()) {
-            List<String> local = new ArrayList<>();
-            List<String> localWarnings = new ArrayList<>();
-            Map<?, ?> doc = map(source.document(stateFile(state)));
-            StateDefinition def = doc.isEmpty() ? StateDefinition.fallback(state)
-                    : stateDefinition(state, new YamlNode(doc, "", local), localWarnings);
-            if (def == null) def = StateDefinition.fallback(state);
-            states.put(state, def);
-            prefix(stateFile(state), local, problems);
-            prefix(stateFile(state), localWarnings, warnings);
-
-            local.clear();
-            localWarnings.clear();
-            Map<?, ?> mdoc = map(source.document(messagesFile(state)));
-            StateMessages m = mdoc.isEmpty() ? StateMessages.empty()
-                    : stateMessages(def, new YamlNode(mdoc, "", local), localWarnings);
-            messages.put(state, m);
-            for (Phase phase : def.phases()) {
-                if (!phase.silent() && m.phase(phase.id()).isEmpty() && !mdoc.isEmpty()) {
-                    localWarnings.add("phases." + phase.id() + " has no messages, so the " + phase.name()
-                            + " phase is silent (add messages, or set silent: true in " + stateFile(state) + ")");
-                }
-            }
-            prefix(messagesFile(state), local, problems);
-            prefix(messagesFile(state), localWarnings, warnings);
+            Balancing b = balancingDoc.isEmpty() ? Balancing.still(state) : balancing(state, balancingRoot, prefixed(BALANCING, warnings));
+            balancing.put(state, b);
         }
 
-        List<String> generalProblems = new ArrayList<>();
-        String prefix = new YamlNode(map(source.document(GENERAL_MESSAGES)), "", generalProblems).string("prefix", "");
-        prefix(GENERAL_MESSAGES, generalProblems, problems);
+        Map<WorldState, StateDefinition> states = new EnumMap<>(WorldState.class);
+        for (WorldState state : WorldState.values()) {
+            String file = stateFile(state);
+            Map<?, ?> doc = map(source.document(file));
+            StateDefinition def = doc.isEmpty() ? StateDefinition.fallback(state)
+                    : stateDefinition(state, new YamlNode(doc, "", new FilePrefixedList(file, problems)), prefixed(file, warnings));
+            states.put(state, def);
+        }
 
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return new FafConfig(settings, states, messages, prefix, webhooks, warnings);
-    }
-
-    private static void prefix(String file, List<String> from, List<String> to) {
-        for (String p : from) to.add(file + ": " + p);
+        return new FafConfig(settings, balancing, states, webhooks, warnings);
     }
 
     private static Map<?, ?> map(Object value) {
@@ -210,11 +221,14 @@ public final class ConfigLoader {
     }
 
     private static YamlNode node(Source source, String file, List<String> problems) {
-        // Problems in this node are prefixed by its file via a wrapping list.
         return new YamlNode(map(source.document(file)), "", new FilePrefixedList(file, problems));
     }
 
-    /** A problem list that prefixes entries with their file name. */
+    private static List<String> prefixed(String file, List<String> target) {
+        return new FilePrefixedList(file, target);
+    }
+
+    /** A message list that prefixes entries with their file name. */
     private static final class FilePrefixedList extends java.util.AbstractList<String> {
         private final String file;
         private final List<String> target;
@@ -239,10 +253,9 @@ public final class ConfigLoader {
     // --- settings.yaml -------------------------------------------------------------------------
 
     private static Settings settings(YamlNode root, List<String> warnings) {
-        List<String> local = new ArrayList<>();
+        List<String> w = prefixed(SETTINGS, warnings);
         unknownKeys(root, Set.of("debug", "world", "transition-warnings", "persistence", "permissions", "display",
-                "join", "bossbar", "effects", "player-defaults"), local);
-        prefix(SETTINGS, local, warnings);
+                "join", "bossbar", "effects", "player-defaults"), w);
 
         boolean debug = root.bool("debug", false);
         YamlNode world = root.child("world");
@@ -271,12 +284,13 @@ public final class ConfigLoader {
         }
         for (Object key : perms.raw().keySet()) {
             if (!Settings.PERMISSION_NODES.contains(String.valueOf(key))) {
-                warnings.add(SETTINGS + ": permissions." + key + " is not a command node (" + String.join(", ", Settings.PERMISSION_NODES) + ")");
+                w.add("permissions." + key + " is not a command node (" + String.join(", ", Settings.PERMISSION_NODES) + ")");
             }
         }
 
         YamlNode d = root.child("display");
-        Settings.Display display = new Settings.Display(d.bool("chat", true), d.bool("titles", true), d.bool("actionbar", true),
+        Settings.Display display = new Settings.Display(d.string("prefix", Settings.DEFAULT_PREFIX),
+                d.bool("chat", true), d.bool("titles", true), d.bool("actionbar", true),
                 d.bool("sounds", true), d.integer("title-fade-in-ticks", 10, 0, 72_000),
                 d.integer("title-stay-ticks", 70, 0, 72_000), d.integer("title-fade-out-ticks", 20, 0, 72_000));
 
@@ -284,7 +298,12 @@ public final class ConfigLoader {
         Settings.Join join = new Settings.Join(j.bool("enabled", true), j.integer("delay-ticks", 40, 0, 72_000));
 
         YamlNode b = root.child("bossbar");
-        Settings.Bossbar bossbar = new Settings.Bossbar(b.bool("enabled", true), b.choice("progress", "phase", Settings.Bossbar.PROGRESS));
+        if ("phase".equals(b.get("progress"))) {
+            w.add("bossbar.progress: phase is from 2.0-dev.1; it now means progression");
+        }
+        String progress = "phase".equals(b.get("progress")) ? "progression"
+                : b.choice("progress", "progression", Settings.Bossbar.PROGRESS);
+        Settings.Bossbar bossbar = new Settings.Bossbar(b.bool("enabled", true), progress);
 
         int applyInterval = root.child("effects").integer("apply-interval-seconds", 5, 1, 3_600);
 
@@ -296,130 +315,110 @@ public final class ConfigLoader {
                 Collections.unmodifiableMap(permissions), display, join, bossbar, applyInterval, defaults);
     }
 
-    // --- states/<state>.yaml -------------------------------------------------------------------
+    // --- balancing.yaml ------------------------------------------------------------------------
 
-    private static StateDefinition stateDefinition(WorldState state, YamlNode root, List<String> warnings) {
-        unknownKeys(root, Set.of("name", "color", "evaluation", "transition-warning", "phases", "effects", "bossbar"), warnings);
-        String name = root.string("name", state.defaultName());
-        String color = root.string("color", "&f");
+    private static Balancing balancing(WorldState state, YamlNode root, List<String> warnings) {
+        if (!root.has(state.id())) {
+            root.problem(state.id(), "is missing (every state needs evaluation and change; run the generator or copy the default)");
+            return Balancing.still(state);
+        }
+        YamlNode node = root.child(state.id());
+        unknownKeys(node, Set.of("evaluation", "change", "to"), warnings);
 
-        Timing evaluation = root.timing("evaluation", MIN_EVALUATION_SECONDS);
+        Timing evaluation = node.timing("evaluation", MIN_EVALUATION_SECONDS);
         if (evaluation == null) {
-            if (!root.has("evaluation")) root.problem("evaluation", "is required, for example evaluation: { min: 15m, typical: 20m, max: 25m }");
+            if (!node.has("evaluation")) node.problem("evaluation", "is required, for example evaluation: { min: 15m, typical: 20m, max: 25m }");
             evaluation = new Timing(1_200, 1_200, 1_200);
         }
-        Timing warningDelay = root.timing("transition-warning", 0);
 
-        List<Phase> phases = new ArrayList<>();
-        Set<String> ids = new LinkedHashSet<>();
-        List<YamlNode> phaseNodes = root.mappings("phases");
-        if (phaseNodes.isEmpty() && !root.has("phases")) root.problem("phases", "is required: a list with at least one phase");
-        else if (phaseNodes.isEmpty()) root.problem("phases", "must contain at least one phase");
-        for (YamlNode p : phaseNodes) {
-            unknownKeys(p, Set.of("id", "name", "chances", "evaluation", "silent", "repeat"), warnings);
-            String id = p.string("id", "").trim();
-            if (id.isEmpty()) {
-                p.problem("id", "is required (lowercase letters, digits, - or _), for example id: settled");
-                continue;
-            }
-            if (!PHASE_ID.matcher(id).matches()) {
-                p.problem("id", "must be 1-32 lowercase letters, digits, - or _ (got " + id + ")");
-                continue;
-            }
-            if (!ids.add(id)) {
-                p.problem("id", "is used by another phase of this state: " + id);
-                continue;
-            }
-            String phaseName = p.string("name", titleCase(id));
-            Map<WorldState, Double> chances = new EnumMap<>(WorldState.class);
-            YamlNode c = p.child("chances");
+        YamlNode change = node.child("change");
+        unknownKeys(change, Set.of("start", "rise", "max"), warnings);
+        double start = 0, rise = 0, max = 1;
+        if (!node.has("change")) {
+            node.problem("change", "is required, for example change: { start: 5%, rise: 1.5%, max: 20% }");
+        } else {
+            if (!change.has("start")) change.problem("start", "is required: the chance of change at the first evaluation, such as 5%");
+            else start = Math.max(0, change.chance("start"));
+            if (change.has("rise")) rise = Math.max(0, change.chance("rise"));
+            if (change.has("max")) max = Math.max(0, change.chance("max"));
+            if (start > max + EPSILON) change.problem("start", "is more than max (" + Units.describeChance(max) + ")");
+        }
+
+        Map<WorldState, Double> to = new EnumMap<>(WorldState.class);
+        Set<WorldState> successors = state.successors();
+        YamlNode toNode = node.child("to");
+        if (!node.has("to")) {
+            if (successors.size() == 1) to.put(successors.iterator().next(), 1.0);
+            else node.problem("to", "is required: where a change goes, such as to: { " + shareExample(state) + " }");
+        } else {
             double sum = 0;
-            for (Object key : c.raw().keySet()) {
+            for (Object key : toNode.raw().keySet()) {
                 String k = String.valueOf(key);
                 WorldState target = WorldState.parse(k).orElse(null);
                 if (target == null) {
-                    c.problem(k, "is not a state (" + stateIds() + ")");
+                    toNode.problem(k, "is not a state (" + stateIds() + ")");
                     continue;
                 }
                 if (!state.canTransitionTo(target)) {
-                    c.problem(k, "is not allowed: " + state.defaultName() + " cannot change to " + target.defaultName()
-                            + " (it can change to " + successors(state) + ")");
+                    toNode.problem(k, "is not allowed: " + state.defaultName() + " can only change to " + successors(state));
                     continue;
                 }
-                if (chances.containsKey(target)) {
-                    c.problem(k, "is listed twice");
-                    continue;
-                }
-                double chance = c.chance(k);
-                if (chance < 0) continue;
-                chances.put(target, chance);
-                sum += chance;
+                double share = toNode.chance(k);
+                if (share < 0) continue;
+                to.put(target, share);
+                sum += share;
             }
-            if (sum > 1.0 + EPSILON) {
-                p.problem("chances", "add up to " + Units.describeChance(sum) + "; together they can be at most 100%");
+            if (Math.abs(sum - 1.0) > 0.0005 && !to.isEmpty()) {
+                node.problem("to", "adds up to " + Units.describeChance(sum) + "; the shares must add up to 100%");
             }
-            Timing phaseTiming = p.timing("evaluation", MIN_EVALUATION_SECONDS);
-            phases.add(new Phase(id, phaseName, chances, phaseTiming, p.bool("silent", false), p.bool("repeat", false)));
-        }
-        if (phases.isEmpty()) return null;
-
-        if (phases.stream().allMatch(ph -> ph.leaveChance() <= 0)) {
-            warnings.add("no phase has a chance to change, so " + name + " never changes on its own");
-        } else if (phases.get(phases.size() - 1).leaveChance() <= 0) {
-            warnings.add("the final phase (" + phases.get(phases.size() - 1).id() + ") has no chance to change, so "
-                    + name + " never changes on its own once it gets there");
         }
 
-        YamlNode e = root.child("effects");
-        unknownKeys(e, Set.of("exhaustion-multiplier", "hunger-drain-per-minute", "nutrition-multiplier",
-                "saturation-multiplier", "regeneration-multiplier", "potion-effects"), warnings);
-        List<Effects.PotionEffect> potions = new ArrayList<>();
-        for (YamlNode pe : e.mappings("potion-effects")) {
-            String effectId = pe.string("effect", "").trim();
-            if (effectId.isEmpty()) {
-                pe.problem("effect", "is required (an effect id such as minecraft:hunger)");
-                continue;
-            }
-            potions.add(new Effects.PotionEffect(effectId.toLowerCase(Locale.ROOT), pe.integer("amplifier", 0, 0, 255),
-                    pe.bool("show-particles", false), pe.bool("show-icon", true)));
-        }
-        Effects effects = new Effects(
-                e.decimal("exhaustion-multiplier", 1.0, 0.0, 100.0),
-                e.decimal("hunger-drain-per-minute", 0.0, 0.0, 1_000.0),
-                e.decimal("nutrition-multiplier", 1.0, 0.0, 100.0),
-                e.decimal("saturation-multiplier", 1.0, 0.0, 100.0),
-                e.decimal("regeneration-multiplier", 1.0, 0.0, 100.0),
-                List.copyOf(potions));
-
-        YamlNode bb = root.child("bossbar");
-        return new StateDefinition(state, name, color, evaluation, warningDelay, phases, effects,
-                bb.choice("color", "white", BOSSBAR_COLORS), bb.choice("overlay", "progress", BOSSBAR_OVERLAYS));
+        Balancing result = new Balancing(evaluation, start, rise, max, to);
+        if (result.never()) warnings.add(state.id() + ": the chance of change is always 0%, so "
+                + state.defaultName() + " never changes on its own");
+        return result;
     }
 
-    // --- messages/<state>.yaml -----------------------------------------------------------------
+    private static String shareExample(WorldState state) {
+        List<String> parts = new ArrayList<>();
+        for (WorldState t : state.successors()) parts.add(t.id() + ": 50%");
+        return String.join(", ", parts);
+    }
 
-    private static StateMessages stateMessages(StateDefinition def, YamlNode root, List<String> warnings) {
-        unknownKeys(root, Set.of("arrival", "join", "bossbar", "phases", "warning"), warnings);
+    // --- states/<state>.yaml -------------------------------------------------------------------
+
+    private static StateDefinition stateDefinition(WorldState state, YamlNode root, List<String> warnings) {
+        unknownKeys(root, Set.of("name", "color", "tiers", "arrival", "join", "warning", "bossbar", "effects"), warnings);
+        String name = root.string("name", state.defaultName());
+        String color = root.string("color", "&f");
+
+        List<Tier> tiers = StateDefinition.fallbackTiers(state, color);
+        if (state.hasTiers()) {
+            tiers = new ArrayList<>();
+            YamlNode tiersNode = root.child("tiers");
+            for (Object key : tiersNode.raw().keySet()) {
+                if (!Tier.IDS.contains(String.valueOf(key))) {
+                    tiersNode.problem(String.valueOf(key), "is not a tier: " + name + " has exactly tier_1, tier_2 and tier_3");
+                }
+            }
+            for (int n = 1; n <= Tier.COUNT; n++) {
+                String id = Tier.IDS.get(n - 1);
+                YamlNode t = tiersNode.child(id);
+                unknownKeys(t, Set.of("name", "color", "messages"), warnings);
+                tiers.add(new Tier(n, t.string("name", Tier.DEFAULT_NAMES.get(n - 1)), t.string("color", color), variants(t, "messages")));
+            }
+        } else if (root.has("tiers")) {
+            root.problem("tiers", "is not used: " + state.defaultName() + " has no tiers ("
+                    + (state.isFamine() ? "a famine's progression is its severity, Famine I to III" : "Blight stands alone")
+                    + "). Remove this section.");
+        }
+
         List<MessageVariant> arrival = variants(root, "arrival");
         List<MessageVariant> join = variants(root, "join");
 
-        YamlNode bossbar = root.child("bossbar");
-        String bossbarText = bossbar.string("text", "{state} &8· &7{phase}");
-        String bossbarPending = bossbar.string("pending", "");
-
-        Map<String, List<MessageVariant>> phases = new LinkedHashMap<>();
-        YamlNode phaseNode = root.child("phases");
-        for (Object key : phaseNode.raw().keySet()) {
-            String id = String.valueOf(key);
-            if (def.indexOfId(id).isEmpty()) {
-                phaseNode.problem(id, "is not a phase of " + def.name() + " (phases: " + phaseIds(def) + ")");
-                continue;
-            }
-            phases.put(id, variants(phaseNode, id));
-        }
-
         YamlNode warning = root.child("warning");
-        List<MessageVariant> warnings2 = variants(warning, "messages");
+        unknownKeys(warning, Set.of("messages", "sound", "toward"), warnings);
+        List<MessageVariant> warningMessages = variants(warning, "messages");
         Sound warningSound = sound(warning.child("sound"));
         Map<WorldState, List<MessageVariant>> toward = new EnumMap<>(WorldState.class);
         YamlNode towardNode = warning.child("toward");
@@ -432,10 +431,39 @@ public final class ConfigLoader {
             }
             toward.put(target, variants(towardNode, k));
         }
-        if (warnings2.isEmpty() && toward.isEmpty()) {
-            warnings.add("warning.messages is empty, so changes away from " + def.name() + " come without a warning message");
+        if (warningMessages.isEmpty() && toward.isEmpty()) {
+            warnings.add("warning.messages is empty, so changes away from " + name + " come without a warning message");
         }
-        return new StateMessages(arrival, join, bossbarText, bossbarPending, phases, warnings2, warningSound, toward);
+
+        YamlNode bb = root.child("bossbar");
+        unknownKeys(bb, Set.of("text", "pending", "color", "overlay"), warnings);
+        String bossbarText = bb.string("text", state.hasTiers() ? StateDefinition.DEFAULT_TIERED_BOSSBAR_TEXT : StateDefinition.DEFAULT_BOSSBAR_TEXT);
+
+        return new StateDefinition(state, name, color, effects(root.child("effects"), warnings),
+                bb.choice("color", "white", BOSSBAR_COLORS), bb.choice("overlay", "progress", BOSSBAR_OVERLAYS),
+                bossbarText, bb.string("pending", ""), tiers, arrival, join, warningMessages, warningSound, toward);
+    }
+
+    private static Effects effects(YamlNode e, List<String> warnings) {
+        unknownKeys(e, Set.of("exhaustion-multiplier", "hunger-drain-per-minute", "nutrition-multiplier",
+                "saturation-multiplier", "regeneration-multiplier", "potion-effects"), warnings);
+        List<Effects.PotionEffect> potions = new ArrayList<>();
+        for (YamlNode pe : e.mappings("potion-effects")) {
+            String effectId = pe.string("effect", "").trim();
+            if (effectId.isEmpty()) {
+                pe.problem("effect", "is required (an effect id such as minecraft:hunger)");
+                continue;
+            }
+            potions.add(new Effects.PotionEffect(effectId.toLowerCase(Locale.ROOT), pe.integer("amplifier", 0, 0, 255),
+                    pe.bool("show-particles", false), pe.bool("show-icon", true)));
+        }
+        return new Effects(
+                e.decimal("exhaustion-multiplier", 1.0, 0.0, 100.0),
+                e.decimal("hunger-drain-per-minute", 0.0, 0.0, 1_000.0),
+                e.decimal("nutrition-multiplier", 1.0, 0.0, 100.0),
+                e.decimal("saturation-multiplier", 1.0, 0.0, 100.0),
+                e.decimal("regeneration-multiplier", 1.0, 0.0, 100.0),
+                List.copyOf(potions));
     }
 
     /** A single variant (text or mapping) or a list of them. */
@@ -513,31 +541,19 @@ public final class ConfigLoader {
 
     // --- helpers -------------------------------------------------------------------------------
 
-    static String titleCase(String id) {
-        StringBuilder sb = new StringBuilder();
-        for (String part : id.split("[_-]")) {
-            if (part.isEmpty()) continue;
-            if (!sb.isEmpty()) sb.append(' ');
-            sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
-        }
-        return sb.toString();
+    private static Set<String> stateIdSet() {
+        Set<String> ids = new LinkedHashSet<>();
+        for (WorldState s : WorldState.values()) ids.add(s.id());
+        return ids;
     }
 
     private static String stateIds() {
-        List<String> ids = new ArrayList<>();
-        for (WorldState s : WorldState.values()) ids.add(s.id());
-        return String.join(", ", ids);
+        return String.join(", ", stateIdSet());
     }
 
     private static String successors(WorldState s) {
         List<String> names = new ArrayList<>();
         for (WorldState t : s.successors()) names.add(t.id());
         return String.join(" or ", names);
-    }
-
-    private static String phaseIds(StateDefinition def) {
-        List<String> ids = new ArrayList<>();
-        for (Phase p : def.phases()) ids.add(p.id());
-        return String.join(", ", ids);
     }
 }

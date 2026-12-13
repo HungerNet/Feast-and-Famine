@@ -1,16 +1,15 @@
 package com.feastandfamine.fabric;
 
 import com.feastandfamine.common.Logger;
-import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.MessageVariant;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.Sound;
 import com.feastandfamine.common.config.StateDefinition;
-import com.feastandfamine.common.config.StateMessages;
+import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.display.DisplayText;
 import com.feastandfamine.common.engine.EngineListener;
-import com.feastandfamine.common.engine.PhaseChange;
 import com.feastandfamine.common.engine.StateChange;
+import com.feastandfamine.common.engine.TierChange;
 import com.feastandfamine.common.engine.TransitionWarning;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.persistence.PersistedState;
@@ -32,7 +31,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.BossEvent;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -43,9 +41,10 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Everything players see: arrivals, phase messages, transition warnings, join messages and the
- * state boss bar. Text comes from {@code messages/<state>.yaml}; the channels allowed come from
- * {@code settings.yaml display} and each player's own {@code /faf settings}. Server thread only.
+ * Everything players see: arrivals, tier messages (Balance and Plenty aging), transition
+ * warnings, join messages and the state boss bar. Text comes from {@code states/<state>.yaml};
+ * the channels allowed come from {@code settings.yaml display} and each player's own
+ * {@code /faf settings}. Server thread only.
  */
 final class PlayerDisplay implements EngineListener {
 
@@ -75,19 +74,15 @@ final class PlayerDisplay implements EngineListener {
 
     @Override
     public void onStateEntered(StateChange change) {
-        if (change.arrival() != null) {
-            broadcast(change.arrival(), change.from(), Channels.ALL);
-        }
+        if (change.arrival() != null) broadcast(change.arrival(), change.from(), Channels.ALL);
+        // The arrival owns the title and actionbar; tier_1's line only adds to chat.
+        if (change.tierMessage() != null) broadcast(change.tierMessage(), change.from(), Channels.CHAT_ONLY);
         refreshBossbar();
     }
 
     @Override
-    public void onPhaseEntered(PhaseChange change) {
-        if (change.message() != null) {
-            // On arrival the state's own arrival message owns the title and actionbar; the first
-            // phase adds its line to chat.
-            broadcast(change.message(), previousState(), change.arrival() ? Channels.CHAT_ONLY : Channels.ALL);
-        }
+    public void onTierChanged(TierChange change) {
+        if (change.message() != null) broadcast(change.message(), previousState(), Channels.ALL);
         refreshBossbar();
     }
 
@@ -147,11 +142,7 @@ final class PlayerDisplay implements EngineListener {
         if (!players.effective(player.getUUID(), PlayerSetting.JOIN_MESSAGES)) return;
         MessageVariant join = engine.pickJoin();
         if (join == null) return;
-        MessageVariant phase = engine.pickCurrentPhaseMessage();
-        String phaseLine = phase == null ? null : !phase.chat().isEmpty() ? phase.chat() : phase.actionbar();
-        Map<String, String> values = new HashMap<>(DisplayText.values(engine, previousState(), name(player)));
-        if (phaseLine != null && !phaseLine.isEmpty()) values.put(DisplayText.PHASE_MESSAGE, phaseLine);
-        show(player, join, values, Channels.ALL);
+        show(player, join, DisplayText.values(engine, previousState(), name(player)), Channels.ALL);
     }
 
     // --- rendering --------------------------------------------------------------------------------
@@ -184,7 +175,7 @@ final class PlayerDisplay implements EngineListener {
     private void playSound(ServerPlayer player, Sound sound) {
         Holder<SoundEvent> holder = FabricCompat.sound(sound.id());
         if (holder == null) {
-            if (warnedSounds.add(sound.id())) logger.warn("messages: '" + sound.id() + "' is not a valid sound id; it is not played");
+            if (warnedSounds.add(sound.id())) logger.warn("states: '" + sound.id() + "' is not a valid sound id; it is not played");
             return;
         }
         player.connection.send(new ClientboundSoundPacket(holder, SoundSource.MASTER, player.getX(), player.getY(), player.getZ(),
@@ -195,16 +186,14 @@ final class PlayerDisplay implements EngineListener {
 
     /** Applies the current state's style and progress, and keeps the bar's players in sync with who wants it. */
     private void refreshBossbar() {
-        FafConfig config = engine.config();
-        Settings.Bossbar settings = config.settings().bossbar();
+        Settings.Bossbar settings = engine.config().settings().bossbar();
         if (!settings.enabled() || !engine.isStarted()) {
             if (bossbar != null) bossbar.removeAllPlayers();
             return;
         }
         StateDefinition def = engine.currentDefinition();
-        StateMessages messages = engine.currentMessages();
         boolean pending = engine.pending().isPresent();
-        String template = pending && !messages.bossbarPending().isEmpty() ? messages.bossbarPending() : messages.bossbarText();
+        String template = pending && !def.bossbarPending().isEmpty() ? def.bossbarPending() : def.bossbarText();
         Component name = Component.literal(DisplayText.format(template, DisplayText.values(engine, previousState(), "")));
         BossEvent.BossBarColor color = BossEvent.BossBarColor.valueOf(def.bossbarColor().toUpperCase(Locale.ROOT));
         BossEvent.BossBarOverlay overlay = BossEvent.BossBarOverlay.valueOf(def.bossbarOverlay().toUpperCase(Locale.ROOT));
@@ -212,8 +201,7 @@ final class PlayerDisplay implements EngineListener {
         bossbar.setName(name);
         bossbar.setColor(color);
         bossbar.setOverlay(overlay);
-        float progress = settings.showsPhase() ? (engine.currentPhaseIndex() + 1) / (float) def.phases().size() : 1f;
-        bossbar.setProgress(Math.max(0f, Math.min(1f, progress)));
+        bossbar.setProgress(settings.showsProgression() ? progression() : 1f);
 
         Set<ServerPlayer> wanted = new HashSet<>();
         for (ServerPlayer player : onlinePlayers()) {
@@ -225,6 +213,14 @@ final class PlayerDisplay implements EngineListener {
         for (ServerPlayer player : wanted) {
             if (!bossbar.getPlayers().contains(player)) bossbar.addPlayer(player);
         }
+    }
+
+    /** Balance and Plenty fill by age tier; a famine fills by severity; Blight is full. */
+    private float progression() {
+        WorldState s = engine.currentState();
+        if (s.hasTiers()) return engine.currentTierNumber() / (float) Tier.COUNT;
+        if (s.isFamine()) return s.famineStage() / 3f;
+        return 1f;
     }
 
     private WorldState previousState() {

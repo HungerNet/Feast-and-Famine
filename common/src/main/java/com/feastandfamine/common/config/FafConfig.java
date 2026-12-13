@@ -14,26 +14,26 @@ import java.util.Map;
 public final class FafConfig {
 
     private final Settings settings;
+    private final Map<WorldState, Balancing> balancing;
     private final Map<WorldState, StateDefinition> states;
-    private final Map<WorldState, StateMessages> messages;
-    private final String prefix;
     private final WebhookSettings webhooks;
     private final List<String> warnings;
 
-    FafConfig(Settings settings, Map<WorldState, StateDefinition> states, Map<WorldState, StateMessages> messages,
-              String prefix, WebhookSettings webhooks, List<String> warnings) {
+    FafConfig(Settings settings, Map<WorldState, Balancing> balancing, Map<WorldState, StateDefinition> states,
+              WebhookSettings webhooks, List<String> warnings) {
         this.settings = settings;
+        this.balancing = Collections.unmodifiableMap(new EnumMap<>(balancing));
         this.states = Collections.unmodifiableMap(new EnumMap<>(states));
-        this.messages = Collections.unmodifiableMap(new EnumMap<>(messages));
-        this.prefix = prefix;
         this.webhooks = webhooks;
         this.warnings = List.copyOf(warnings);
     }
 
     public Settings settings() { return settings; }
+    /** How {@code state} moves ({@code balancing.yaml}). */
+    public Balancing balancing(WorldState state) { return balancing.get(state); }
+    /** What {@code state} is and says ({@code states/<state>.yaml}). */
     public StateDefinition state(WorldState state) { return states.get(state); }
-    public StateMessages messages(WorldState state) { return messages.get(state); }
-    public String prefix() { return prefix; }
+    public String prefix() { return settings.display().prefix(); }
     public WebhookSettings webhooks() { return webhooks; }
     /** Problems that did not stop the load (shown on startup and to the sender of /faf reload). */
     public List<String> warnings() { return warnings; }

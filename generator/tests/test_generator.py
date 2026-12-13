@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import re
 import shutil
 import sys
 import tempfile
@@ -12,10 +11,10 @@ from pathlib import Path
 GENERATOR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(GENERATOR))
 
-from fafgen import configio, run  # noqa: E402
-from fafgen.markov import analyze  # noqa: E402
-from fafgen.model import (STATES, Timing, format_chance, format_duration, parse_chance,  # noqa: E402
-                          parse_duration)
+from fafgen import files, run  # noqa: E402
+from fafgen.markov import analyze, survival  # noqa: E402
+from fafgen.model import (STATES, TIERED, Balancing, ConfigError, Timing, format_chance,  # noqa: E402
+                          format_duration, parse_chance, parse_duration)
 from fafgen.simulate import state_spread, world_spread  # noqa: E402
 from fafgen.solve import mean_evaluations, read_targets, solve  # noqa: E402
 
@@ -34,8 +33,17 @@ class Workspace:
         self.targets = self.tmp / "targets.yaml"
         self.targets.write_text(text, encoding="utf-8")
 
+    def balancing(self) -> str:
+        return (self.config / files.BALANCING).read_text(encoding="utf-8")
+
     def close(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def targets_text(old: str, new: str) -> str:
+    text = (GENERATOR / "targets.yaml").read_text(encoding="utf-8")
+    assert old in text, old
+    return text.replace(old, new, 1)
 
 
 class GrammarTest(unittest.TestCase):
@@ -66,7 +74,6 @@ class GrammarTest(unittest.TestCase):
 
     def test_pert_mean(self):
         self.assertAlmostEqual(Timing(10, 15, 30).mean, (10 + 60 + 30) / 6)
-        self.assertEqual(Timing(20, 20, 20).variance, 0)
 
 
 class ModelTest(unittest.TestCase):
@@ -74,8 +81,12 @@ class ModelTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.config = configio.load(SHIPPED).config
+        cls.config = files.load(SHIPPED).config
         cls.world = analyze(cls.config)
+
+    def test_the_shipped_folder_is_valid(self):
+        self.assertTrue(self.world.ok, self.world.problems)
+        self.assertEqual(files.load(SHIPPED).warnings, [])
 
     def test_exact_means_match_simulation(self):
         for sid in STATES:
@@ -83,7 +94,8 @@ class ModelTest(unittest.TestCase):
             sim = state_spread(self.config, sid, visits=40_000, seed=7)
             self.assertLess(abs(sim.mean - exact.duration) / exact.duration, 0.02, sid)
             self.assertLess(abs(sim.evaluations_mean - exact.evaluations) / exact.evaluations, 0.02, sid)
-            self.assertAlmostEqual(sim.phase_reached[-1], exact.reach_final, delta=0.01, msg=sid)
+            self.assertAlmostEqual(sim.tier_reached[1], exact.reach[0], delta=0.01, msg=sid)
+            self.assertAlmostEqual(sim.tier_reached[2], exact.reach[1], delta=0.01, msg=sid)
             self.assertLessEqual(sim.p10, sim.median)
             self.assertLessEqual(sim.median, sim.p90)
 
@@ -95,17 +107,28 @@ class ModelTest(unittest.TestCase):
         self.assertAlmostEqual(sum(self.world.time_share.values()), 1.0)
         for m in self.world.states.values():
             self.assertAlmostEqual(sum(m.leave.values()), 1.0, msg=m.id)
-            self.assertEqual(m.reach[0], 1.0)
-            self.assertTrue(all(a >= b for a, b in zip(m.reach, m.reach[1:])), m.id)
+            self.assertGreaterEqual(m.reach[0], m.reach[1], m.id)
+        for sid in TIERED:
+            self.assertAlmostEqual(sum(self.world.states[sid].tier_time), 1.0, msg=sid)
+        self.assertEqual(self.world.states["famine_1"].tier_time, [], "famines have no tiers")
+
+    def test_survival_matches_closed_forms(self):
+        # No memory: geometric, E = 1/q.
+        self.assertAlmostEqual(mean_evaluations(0.25, 0, 0.25), 4.0)
+        # q = 50%, 75%, then 100%: E = 1 + 0.5 + 0.5 * 0.25.
+        self.assertAlmostEqual(mean_evaluations(0.5, 0.25, 1.0), 1 + 0.5 + 0.5 * 0.25)
+        e, rs = survival(Balancing(evaluation=Timing(1, 1, 1), start=0.1, rise=0.1, max=0.3))
+        self.assertAlmostEqual(rs[1], 0.9)
+        self.assertAlmostEqual(rs[2], 0.9 * 0.8)
+        self.assertAlmostEqual(e, 1 + 0.9 + 0.72 + 0.72 * 0.7 / 0.3)
 
     def test_memory_makes_long_visits_restless(self):
-        # More memory: fewer evaluations for the same first-phase chance.
-        self.assertGreater(mean_evaluations(0.1, 1.0, 5), mean_evaluations(0.1, 1.5, 5))
-        self.assertAlmostEqual(mean_evaluations(0.25, 1.0, 1), 4.0)
+        self.assertGreater(mean_evaluations(0.1, 0, 0.1), mean_evaluations(0.1, 0.02, 0.3))
 
-    def test_an_endless_state_is_reported(self):
-        config = configio.load(SHIPPED).config
-        config.states["blight"].phases[-1].chances = {}
+    def test_a_state_that_never_changes_is_reported(self):
+        config = files.load(SHIPPED).config
+        config.balancing["blight"] = Balancing(evaluation=Timing(60, 60, 60), start=0, rise=0, max=0.5,
+                                               to={"balance": 1.0})
         world = analyze(config)
         self.assertFalse(world.ok)
         self.assertIn("Blight", world.problems[0])
@@ -123,113 +146,115 @@ class GenerateTest(unittest.TestCase):
     def test_generate_hits_the_targets(self):
         self.assertEqual(run.generate(self.ws.targets, reports=False), 0)
         targets = read_targets(self.ws.targets)
-        world = analyze(configio.load(self.ws.config).config)
+        world = analyze(files.load(self.ws.config).config)
         self.assertTrue(world.ok, world.problems)
         for sid in STATES:
             t, m = targets.states[sid], world.states[sid]
-            self.assertLess(abs(m.duration - t.average_duration) / t.average_duration, 0.01, sid)
-            self.assertLess(abs(m.evaluations - t.phases_seen) / t.phases_seen, 0.02, sid)
-        self.assertAlmostEqual(world.plenty_share, targets.plenty_share, delta=0.005)
+            self.assertLess(abs(m.duration - t.average_duration) / t.average_duration, 0.02, sid)
+        self.assertAlmostEqual(world.balance_to_plenty, targets.balance_to_plenty, delta=0.0005)
         self.assertLess(abs(world.blights_per_day - targets.blights_per_day) / targets.blights_per_day, 0.03)
 
-    def test_state_memory_and_variable_waits_are_written(self):
+    def test_memory_timing_and_uncertainty_are_written(self):
         run.generate(self.ws.targets, reports=False)
-        config = configio.load(self.ws.config).config
+        config = files.load(self.ws.config).config
+        targets = read_targets(self.ws.targets)
         for sid in STATES:
-            state = config.states[sid]
-            leaves = [p.leave for p in state.phases]
-            self.assertTrue(all(a <= b for a, b in zip(leaves, leaves[1:])), f"{sid}: {leaves}")
-            self.assertGreater(leaves[-1], leaves[0], sid)
-            self.assertLess(state.evaluation.min, state.evaluation.typical, sid)
-            self.assertLess(state.evaluation.typical, state.evaluation.max, sid)
-            for p in state.phases:
-                self.assertTrue(all(c > 0 for c in p.chances.values()) or sid in ("plenty", "blight"), (sid, p.id))
+            b = config.balancing[sid]
+            self.assertEqual(b.evaluation, targets.states[sid].evaluation, f"{sid}: timing is copied as written")
+            self.assertGreater(b.rise, 0, sid)
+            self.assertGreater(b.max, b.start, sid)
+            self.assertAlmostEqual(b.max / b.start, targets.states[sid].memory, delta=0.35, msg=sid)
+            self.assertLess(b.max, 1.0, f"{sid}: no evaluation is ever certain to change")
+            self.assertTrue(all(v > 0 for v in b.to.values()), f"{sid}: every destination stays possible")
 
-    def test_only_timing_and_chances_change(self):
-        before = {f: (self.ws.config / f).read_text(encoding="utf-8") for f in (f"states/{s}.yaml" for s in STATES)}
+    def test_only_balancing_is_written(self):
+        before = {f: f.read_bytes() for f in self.ws.config.rglob("*.yaml") if f.name != files.BALANCING}
         run.generate(self.ws.targets, reports=False)
-        for f, old in before.items():
-            new = (self.ws.config / f).read_text(encoding="utf-8")
-            old_lines = [l for l in old.splitlines() if not l.lstrip().startswith(("evaluation:", "chances:"))]
-            new_lines = [l for l in new.splitlines() if not l.lstrip().startswith(("evaluation:", "chances:"))]
-            self.assertEqual(old_lines, new_lines, f)
-            self.assertIn("evaluation: { min:", new)
-        messages = (self.ws.config / "messages" / "balance.yaml").read_text(encoding="utf-8")
-        self.assertEqual(messages, (SHIPPED / "messages" / "balance.yaml").read_text(encoding="utf-8"))
+        after = {f: f.read_bytes() for f in self.ws.config.rglob("*.yaml") if f.name != files.BALANCING}
+        self.assertEqual(before, after)
+        text = self.ws.balancing()
+        self.assertIn("balance:\n  evaluation: { min: 15m, typical: 20m, max: 25m }\n", text)
+        self.assertIn("# Balance: about 3h", text)
+        self.assertNotIn("plenty:\n  evaluation: { min: 15m, typical: 20m, max: 25m }\n  change: { start: 0%", text)
+        self.assertNotIn("to:", text.split("plenty:")[1].split("\n\n")[0], "Plenty always returns to Balance: no split")
 
-    def test_generate_is_idempotent(self):
+    def test_generate_is_idempotent_and_the_shipped_file_is_current(self):
         run.generate(self.ws.targets, reports=False)
-        snapshot = {f: f.read_text(encoding="utf-8") for f in self.ws.config.rglob("*.yaml")}
-        folder = configio.load(self.ws.config)
+        first = self.ws.balancing()
+        self.assertEqual(first, (SHIPPED / files.BALANCING).read_text(encoding="utf-8"),
+                         "the shipped balancing.yaml is what targets.yaml generates: run generate.py")
+        folder = files.load(self.ws.config)
         solution = solve(folder.config, read_targets(self.ws.targets))
-        self.assertEqual(configio.apply(folder, solution.states), [])
+        folder.config.balancing = solution.balancing
+        self.assertEqual(files.render(folder.config, {s: m.duration for s, m in analyze(folder.config).states.items()}), first)
         run.generate(self.ws.targets, reports=False)
-        self.assertEqual(snapshot, {f: f.read_text(encoding="utf-8") for f in self.ws.config.rglob("*.yaml")})
+        self.assertEqual(first, self.ws.balancing())
 
-    def test_a_phase_timing_override_is_respected(self):
-        f = self.ws.config / "states" / "famine_2.yaml"
-        f.write_text(f.read_text(encoding="utf-8").replace("  - id: gaunt\n", "  - id: gaunt\n    evaluation: 30m\n", 1),
-                     encoding="utf-8")
-        run.generate(self.ws.targets, reports=False)
-        state = configio.load(self.ws.config).config.states["famine_2"]
-        gaunt = next(p for p in state.phases if p.id == "gaunt")
-        self.assertEqual(gaunt.evaluation, Timing(1800, 1800, 1800))
-        world = analyze(configio.load(self.ws.config).config)
-        self.assertLess(abs(world.states["famine_2"].duration - 3600) / 3600, 0.01)
-
-    def test_hand_written_layouts_survive(self):
-        f = self.ws.config / "states" / "plenty.yaml"
-        text = f.read_text(encoding="utf-8")
-        text = re.sub(r"(?m)^evaluation: .*$", "evaluation:   # my note\n  min: 10m\n  typical: 20m\n  max: 30m\n", text, count=1)
-        text = re.sub(r"(?m)^(    chances: .*)$", "", text, count=1)   # the first phase loses its chances line
-        f.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    def test_generate_works_without_a_balancing_file(self):
+        (self.ws.config / files.BALANCING).unlink()
         self.assertEqual(run.generate(self.ws.targets, reports=False), 0)
-        raw = f.read_bytes().decode("utf-8")
-        self.assertNotIn("\n", raw.replace("\r\n", ""), "line endings are kept")
-        self.assertIn("evaluation: { min:", raw)
-        self.assertIn("# my note", raw)
-        self.assertNotIn("typical: 20m\r\n", raw, "the block form is replaced, not left behind")
-        state = configio.load(self.ws.config).config.states["plenty"]
-        self.assertTrue(all(p.leave > 0 for p in state.phases))
+        self.assertTrue((self.ws.config / files.BALANCING).exists())
+
+    def test_no_memory_means_a_constant_chance(self):
+        ws = Workspace(targets_text("famine_3: { average-duration: 45m,    evaluation: { min: 5m,  typical: 7m,  max: 10m }, memory: 2.5 }",
+                                    "famine_3: { average-duration: 45m,    evaluation: { min: 5m,  typical: 7m,  max: 10m }, memory: 1 }"))
+        try:
+            run.generate(ws.targets, reports=False)
+            b = files.load(ws.config).config.balancing["famine_3"]
+            self.assertEqual(b.rise, 0)
+            self.assertEqual(b.start, b.max)
+            self.assertIn("famine_3:\n  evaluation: { min: 5m, typical: 7m, max: 10m }\n  change: { start: ", ws.balancing())
+        finally:
+            ws.close()
 
     def test_infeasible_targets_are_reported_not_hidden(self):
-        text = (GENERATOR / "targets.yaml").read_text(encoding="utf-8").replace("blights-per-day: 0.5", "blights-per-day: 40")
-        ws = Workspace(text)
+        ws = Workspace(targets_text("blights-per-day: 0.5", "blights-per-day: 40"))
         try:
-            folder = configio.load(ws.config)
+            folder = files.load(ws.config)
             solution = solve(folder.config, read_targets(ws.targets))
             self.assertTrue(any("cannot be reached" in n for n in solution.notes), solution.notes)
         finally:
             ws.close()
 
-    def test_bad_targets_name_their_keys(self):
-        text = (GENERATOR / "targets.yaml").read_text(encoding="utf-8").replace("memory: 1.35", "memory: 0.5") \
-            .replace("spread: 25% }", "spread: 25 }", 1)
+    def test_bad_and_retired_targets_name_their_keys(self):
+        text = targets_text("memory: 3 }", "memory: 0.5, phases-seen: 6 }").replace("balance-to-plenty: 40%", "plenty-share: 40%")
         ws = Workspace(text)
         try:
-            with self.assertRaises(Exception) as e:
+            with self.assertRaises(ConfigError) as e:
                 read_targets(ws.targets)
             problems = "\n".join(e.exception.problems)
             self.assertIn("states.balance.memory", problems)
-            self.assertIn("states.balance.spread", problems)
+            self.assertIn("states.balance.phases-seen is no longer used", problems)
+            self.assertIn("plenty-share is now called balance-to-plenty", problems)
             self.assertEqual(run.generate(ws.targets, reports=False), 1)
         finally:
             ws.close()
 
 
 class ConfigCheckTest(unittest.TestCase):
+    """balancing.yaml mistakes are refused the way the mod refuses them."""
 
-    def test_the_same_mistakes_as_the_mod_are_refused(self):
+    def check(self, old: str, new: str) -> str:
         ws = Workspace()
         try:
-            f = ws.config / "states" / "balance.yaml"
+            f = ws.config / files.BALANCING
             text = f.read_text(encoding="utf-8")
-            f.write_text(text.replace("chances: { plenty:", "chances: { blight: 5%, plenty:", 1), encoding="utf-8")
-            with self.assertRaises(Exception) as e:
-                configio.load(ws.config)
-            self.assertIn("chances.blight is not allowed", "\n".join(e.exception.problems))
+            self.assertIn(old, text)
+            f.write_text(text.replace(old, new, 1), encoding="utf-8")
+            with self.assertRaises(ConfigError) as e:
+                files.load(ws.config)
+            return "\n".join(e.exception.problems)
         finally:
             ws.close()
+
+    def test_off_graph_destinations(self):
+        self.assertIn("balancing.yaml: balance.to.blight is not allowed", self.check("to: { plenty:", "to: { blight: 5%, plenty:"))
+
+    def test_shares_must_add_up(self):
+        self.assertIn("balance.to adds up to", self.check("to: { plenty: 40%", "to: { plenty: 50%"))
+
+    def test_start_above_max(self):
+        self.assertIn("is more than max", self.check("change: { start: ", "change: { start: 99%, ignored: "))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import configio, report
+from . import files, report
 from .markov import analyze
 from .model import ConfigError
 from .simulate import spreads, world_spread
@@ -29,29 +29,28 @@ def _fail(e: ConfigError) -> int:
 
 
 def generate(targets_file: Path = TARGETS, write: bool = True, reports: bool = True) -> int:
-    """Solve the targets, write the configuration, analyze the files as written."""
+    """Solve the targets, write balancing.yaml, analyze the folder as written."""
     try:
         targets = read_targets(targets_file)
-        folder = configio.load(targets.config)
+        folder = files.load(targets.config, require_balancing=False)
     except ConfigError as e:
         return _fail(e)
     solution = solve(folder.config, targets)
-    changed = configio.apply(folder, solution.states)
-    if write:
-        configio.save(folder, changed)
-    # Re-read what was written so the report describes the real files.
+    folder.config.balancing = solution.balancing
+    first = analyze(folder.config)
+    text = files.render(folder.config, {sid: m.duration for sid, m in first.states.items()})
+    changed = files.write_balancing(targets.config, text) if write else None
+    # Re-read what was written so the report describes the real file.
     try:
-        written = configio.load(targets.config) if write else folder
+        written = files.load(targets.config) if write else folder
     except ConfigError as e:
         return _fail(e)
-    if not write:
-        written.config.states.update(solution.states)
     world = analyze(written.config)
     spread = spreads(written.config) if world.ok else None
     ws = world_spread(written.config) if world.ok else None
-    text = report.build("Generate", written.config, targets.config, world, spread, ws, targets, solution,
+    body = report.build("Generate", written.config, targets.config, world, spread, ws, targets, solution,
                         written.warnings, changed)
-    file = _write_report("generate", text) if reports else None
+    file = _write_report("generate", body) if reports else None
     print(report.console("Generate", world, targets, solution, written.warnings, changed, file))
     return 0 if world.ok else 1
 
@@ -60,7 +59,7 @@ def analyze_folder(targets_file: Path = TARGETS, reports: bool = True) -> int:
     """Report on the configuration as it is. targets.yaml only says where it is (and what was wanted)."""
     targets = None
     config_dir = HERE.parent / "autogen" / "FeastAndFamine"
-    if targets_file.exists():
+    if Path(targets_file).exists():
         try:
             targets = read_targets(targets_file)
             config_dir = targets.config
@@ -69,13 +68,13 @@ def analyze_folder(targets_file: Path = TARGETS, reports: bool = True) -> int:
             for p in e.problems:
                 print(f"  {p}")
     try:
-        folder = configio.load(config_dir)
+        folder = files.load(config_dir)
     except ConfigError as e:
         return _fail(e)
     world = analyze(folder.config)
     spread = spreads(folder.config) if world.ok else None
     ws = world_spread(folder.config) if world.ok else None
-    text = report.build("Analyze", folder.config, config_dir, world, spread, ws, targets, None, folder.warnings, None)
-    file = _write_report("analyze", text) if reports else None
+    body = report.build("Analyze", folder.config, config_dir, world, spread, ws, targets, None, folder.warnings, None)
+    file = _write_report("analyze", body) if reports else None
     print(report.console("Analyze", world, targets, None, folder.warnings, None, file))
     return 0 if world.ok else 1

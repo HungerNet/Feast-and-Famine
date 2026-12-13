@@ -13,5 +13,5 @@ import java.time.Instant;
  * output and webhooks must not reveal it (the message itself may hint at it only when the server
  * owner wrote destination-specific warnings).
  */
-public record TransitionWarning(String eventId, WorldState state, int phaseIndex, WorldState target, long delayTicks,
+public record TransitionWarning(String eventId, WorldState state, WorldState target, long delayTicks,
                                 Cause cause, String actor, MessageVariant message, Instant at) {}

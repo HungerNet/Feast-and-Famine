@@ -4,14 +4,15 @@
 
 ```
 common/                          loader-independent core (Java 21) + JUnit tests
-  config/      ConfigLoader (the config folder), FafConfig, StateDefinition, Phase, Timing,
-               StateMessages, Settings, WebhookSettings, Units (durations, chances), YamlNode
-  engine/      WorldEngine (ticks, evaluations, phases, pending changes, warnings, reload),
-               Evaluator, StateChange / PhaseChange / TransitionWarning events, EngineListener
+  config/      ConfigLoader (the config folder), FafConfig, Balancing (balancing.yaml),
+               StateDefinition (states/<state>.yaml), Tier, Timing, Settings, WebhookSettings,
+               Units (durations, chances), YamlNode
+  engine/      WorldEngine (ticks, evaluations, tiers, pending changes, warnings, reload),
+               Evaluator, StateChange / TierChange / TransitionWarning events, EngineListener
   state/       WorldState: the six states and which states each can become
   persistence/ PersistedState, StateStore, AtomicJsonFile (atomic write + .bak)
   player/      PlayerSettings (players.json): per-player /faf settings
-  webhook/     WebhookPayloads (schema 2), WebhookPublisher (async, x-webhook-token, retries)
+  webhook/     WebhookPayloads (schema 3), WebhookPublisher (async, x-webhook-token, retries)
   command/     FafCommandHandler: /faf output as FafMessage lines
   display/     DisplayText (placeholders, & colours), MessagePicker (random, no repeats)
 fabric/src/main/java             Fabric mod: lifecycle/food/join mixins, PlayerDisplay,
@@ -23,6 +24,7 @@ autogen/FeastAndFamine/          the shipped config folder: bundled into the jar
                                  by file only when missing; the generator writes into it
 generator/                       the balancing generator (Python): Generate and Analyze modes
 ci/                              boot_test.py (real servers) and its helpers
+.github/workflows/               build-and-test.yml: tests, 5 builds, 5 boot tests, release
 ```
 
 There are five targets, `1.21.1`, `1.21.11`, `26.1.2`, `26.2` and `26.3`, all Fabric. Jars are
@@ -69,15 +71,17 @@ On Windows PowerShell, use `$env:FAF_TARGET="26.3-fabric"; .\gradlew.bat ...`.
 * durations, chances and the evaluation timing distribution;
 * the config folder: every file, error paths with file and key, all-or-nothing reload, and the
   shipped templates (valid, and their messages never expose numbers or machine terms);
-* the engine: evaluations decided only when they happen, phase progression and the sticky final
-  phase, state memory, warning → delay → change, pending changes across restarts, every `/faf
-  state next` path, and no future outcome in `state.json`;
-* atomic persistence with `.bak` fallback, corrupt-file handling, and 1.x saves set aside;
+* the engine: evaluations decided only when they happen, the chance rising with evaluations
+  held, tiers advancing only for Balance and Plenty with a sticky `tier_3`, warning → delay →
+  change, pending changes across restarts, every `/faf state next` path, and no future outcome
+  in `state.json`;
+* atomic persistence with `.bak` fallback, corrupt-file handling, 2.0-dev.1 saves carried over
+  and 1.x saves set aside;
 * per-player settings;
 * command permissions and output, including what players are never shown;
 * webhook payloads, the auth header and retries against a local HTTP server.
 
-To send one real state, phase and warning webhook to any receiver:
+To send one real state, tier and warning webhook to any receiver:
 
 ```bash
 ./gradlew :common:sendTestWebhook -Pfaf.url=http://127.0.0.1:8000/webhook -Pfaf.token=<secret> -Pfaf.id=smp
@@ -89,10 +93,14 @@ To send one real state, phase and warning webhook to any receiver:
 cd generator && python -m unittest discover -s tests
 ```
 
-The tests check the duration and chance grammar, the exact model against a simulation, that
-the targets are met, that state memory is monotonic, that only `evaluation` and `chances` lines
-change, and that a second run is a no-op. They also check hand-written layouts, CRLF files,
-infeasible targets and bad inputs. In VS Code, the "Generator: Tests" Run configuration does
+The tests check:
+
+* the duration and chance grammar;
+* the exact model against a seeded simulation;
+* that the targets are met and state memory holds (later evaluations are likelier to change);
+* that `balancing.yaml` is written whole, a second run is a no-op, and the shipped file is what
+  Generate writes;
+* hand-edited balancing, retired targets, infeasible targets and bad inputs. In VS Code, the "Generator: Tests" Run configuration does
 the same.
 
 ## Runtime validation
@@ -100,20 +108,23 @@ the same.
 `ci/boot_test.py` downloads a real Fabric dedicated server, installs the jar and a small
 test-only helper mod, and boots it twice. On the real console it checks:
 
-* a fresh start in Balance's first phase, with all mixins applied. The helper force-loads
+* a fresh start in Balance, `tier_1`, with all mixins applied. The helper force-loads
   `FoodData`, and `defaultRequire: 1` makes a bad injection target fail right there;
 * the shipped config folder loads without warnings;
-* `/faf state query`, `state set <state> [phase]` (by name and by index, and an off-graph set);
+* `/faf state query`, and `state set <state> [tier]` (by id and by number). It also checks an
+  off-graph set and that famines refuse a tier;
 * `state next query` decides nothing; `state next set` warns first and changes after the delay;
   `state next roll` and `state next clear`; `state advance` is gone;
 * `/faf settings`, `info`, `debug`, `debug evaluate` and `debug webhook`;
 * on 26.x, `FoodData` nutrition and exhaustion follow each state's multipliers;
-* an invalid `settings.yaml` is refused by `/faf reload`, and a valid reload applies new timing;
+* an invalid `settings.yaml` is refused by `/faf reload`, and a valid reload applies new timing
+  (`balancing.yaml` with 1s evaluations);
 * evaluations happen on real server ticks, and `state.json` stores no future outcome;
-* with `--receiver-python`, HungerNet Bot's real webhook app receives the state, phase and
+* with `--receiver-python`, HungerNet Bot's real webhook app receives the state, tier and
   warning webhooks, builds the embeds (the warning does not reveal the destination) and stores
-  the world (`ci/bot_receiver.py`; needs the bot installed in that Python);
-* a restart resumes the exact saved state and phase.
+  the world. This uses `ci/bot_receiver.py`, which turns on the bot's tier and warning posts
+  (off by default) and needs the bot installed in that Python;
+* a restart resumes the exact saved state and its memory (evaluations held, and so the tier).
 
 Build the helper once with a JDK 21 (it needs only the Fabric Loader jar):
 
@@ -127,7 +138,7 @@ Run it for a target:
 
 ```bash
 python ci/boot_test.py --minecraft 26.3 --functional \
-    --jar fabric/versions/26.3-fabric/build/libs/FeastAndFamine-fabric-26.3-2.0-dev.1.jar \
+    --jar fabric/versions/26.3-fabric/build/libs/FeastAndFamine-fabric-26.3-2.0-dev.2.jar \
     --helper ci/boottest-mod/faf-boottest.jar --java /path/to/jdk25/bin/java \
     --workdir boot-server --config autogen/FeastAndFamine \
     [--receiver-python ../HungerBot/Bot/.venv/bin/python --receiver ci/bot_receiver.py]
@@ -142,5 +153,15 @@ embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: "2.0-dev.1"`) and a `run` flag reserved for a
-release pipeline, as in HungerBridge. No CI workflow or publishing is set up yet.
+`version.yaml` holds the version (`version: "2.0-dev.2"`), a `run` flag and a release
+description, as in HungerBridge.
+
+`.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:
+
+* the generator tests and `:common:test`;
+* a build of all five jars;
+* a boot test of each jar on a real server (`ci/boot_test.py --config autogen/FeastAndFamine`).
+
+If everything passes on a push and `run: true`, it publishes a GitHub release `v<version>` with
+the five jars and the description. Set `run: false` to push without releasing, and bump the version
+for each new release: the tag and release are named after it.

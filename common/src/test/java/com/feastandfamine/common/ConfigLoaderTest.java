@@ -1,11 +1,12 @@
 package com.feastandfamine.common;
 
+import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigException;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.MessageVariant;
 import com.feastandfamine.common.config.StateDefinition;
-import com.feastandfamine.common.config.StateMessages;
+import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.config.Timing;
 import com.feastandfamine.common.state.WorldState;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,11 +34,6 @@ class ConfigLoaderTest {
         return assertThrows(ConfigException.class, () -> ConfigLoader.parse(files));
     }
 
-    /** A minimal valid state file with the given phases block. */
-    static String state(String phases) {
-        return "evaluation: 20m\nphases:\n" + phases;
-    }
-
     // --- the shipped templates -----------------------------------------------------------------
 
     @Test
@@ -54,17 +51,25 @@ class ConfigLoaderTest {
         assertTrue(config.prefix().contains("Feast"), config.prefix());
 
         for (WorldState s : WorldState.values()) {
+            Balancing b = config.balancing(s);
+            assertTrue(b.start() > 0, s + " must be able to change");
+            assertTrue(b.max() >= b.start(), s + ": max below start");
+            assertTrue(b.evaluation().maxSeconds() > b.evaluation().minSeconds(), s + ": waits should vary");
+            assertEquals(1.0, b.to().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6, s + " split");
+
             StateDefinition def = config.state(s);
-            assertTrue(def.phases().size() >= 3, s + " has " + def.phases().size() + " phases");
-            assertTrue(def.phases().get(def.lastPhaseIndex()).leaveChance() > 0, s + ": the final phase must be able to leave");
-            assertTrue(def.evaluation().maxSeconds() > def.evaluation().minSeconds(), s + ": waits should vary");
-            StateMessages m = config.messages(s);
-            assertFalse(m.arrival().isEmpty(), s + " arrival");
-            assertFalse(m.join().isEmpty(), s + " join");
-            assertFalse(m.warnings().isEmpty(), s + " warning messages");
-            for (var phase : def.phases()) {
-                if (!phase.silent()) assertTrue(m.phase(phase.id()).size() >= 2, s + "/" + phase.id() + " needs variety");
+            assertEquals(s.hasTiers() ? 3 : 0, def.tiers().size(), s + " tiers");
+            assertFalse(def.arrival().isEmpty(), s + " arrival");
+            assertFalse(def.join().isEmpty(), s + " join");
+            assertFalse(def.warnings().isEmpty(), s + " warning messages");
+            for (Tier t : def.tiers()) {
+                if (t.number() > 1) assertTrue(t.messages().size() >= 2, s + "/" + t.id() + " needs variety");
             }
+        }
+        // Memory: every state grows more likely to change the longer it lasts.
+        for (WorldState s : WorldState.values()) {
+            Balancing b = config.balancing(s);
+            assertTrue(b.rise() > 0 && b.max() > b.start(), s + " has no memory");
         }
     }
 
@@ -74,24 +79,26 @@ class ConfigLoaderTest {
         TestWorld w = new TestWorld(root);
         FafConfig config = ConfigLoader.load(w.config);
         for (WorldState s : WorldState.values()) {
-            StateMessages m = config.messages(s);
-            List<MessageVariant> everything = new java.util.ArrayList<>();
-            everything.addAll(m.arrival());
-            everything.addAll(m.join());
-            everything.addAll(m.warnings());
-            m.phases().values().forEach(everything::addAll);
+            StateDefinition def = config.state(s);
+            List<MessageVariant> everything = new ArrayList<>();
+            everything.addAll(def.arrival());
+            everything.addAll(def.join());
+            everything.addAll(def.warnings());
+            def.warningsToward().values().forEach(everything::addAll);
+            def.tiers().forEach(t -> everything.addAll(t.messages()));
             for (MessageVariant v : everything) {
                 String text = (v.chat() + " " + v.actionbar() + " " + v.title() + " " + v.subtitle()).toLowerCase();
                 // Prose may say "thunder rolls"; what must never appear is a number of the machine.
                 assertFalse(text.matches(".*\\d+(\\.\\d+)?\\s*%.*"), s + ": " + text);
-                assertFalse(text.matches(".*\\b(probability|evaluations?|roll #?\\d+|rolls? left|next roll)\\b.*"), s + ": " + text);
+                assertFalse(text.matches(".*\\b(probability|chance of|evaluations?|roll #?\\d+|rolls? left|next roll|tier_\\d)\\b.*"), s + ": " + text);
                 if (s.isFamine()) {
-                    assertFalse(text.matches(".*\\b(inevitabl\\w*|doomed|certain(ly)?|will (surely )?(fall|worsen|collapse))\\b.*"),
+                    assertFalse(text.matches(".*\\b(inevitabl\\w*|doomed|certain(ly)?|will (surely )?(fall|worsen|collapse|recover|end))\\b.*"),
                             s + " promises its outcome: " + text);
                 }
             }
-            for (String w2 : List.of("{state}", "{phase}")) {
-                assertTrue(m.join().stream().anyMatch(v -> (v.chat() + v.actionbar()).contains(w2)), s + " join shows " + w2);
+            assertTrue(def.join().stream().anyMatch(v -> (v.chat() + v.actionbar()).contains("{state}")), s + " join shows {state}");
+            if (s.hasTiers()) {
+                assertTrue(def.join().stream().anyMatch(v -> v.chat().contains("{tier")), s + " join shows the tier");
             }
         }
     }
@@ -105,6 +112,7 @@ class ConfigLoaderTest {
                 transition-warnings: { enabled: false, delay: { min: 10s, typical: 20s, max: 1m } }
                 permissions: { state-set: 4, flying: 1 }
                 bossbar: { progress: full }
+                display: { prefix: "[F] " }
                 player-defaults: { actionbar: false }
                 colour: blue
                 """));
@@ -114,12 +122,20 @@ class ConfigLoaderTest {
         assertEquals(new Timing(10, 20, 60), c.settings().warningDelay());
         assertEquals(4, c.settings().permissionLevel("state-set"));
         assertEquals(2, c.settings().permissionLevel("state-next"));
-        assertFalse(c.settings().bossbar().showsPhase());
+        assertFalse(c.settings().bossbar().showsProgression());
+        assertEquals("[F] ", c.prefix());
         assertFalse(c.settings().playerDefaults().actionbar());
         assertTrue(c.settings().playerDefaults().joinMessages());
         String warnings = all(c.warnings());
         assertTrue(warnings.contains("colour is not a known setting"), warnings);
         assertTrue(warnings.contains("permissions.flying"), warnings);
+    }
+
+    @Test
+    void theOldBossbarPhaseSettingStillWorks() throws Exception {
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.SETTINGS, "bossbar: { progress: phase }\n"));
+        assertTrue(c.settings().bossbar().showsProgression());
+        assertTrue(all(c.warnings()).contains("bossbar.progress: phase is from 2.0-dev.1"), all(c.warnings()));
     }
 
     @Test
@@ -135,134 +151,157 @@ class ConfigLoaderTest {
         assertTrue(p.contains("persistence.autosave-seconds"), p);
     }
 
+    // --- balancing -----------------------------------------------------------------------------
+
+    @Test
+    void balancingReadsTimingMemoryAndSplit() throws Exception {
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING, TestWorld.quickBalancing(
+                "{ start: 5%, rise: 1.5%, max: 18% }", "{ plenty: 40%, famine_1: 60% }")
+                .replaceFirst("evaluation: 1s", "evaluation: { min: 15m, typical: 20m, max: 25m }")));
+        Balancing b = c.balancing(WorldState.BALANCE);
+        assertEquals(new Timing(900, 1_200, 1_500), b.evaluation());
+        assertEquals(0.05, b.start(), 1e-12);
+        assertEquals(0.015, b.rise(), 1e-12);
+        assertEquals(0.18, b.max(), 1e-12);
+        assertEquals(0.40, b.to().get(WorldState.PLENTY), 1e-12);
+        assertEquals(0.08, b.chance(2), 1e-12);
+        assertEquals(1.0, c.balancing(WorldState.PLENTY).to().get(WorldState.BALANCE), 1e-12,
+                "a state with one way out needs no split");
+        assertEquals(1.0, c.balancing(WorldState.PLENTY).max(), 1e-12, "max defaults to 100%");
+    }
+
+    @Test
+    void balancingErrorsAreSpecific() {
+        String text = """
+                balance:
+                  evaluation: { min: 0s, typical: 1m, max: 2m }
+                  change: { start: 30%, max: 20% }
+                  to: { plenty: 60%, famine_1: 50% }
+                plenty:
+                  change: { start: 5% }
+                famine_1:
+                  evaluation: 10m
+                  change: { rise: 1% }
+                  to: { blight: 100% }
+                famine_2:
+                  evaluation: 10m
+                  change: { start: 5% }
+                famine_3:
+                  evaluation: 10m
+                  change: { start: "lots" }
+                  to: { balance: 50%, blight: 50% }
+                """;
+        String p = all(fails(Map.of(ConfigLoader.BALANCING, text)).problems());
+        assertTrue(p.contains("balancing.yaml: balance.evaluation.min must be at least 1s"), p);
+        assertTrue(p.contains("balance.change.start is more than max (20%)"), p);
+        assertTrue(p.contains("balance.to adds up to 110%"), p);
+        assertTrue(p.contains("plenty.evaluation is required"), p);
+        assertTrue(p.contains("famine_1.change.start is required"), p);
+        assertTrue(p.contains("famine_1.to.blight is not allowed: Famine I can only change to"), p);
+        assertTrue(p.contains("famine_2.to is required"), p);
+        assertTrue(p.contains("famine_3.change.start must be a percentage"), p);
+        assertTrue(p.contains("blight is missing"), p);
+    }
+
+    @Test
+    void aStateThatNeverChangesIsWarnedAbout() throws Exception {
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING,
+                TestWorld.quickBalancing("{ start: 0% }", "{ plenty: 50%, famine_1: 50% }") + "drought: {}\n"));
+        String w = all(c.warnings());
+        assertTrue(w.contains("balancing.yaml: balance: the chance of change is always 0%"), w);
+        assertTrue(w.contains("drought is not a known setting"), w);
+    }
+
     // --- states --------------------------------------------------------------------------------
 
     @Test
-    void phasesAreFirstClassAndUnlimited() throws Exception {
-        StringBuilder phases = new StringBuilder();
-        for (int i = 0; i < 12; i++) phases.append("  - id: p").append(i).append("\n    chances: { famine_1: 1% }\n");
-        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.stateFile(WorldState.BALANCE), state(phases.toString())
-                + "  - id: last-word\n    name: \"Last Word\"\n    chances: { plenty: 10%, famine_1: 12.5% }\n"
-                + "    evaluation: { min: 1m, typical: 2m, max: 4m }\n    silent: true\n    repeat: true\n"));
-        StateDefinition b = c.state(WorldState.BALANCE);
-        assertEquals(13, b.phases().size());
-        assertEquals(12, b.lastPhaseIndex());
-        assertEquals("P3", b.phase(3).name(), "names default to the id in title case");
-        assertEquals(new Timing(1_200, 1_200, 1_200), b.evaluationTiming(0));
-        assertEquals(new Timing(60, 120, 240), b.evaluationTiming(12), "a phase may override the timing");
-        assertEquals(0.225, b.phase(12).leaveChance(), 1e-12);
-        assertTrue(b.phase(12).silent());
-        assertTrue(b.phase(12).repeat());
-        assertEquals(b.phase(12), b.phase(99), "an out-of-range index is the final phase");
+    void tiersAreExactlyThreeAndOnlyPresentation() throws Exception {
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.stateFile(WorldState.PLENTY), """
+                name: "Plenty"
+                color: "&a"
+                tiers:
+                  tier_1: { name: "Young" }
+                  tier_3: { name: "Old Harvest", color: "&e", messages: ["a", "b"] }
+                """));
+        StateDefinition p = c.state(WorldState.PLENTY);
+        assertEquals(3, p.tiers().size());
+        assertEquals("Young", p.tier(1).orElseThrow().name());
+        assertEquals("&a", p.tier(1).orElseThrow().color(), "a tier's colour defaults to the state's");
+        assertEquals("Aging", p.tier(2).orElseThrow().name(), "a missing tier gets a default name");
+        assertEquals(2, p.tier(3).orElseThrow().messages().size());
+        assertEquals("tier_3", p.tierForHeld(0 + 2).orElseThrow().id());
+        assertEquals("tier_3", p.tierForHeld(99).orElseThrow().id(), "tier_3 is sticky");
 
-        assertEquals(Optional.of(12), b.findPhase("last-word"));
-        assertEquals(Optional.of(12), b.findPhase("Last Word"));
-        assertEquals(Optional.of(12), b.findPhase("LAST_WORD"));
-        assertEquals(Optional.of(12), b.findPhase("12"));
-        assertEquals(Optional.of(0), b.findPhase("0"));
-        assertEquals(Optional.empty(), b.findPhase("13"));
-        assertEquals(Optional.empty(), b.findPhase("nowhere"));
+        assertEquals(Optional.of(3), Tier.find(p.tiers(), "tier_3"));
+        assertEquals(Optional.of(3), Tier.find(p.tiers(), "3"));
+        assertEquals(Optional.of(3), Tier.find(p.tiers(), "old harvest"));
+        assertEquals(Optional.of(2), Tier.find(p.tiers(), "TIER2"));
+        assertEquals(Optional.empty(), Tier.find(p.tiers(), "4"));
+        assertEquals(Optional.empty(), Tier.find(p.tiers(), "nowhere"));
+
+        assertTrue(c.state(WorldState.FAMINE_1).tiers().isEmpty());
+        assertTrue(c.state(WorldState.BLIGHT).tier(1).isEmpty());
     }
 
     @Test
     void stateErrorsAreSpecific() {
         Map<String, String> files = new HashMap<>();
-        files.put(ConfigLoader.stateFile(WorldState.BALANCE), state("""
-                  - id: settled
-                    chances: { blight: 5% }
-                  - id: settled
-                  - id: Bad Id
-                  - id: crowded
-                    chances: { plenty: 60%, famine_1: 50% }
-                  - id: bare
-                    chances: { plenty: 5 }
-                  - id: timed
-                    evaluation: { min: 0s, typical: 1m, max: 2m }
-                """));
-        files.put(ConfigLoader.stateFile(WorldState.PLENTY), "phases:\n  - id: only\n");
-        files.put(ConfigLoader.stateFile(WorldState.FAMINE_1), "evaluation: 10m\n");
-        files.put(ConfigLoader.stateFile(WorldState.FAMINE_2), "evaluation: 10\nphases: []\n");
+        files.put(ConfigLoader.stateFile(WorldState.BALANCE), """
+                tiers:
+                  tier_4: { name: "Ancient" }
+                arrival: [ 5 ]
+                warning:
+                  toward: { drought: "z" }
+                  messages: { chat: "x", shout: "y" }
+                """);
+        files.put(ConfigLoader.stateFile(WorldState.FAMINE_2), "tiers: { tier_1: { name: \"Lean\" } }\n");
+        files.put(ConfigLoader.stateFile(WorldState.BLIGHT), "tiers: {}\n");
         String p = all(fails(files).problems());
-        assertTrue(p.contains("states/balance.yaml: phases[0].chances.blight is not allowed: Balance cannot change to Blight "
-                + "(it can change to"), p);
-        assertTrue(p.contains("phases[1].id is used by another phase of this state: settled"), p);
-        assertTrue(p.contains("phases[2].id must be 1-32 lowercase letters"), p);
-        assertTrue(p.contains("phases[3].chances add up to 110%"), p);
-        assertTrue(p.contains("phases[4].chances.plenty must be a percentage"), p);
-        assertTrue(p.contains("phases[5].evaluation.min must be at least 1s"), p);
-        assertTrue(p.contains("states/plenty.yaml: evaluation is required"), p);
-        assertTrue(p.contains("states/famine_1.yaml: phases is required"), p);
-        assertTrue(p.contains("states/famine_2.yaml: evaluation"), p);
-        assertTrue(p.contains("states/famine_2.yaml: phases must contain at least one phase"), p);
+        assertTrue(p.contains("states/balance.yaml: tiers.tier_4 is not a tier: Balance has exactly tier_1, tier_2 and tier_3"), p);
+        assertTrue(p.contains("arrival[0] must be text or a mapping"), p);
+        assertTrue(p.contains("warning.toward.drought is not a state"), p);
+        assertTrue(p.contains("warning.messages.shout is not a message channel"), p);
+        assertTrue(p.contains("states/famine_2.yaml: tiers is not used: Famine II has no tiers (a famine's progression is its severity"), p);
+        assertTrue(p.contains("states/blight.yaml: tiers is not used: Blight has no tiers (Blight stands alone)"), p);
     }
-
-    @Test
-    void stuckStatesAreWarnedAbout() throws Exception {
-        FafConfig c = ConfigLoader.parse(Map.of(
-                ConfigLoader.stateFile(WorldState.BALANCE), state("  - id: a\n  - id: b\n"),
-                ConfigLoader.stateFile(WorldState.PLENTY), state("  - id: a\n    chances: { balance: 5% }\n  - id: b\n")));
-        String w = all(c.warnings());
-        assertTrue(w.contains("states/balance.yaml: no phase has a chance to change"), w);
-        assertTrue(w.contains("states/plenty.yaml: the final phase (b) has no chance to change"), w);
-    }
-
-    // --- messages ------------------------------------------------------------------------------
 
     @Test
     void messagesSupportVariantsChannelsAndPerDestinationWarnings() throws Exception {
-        FafConfig c = ConfigLoader.parse(Map.of(
-                ConfigLoader.stateFile(WorldState.BALANCE), state("  - id: one\n    chances: { famine_1: 5% }\n  - id: quiet\n    silent: true\n"),
-                ConfigLoader.messagesFile(WorldState.BALANCE), """
-                        arrival:
-                          - { chat: "{prefix}Back.", title: "&aBalance", subtitle: "calm", sound: { id: "minecraft:block.note_block.chime", pitch: 1.5 } }
-                          - "{prefix}Back again."
-                        join: "{prefix}Hello"
-                        phases:
-                          one: ["a", "b", { actionbar: "c" }]
-                        warning:
-                          messages: "{prefix}Change."
-                          sound: { id: "minecraft:block.bell.resonate" }
-                          toward:
-                            famine_1: "{prefix}Lean times ahead."
-                        """));
-        StateMessages m = c.messages(WorldState.BALANCE);
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.stateFile(WorldState.BALANCE), """
+                arrival:
+                  - { chat: "{prefix}Back.", title: "&aBalance", subtitle: "calm", sound: { id: "minecraft:block.note_block.chime", pitch: 1.5 } }
+                  - "{prefix}Back again."
+                join: "{prefix}Hello"
+                tiers:
+                  tier_2: { messages: ["a", "b", { actionbar: "c" }] }
+                warning:
+                  messages: "{prefix}Change."
+                  sound: { id: "minecraft:block.bell.resonate" }
+                  toward:
+                    famine_1: "{prefix}Lean times ahead."
+                bossbar: { text: "{state}", pending: "{state} changing", color: green, overlay: notched_6 }
+                """));
+        StateDefinition m = c.state(WorldState.BALANCE);
         assertEquals(2, m.arrival().size());
         assertEquals("&aBalance", m.arrival().get(0).title());
         assertEquals(1.5f, m.arrival().get(0).sound().pitch());
         assertEquals("{prefix}Back again.", m.arrival().get(1).chat());
-        assertEquals(3, m.phase("one").size());
-        assertEquals("c", m.phase("one").get(2).actionbar());
-        assertEquals(List.of(), m.phase("quiet"));
+        assertEquals(3, m.tier(2).orElseThrow().messages().size());
+        assertEquals("c", m.tier(2).orElseThrow().messages().get(2).actionbar());
+        assertEquals(List.of(), m.tier(1).orElseThrow().messages());
         assertEquals("{prefix}Lean times ahead.", m.warningsFor(WorldState.FAMINE_1).get(0).chat());
         assertEquals("{prefix}Change.", m.warningsFor(WorldState.PLENTY).get(0).chat(), "other destinations use the general warnings");
         assertEquals("minecraft:block.bell.resonate", m.warningSound().id());
-        assertFalse(all(c.warnings()).contains("phases.quiet has no messages"), "a silent phase needs no messages");
-    }
-
-    @Test
-    void messageErrorsAreSpecific() {
-        ConfigException e = fails(Map.of(
-                ConfigLoader.stateFile(WorldState.BALANCE), state("  - id: one\n    chances: { famine_1: 5% }\n"),
-                ConfigLoader.messagesFile(WorldState.BALANCE), """
-                        phases:
-                          two: "nope"
-                          one: { chat: "x", shout: "y" }
-                        warning:
-                          toward: { drought: "z" }
-                        arrival: [ 5 ]
-                        """));
-        String p = all(e.problems());
-        assertTrue(p.contains("messages/balance.yaml: phases.two is not a phase of Balance (phases: one)"), p);
-        assertTrue(p.contains("phases.one.shout is not a message channel"), p);
-        assertTrue(p.contains("warning.toward.drought is not a state"), p);
-        assertTrue(p.contains("arrival[0] must be text or a mapping"), p);
+        assertEquals("{state} changing", m.bossbarPending());
+        assertEquals("green", m.bossbarColor());
+        assertEquals("notched_6", m.bossbarOverlay());
     }
 
     @Test
     void unquotedBracesGiveAHelpfulYamlError() throws Exception {
-        TestWorld w = new TestWorld(root).write(ConfigLoader.messagesFile(WorldState.PLENTY), "arrival: {prefix} Plenty!\n");
+        TestWorld w = new TestWorld(root).write(ConfigLoader.stateFile(WorldState.PLENTY), "arrival: {prefix} Plenty!\n");
         ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
-        assertTrue(all(e.problems()).contains("messages/plenty.yaml: is not valid YAML (text that starts with { or & must be in \"quotes\")"),
+        assertTrue(all(e.problems()).contains("states/plenty.yaml: is not valid YAML (text that starts with { or & must be in \"quotes\")"),
                 all(e.problems()));
     }
 
@@ -271,13 +310,29 @@ class ConfigLoaderTest {
     @Test
     void missingFilesAndLegacyFilesAreWarnings() throws Exception {
         TestWorld w = new TestWorld(root);
-        Files.delete(w.config.resolve(ConfigLoader.messagesFile(WorldState.BLIGHT)));
+        Files.delete(w.config.resolve(ConfigLoader.stateFile(WorldState.BLIGHT)));
         Files.writeString(w.config.resolve("config.yaml"), "states: {}\n");
         FafConfig c = ConfigLoader.load(w.config);
         String warnings = all(c.warnings());
-        assertTrue(warnings.contains("messages/blight.yaml is missing"), warnings);
+        assertTrue(warnings.contains("states/blight.yaml is missing"), warnings);
         assertTrue(warnings.contains("config.yaml is from Feast and Famine 1.x"), warnings);
-        assertEquals(List.of(), c.messages(WorldState.BLIGHT).arrival());
+        assertEquals(List.of(), c.state(WorldState.BLIGHT).arrival());
+    }
+
+    @Test
+    void aPhaseFolderFrom2Dev1IsMovedAsideNotDeleted() throws Exception {
+        Path dir = root.resolve("config");
+        Files.createDirectories(dir.resolve("states"));
+        Files.createDirectories(dir.resolve("messages"));
+        Files.writeString(dir.resolve("states/balance.yaml"), "evaluation: 20m\nphases:\n  - id: settled\n");
+        Files.writeString(dir.resolve("messages/balance.yaml"), "arrival: \"kept\"\n");
+        List<String> created = ConfigLoader.seed(dir, null);
+        assertTrue(created.contains("states/balance.yaml"), created.toString());
+        assertTrue(Files.exists(dir.resolve("states.2.0-dev.1/balance.yaml")));
+        assertEquals("arrival: \"kept\"\n", Files.readString(dir.resolve("messages.2.0-dev.1/balance.yaml")));
+        assertFalse(Files.exists(dir.resolve("messages")));
+        assertFalse(Files.readString(dir.resolve("states/balance.yaml")).contains("phases:"));
+        assertEquals(List.of(), ConfigLoader.load(dir).warnings(), "the new defaults load cleanly");
     }
 
     @Test
@@ -300,7 +355,7 @@ class ConfigLoaderTest {
                 """));
         assertEquals(1, c.webhooks().endpoints().size());
         assertTrue(c.webhooks().endpoints().get(0).accepts("faf_state_changed"));
-        assertFalse(c.webhooks().endpoints().get(0).accepts("faf_phase_changed"));
+        assertFalse(c.webhooks().endpoints().get(0).accepts("faf_tier_changed"));
         String w = all(c.warnings());
         assertTrue(w.contains("endpoints[0].token is not set"), w);
         assertTrue(w.contains("endpoints[1].url is not an http(s) URL"), w);
@@ -310,8 +365,9 @@ class ConfigLoaderTest {
     void defaultsAreNeutral() {
         FafConfig c = ConfigLoader.defaults();
         for (WorldState s : WorldState.values()) {
-            assertEquals(0, c.state(s).phase(0).leaveChance(), 1e-12);
+            assertEquals(0, c.balancing(s).chance(100), 1e-12);
             assertEquals(1.0, c.state(s).effects().exhaustionMultiplier());
+            assertEquals(s.hasTiers() ? 3 : 0, c.state(s).tiers().size());
         }
     }
 }

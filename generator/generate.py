@@ -1,9 +1,8 @@
 """Generate Mode: press Run.
 
-Reads targets.yaml, solves the evaluation timing and phase chances that meet it, writes them into
-the configuration folder it names (by default the mod's shipped defaults, ../autogen/FeastAndFamine)
-and writes reports/generate.md. Only each state's `evaluation` and each phase's `chances` change;
-comments, phases, messages and effects stay as you wrote them.
+Reads targets.yaml, solves the timing and chances that meet it, writes balancing.yaml into the
+configuration folder it names (by default the mod's shipped defaults, ../autogen/FeastAndFamine)
+and writes reports/generate.md. Only balancing.yaml is written; it is replaced whole.
 """
 import sys
 from pathlib import Path

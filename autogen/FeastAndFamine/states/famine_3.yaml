@@ -1,23 +1,39 @@
-# Famine III: how this state BEHAVES. (What it says is in messages/famine_3.yaml.)
-# Every key is explained in states/balance.yaml.
-# Famine III can recover to balance or collapse into blight: both stay possible in every phase.
+# Famine III: what this state is like. (How often it changes, and how it splits between recovery
+# and Blight, is in balancing.yaml.) Every key and the message format are explained in
+# states/balance.yaml.
+#
+# Famines have no tiers: their progression is their severity. Famine III can still recover.
+# These messages describe how much is at stake, not how it ends.
 
 name: "Famine III"
 color: "&c"
 
-evaluation: { min: 7m 41s, typical: 10m 59s, max: 14m 17s }
+arrival:
+  - chat: "{prefix}&cStarvation spreads. The famine reaches {state}&c."
+    title: "{state}"
+    subtitle: "&7Every meal counts"
+    sound: { id: "minecraft:entity.wither.ambient", volume: 0.6, pitch: 1.0 }
+  - chat: "{prefix}&cThe weak are fed first and the strong go without. The famine reaches {state}&c."
+    title: "{state}"
+    subtitle: "&7Every meal counts"
+    sound: { id: "minecraft:entity.wither.ambient", volume: 0.6, pitch: 1.0 }
 
-phases:
-  - id: starving
-    name: "Starving"
-    chances: { balance: 7.6%, blight: 9.8% }
-  - id: haggard
-    name: "Haggard"
-    chances: { balance: 9.9%, blight: 12.7% }
-  - id: knifes-edge
-    name: "Knife's Edge"
-    chances: { balance: 12.9%, blight: 16.5% }
-    repeat: true
+join:
+  - "{prefix}&7The world has suffered {state}&7 for {age}. It stands on a knife's edge between relief and ruin."
+  - "{prefix}&7{state}&7 has lasted {age}. A few green shoots, a few more graves; the land could go either way."
+
+warning:
+  messages:
+    - { chat: "{prefix}&cThe ground trembles. The famine is about to turn.", actionbar: "&cThe famine is about to turn" }
+    - { chat: "{prefix}&cAn eerie stillness settles. Whatever comes next, it comes soon.", actionbar: "&cWhatever comes next, it comes soon" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.9, pitch: 0.7 }
+  toward: {}
+
+bossbar:
+  text: "{state}"
+  pending: "{state} &8· &cThe famine is turning"
+  color: red
+  overlay: notched_12
 
 effects:
   exhaustion-multiplier: 1.6
@@ -27,5 +43,3 @@ effects:
   regeneration-multiplier: 0.5
   potion-effects:
     - { effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }
-
-bossbar: { color: red, overlay: notched_12 }

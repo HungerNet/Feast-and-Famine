@@ -1,8 +1,9 @@
 """Analyze Mode: press Run.
 
 Reads the configuration folder as it is (the one named in targets.yaml, by default the mod's
-shipped defaults) and writes reports/analyze.md: how long each state lasts, how far through its
-phases a visit gets, how often the world reaches Blight. Changes nothing.
+shipped defaults) and writes reports/analyze.md: how long each state lasts, how its chance of
+change rises with age, how old Balance and Plenty visits get, how often the world reaches Blight.
+Changes nothing.
 """
 import sys
 from pathlib import Path

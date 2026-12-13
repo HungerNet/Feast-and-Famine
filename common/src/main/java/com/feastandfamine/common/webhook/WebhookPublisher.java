@@ -3,8 +3,8 @@ package com.feastandfamine.common.webhook;
 import com.feastandfamine.common.Logger;
 import com.feastandfamine.common.config.WebhookSettings;
 import com.feastandfamine.common.engine.EngineListener;
-import com.feastandfamine.common.engine.PhaseChange;
 import com.feastandfamine.common.engine.StateChange;
+import com.feastandfamine.common.engine.TierChange;
 import com.feastandfamine.common.engine.TransitionWarning;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.google.gson.Gson;
@@ -29,9 +29,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code hungercore.webhook.WebhookClient} sends and {@code hungercore.webhook.WebhookServer}
  * (used by HungerNet Bot) authenticates.
  *
- * <p>Events: {@code faf_state_changed} (sent once the new state's first phase is known, so it
- * carries the same phase line players saw), {@code faf_phase_changed} (later phase changes,
- * including silent ones, flagged), {@code faf_transition_warning} and {@code faf_webhook_test}.
+ * <p>Events: {@code faf_state_changed}, {@code faf_tier_changed} (Balance and Plenty aging; at
+ * most two per visit), {@code faf_transition_warning} and {@code faf_webhook_test}.
  *
  * <p>Bodies are built on the server thread; delivery runs on one daemon thread with bounded
  * retries. Delivery is at-least-once and best-effort; receivers can de-duplicate by {@code event_id}.
@@ -50,7 +49,6 @@ public final class WebhookPublisher implements EngineListener {
 
     private volatile WebhookSettings settings;
     private volatile boolean debug;
-    private StateChange pendingStateChange;
     private final AtomicLong delivered = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
     private final AtomicReference<String> lastResult = new AtomicReference<>("none yet");
@@ -82,23 +80,16 @@ public final class WebhookPublisher implements EngineListener {
 
     @Override
     public void onStateEntered(StateChange change) {
-        // Sent together with the arrival phase (onPhaseEntered follows immediately).
-        pendingStateChange = change;
+        WebhookSettings s = settings;
+        if (!s.enabled()) return;
+        publish(WebhookPayloads.STATE_CHANGED, WebhookPayloads.stateChanged(engine, change, s.serverId(), info));
     }
 
     @Override
-    public void onPhaseEntered(PhaseChange change) {
+    public void onTierChanged(TierChange change) {
         WebhookSettings s = settings;
-        if (change.arrival()) {
-            StateChange stateChange = pendingStateChange;
-            pendingStateChange = null;
-            if (s.enabled() && stateChange != null) {
-                publish(WebhookPayloads.STATE_CHANGED, WebhookPayloads.stateChanged(engine, stateChange, change, s.serverId(), info));
-            }
-            return;
-        }
         if (!s.enabled()) return;
-        publish(WebhookPayloads.PHASE_CHANGED, WebhookPayloads.phaseChanged(engine, change, s.serverId(), info));
+        publish(WebhookPayloads.TIER_CHANGED, WebhookPayloads.tierChanged(engine, change, s.serverId(), info));
     }
 
     @Override

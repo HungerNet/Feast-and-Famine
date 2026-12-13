@@ -2,83 +2,88 @@ package com.feastandfamine.common.config;
 
 import com.feastandfamine.common.state.WorldState;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * How one state behaves ({@code states/<state>.yaml}): its name, gameplay effects, evaluation
- * timing, transition-warning delay and its ordered phases.
+ * What one state is ({@code states/<state>.yaml}): its name and colour, its gameplay effects, its
+ * boss bar, everything it says to players, and (Balance and Plenty only) its three age tiers.
+ * How it moves between states is in {@link Balancing}.
  *
- * @param evaluation    time between evaluations (a phase may override it)
- * @param warningDelay  delay between a transition warning and the change, or null to use
- *                      {@code settings.yaml}'s default
+ * <p>Message lists hold variants; one is picked at random each time (never the same one twice in
+ * a row).
+ *
+ * @param tiers          exactly three for Balance and Plenty, none for the other states
+ * @param arrival        said when the world enters this state
+ * @param join           said to a player who joins while this state lasts
+ * @param bossbarText    boss bar text
+ * @param bossbarPending boss bar text while a decided change is pending (empty: use {@code bossbarText})
+ * @param warnings       transition warnings: a change has been decided and comes soon
+ * @param warningSound   played with a warning that has no sound of its own
+ * @param warningsToward optional destination-specific warnings, used instead of {@code warnings}
  */
-public record StateDefinition(WorldState state, String name, String color, Timing evaluation, Timing warningDelay,
-                              List<Phase> phases, Effects effects, String bossbarColor, String bossbarOverlay) {
+public record StateDefinition(WorldState state, String name, String color, Effects effects,
+                              String bossbarColor, String bossbarOverlay, String bossbarText, String bossbarPending,
+                              List<Tier> tiers, List<MessageVariant> arrival, List<MessageVariant> join,
+                              List<MessageVariant> warnings, Sound warningSound,
+                              Map<WorldState, List<MessageVariant>> warningsToward) {
+
+    public static final String DEFAULT_BOSSBAR_TEXT = "{state}";
+    public static final String DEFAULT_TIERED_BOSSBAR_TEXT = "{state} &8· {tier}";
 
     public StateDefinition {
-        phases = List.copyOf(phases);
-        if (phases.isEmpty()) throw new IllegalArgumentException("a state needs at least one phase");
+        tiers = List.copyOf(tiers);
+        if (state.hasTiers() ? tiers.size() != Tier.COUNT : !tiers.isEmpty()) {
+            throw new IllegalArgumentException(state.defaultName() + " must have " + (state.hasTiers() ? "3 tiers" : "no tiers"));
+        }
+        arrival = List.copyOf(arrival);
+        join = List.copyOf(join);
+        warnings = List.copyOf(warnings);
+        EnumMap<WorldState, List<MessageVariant>> toward = new EnumMap<>(WorldState.class);
+        toward.putAll(warningsToward);
+        warningsToward = Collections.unmodifiableMap(toward);
     }
 
-    /** Neutral definition used when the file is missing: one phase that never changes on its own. */
+    /** Neutral definition used when the file is missing: default names, no messages, no effects. */
     static StateDefinition fallback(WorldState state) {
-        return new StateDefinition(state, state.defaultName(), "&f", new Timing(1_200, 1_200, 1_200), null,
-                List.of(new Phase("steady", "Steady", java.util.Map.of(), null, true, false)),
-                Effects.NEUTRAL, "white", "progress");
+        return new StateDefinition(state, state.defaultName(), "&f", Effects.NEUTRAL, "white", "progress",
+                state.hasTiers() ? DEFAULT_TIERED_BOSSBAR_TEXT : DEFAULT_BOSSBAR_TEXT, "",
+                fallbackTiers(state, "&f"), List.of(), List.of(), List.of(), Sound.NONE, Map.of());
+    }
+
+    static List<Tier> fallbackTiers(WorldState state, String color) {
+        if (!state.hasTiers()) return List.of();
+        List<Tier> tiers = new ArrayList<>();
+        for (int n = 1; n <= Tier.COUNT; n++) tiers.add(Tier.fallback(n, color));
+        return tiers;
     }
 
     public String coloredName() {
         return color + name;
     }
 
-    public int lastPhaseIndex() {
-        return phases.size() - 1;
+    public boolean hasTiers() {
+        return !tiers.isEmpty();
     }
 
-    public Phase phase(int index) {
-        return phases.get(Math.max(0, Math.min(index, lastPhaseIndex())));
+    /** Tier {@code number} (1-3), or empty for a state without tiers. */
+    public Optional<Tier> tier(int number) {
+        if (tiers.isEmpty()) return Optional.empty();
+        return Optional.of(tiers.get(Math.max(1, Math.min(Tier.COUNT, number)) - 1));
     }
 
-    /** Timing of evaluations in the given phase: the phase override, else the state's. */
-    public Timing evaluationTiming(int phaseIndex) {
-        Timing override = phase(phaseIndex).evaluation();
-        return override != null ? override : evaluation;
+    /** The tier a state is in after holding {@code held} evaluations, or empty for a state without tiers. */
+    public Optional<Tier> tierForHeld(long held) {
+        return tier(Tier.numberForHeld(held));
     }
 
-    /** Index of the phase with this id, if any. */
-    public Optional<Integer> indexOfId(String id) {
-        if (id == null) return Optional.empty();
-        for (int i = 0; i < phases.size(); i++) {
-            if (phases.get(i).id().equals(id)) return Optional.of(i);
-        }
-        return Optional.empty();
-    }
-
-    /**
-     * Resolves a phase reference typed by an admin: a 0-based index ({@code 2}), a phase id
-     * ({@code crossroads}) or a display name ({@code "Crossroads"}), case-insensitively.
-     */
-    public Optional<Integer> findPhase(String reference) {
-        if (reference == null || reference.isBlank()) return Optional.empty();
-        String ref = reference.trim();
-        if (ref.chars().allMatch(Character::isDigit)) {
-            try {
-                int index = Integer.parseInt(ref);
-                return index <= lastPhaseIndex() ? Optional.of(index) : Optional.empty();
-            } catch (NumberFormatException e) {
-                return Optional.empty();
-            }
-        }
-        String key = normalize(ref);
-        for (int i = 0; i < phases.size(); i++) {
-            if (normalize(phases.get(i).id()).equals(key) || normalize(phases.get(i).name()).equals(key)) return Optional.of(i);
-        }
-        return Optional.empty();
-    }
-
-    private static String normalize(String s) {
-        return s.toLowerCase(Locale.ROOT).replace('-', '_').replace(' ', '_').replace("'", "");
+    /** The warnings to choose from for a change toward {@code destination}. */
+    public List<MessageVariant> warningsFor(WorldState destination) {
+        List<MessageVariant> specific = warningsToward.get(destination);
+        return specific != null && !specific.isEmpty() ? specific : warnings;
     }
 }

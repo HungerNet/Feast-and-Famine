@@ -1,53 +1,83 @@
-# Balance: how this state BEHAVES. (What it says is in messages/balance.yaml.)
+# Balance: what this state is like. (How often it changes, and to what, is in balancing.yaml.)
 #
-# How the world moves
-#   Every so often (see evaluation) the world reconsiders. It looks at the chances of its
-#   current phase and decides there and then; nothing is decided in advance.
-#     - If it stays, it moves on to its next phase. The final phase is kept until the state ends.
-#     - If it changes, players are warned first and the change follows after a short delay.
-#   Later phases have higher chances, so the longer a state lasts, the likelier a change becomes.
+# Every key in a state file
+#   name, color   what players see; color is an & code (&f white, &a green, &e yellow, &c red ...)
+#   tiers         Balance and Plenty only: how old the state feels (see below)
+#   arrival       said when the world enters this state
+#   join          said to a player who joins while this state lasts
+#   warning       messages: a change has been decided and comes soon. These are only ever sent
+#                           for a real change, but they should not give away where it leads.
+#                 sound:    played with a warning that has no sound of its own
+#                 toward:   optional warnings for one destination only, e.g. famine_1: [ "..." ];
+#                           use them only if you WANT players to sense what is coming
+#   bossbar       text, and pending (shown while a change is coming; "" = use text);
+#                 color: pink | blue | red | green | yellow | purple | white;
+#                 overlay: progress | notched_6 | notched_10 | notched_12 | notched_20
+#   effects       what the state does to hunger (see below)
 #
-# evaluation          time between evaluations: never shorter than min or longer than max,
-#                     usually close to typical. Durations need units: 90s, 20m, 1h 30m.
-# transition-warning  optional: delay between the warning and the change (default: settings.yaml)
-# phases              in order; add, remove or rename as many as you like
-#   id                stable identifier (lowercase, digits, - or _), used by messages/ and commands
-#   name              what players see
-#   chances           chance per evaluation of changing to each state (percentages);
-#                     whatever is left over is the chance of staying. Balance can change to
-#                     plenty or famine_1.
-#   evaluation        optional: timing for this phase only
-#   silent            true: no message when the world enters this phase
-#   repeat            true: announce this phase again each time the world stays in it (final phase)
-# effects             gameplay effects while the state lasts (see below)
-# bossbar             color: pink | blue | red | green | yellow | purple | white
-#                     overlay: progress | notched_6 | notched_10 | notched_12 | notched_20
+# Messages
+#   A message is text (shown in chat) or a mapping with any of
+#     chat, actionbar, title, subtitle, sound: { id: <sound id>, volume: <0-10>, pitch: <0-2> }
+#   A list means "pick one at random each time" (never the same one twice in a row).
+#   Always put text in "quotes": text that starts with { or & is not valid YAML otherwise.
+#   Placeholders: {prefix} {state} {state_plain} {tier} {tier_plain} {age} {player}
+#   {previous_state} {stage}, and the ids {state_id} {tier_id}. {tier} is empty in states
+#   without tiers. Colour codes: &0-&9 &a-&f, &l bold, &o italic, &r reset, && a literal &.
 #
-# The generator (generator/generate.py) rewrites the evaluation and chances lines to meet its
-# balancing targets. Everything else here is yours, and it keeps your phases and comments.
+# Tiers (Balance and Plenty only)
+#   A state begins in tier_1 and grows one tier older each time the world reconsiders and keeps
+#   it: tier_1, then tier_2, then tier_3, which lasts until the state ends. There are always
+#   exactly these three. They change only what players see and hear, never how the world
+#   behaves, so name them however suits your server ("Young, Aging, Old" works as well).
+#     name, color   shown by {tier}
+#     messages      said when the state enters that tier (tier_1: as the state begins, after
+#                   the arrival message; leave it empty to let the arrival speak alone)
 
 name: "Balance"
 color: "&f"
 
-evaluation: { min: 22m 22s, typical: 29m 50s, max: 37m 18s }
-
-phases:
-  - id: settled
+tiers:
+  tier_1:
     name: "Settled"
-    chances: { plenty: 2.9%, famine_1: 4.3% }
-  - id: stable
-    name: "Stable"
-    chances: { plenty: 3.9%, famine_1: 5.8% }
-  - id: restless
+    color: "&f"
+    messages: []
+  tier_2:
     name: "Restless"
-    chances: { plenty: 5.2%, famine_1: 7.9% }
-  - id: uncertain
-    name: "Uncertain"
-    chances: { plenty: 7.1%, famine_1: 10.6% }
-  - id: crossroads
+    color: "&7"
+    messages:
+      - "{prefix}&7The weather is hard to read. Farmers glance at the sky more often."
+      - "{prefix}&7Prices waver at the market, and nobody can say why."
+      - "{prefix}&7Old-timers say the land has grown restless."
+  tier_3:
     name: "Crossroads"
-    chances: { plenty: 9.6%, famine_1: 14.3% }
-    repeat: true
+    color: "&e"
+    messages:
+      - "{prefix}&eThe calm has worn thin. The realm stands at a crossroads."
+      - "{prefix}&eSome expect a rich harvest. Others are hoarding. Both are guessing."
+      - "{prefix}&eThe old equilibrium feels fragile, and no one can say which way it will tip."
+
+arrival:
+  chat: "{prefix}&fThe seasons settle into an ordinary rhythm. The world is in {state}&f."
+  title: "{state}"
+  subtitle: "&7The land is at peace"
+  sound: { id: "minecraft:block.note_block.chime", volume: 1.0, pitch: 1.0 }
+
+join:
+  - "{prefix}&7The world is in {state}&7, {tier}&7, and has been for {age}."
+  - "{prefix}&7{state}&7 has held for {age}. The land feels {tier_plain}."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThe air turns strange. Something is about to change.", actionbar: "&eSomething is about to change" }
+    - { chat: "{prefix}&eA hush falls over the fields. The balance is about to break.", actionbar: "&eThe balance is about to break" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 1.0 }
+  toward: {}
+
+bossbar:
+  text: "{state} &8· {tier}"
+  pending: "{state} &8· &eSomething is changing"
+  color: white
+  overlay: progress
 
 # exhaustion-multiplier     scales all food exhaustion (sprinting, mining, jumping, healing)
 # hunger-drain-per-minute   extra exhaustion per minute for survival players (4.0 = 1 hunger point)
@@ -63,5 +93,3 @@ effects:
   saturation-multiplier: 1.0
   regeneration-multiplier: 1.0
   potion-effects: []
-
-bossbar: { color: white, overlay: progress }
