@@ -107,16 +107,23 @@ class WebhookPublisherTest {
     @Test
     void stateChangeIsPostedWithTheHungerCoreTokenHeader() throws Exception {
         Running run = start("good-token", "[]", null);
-        // Thirty quiet seconds (no evaluations, so no tier events), then an admin change.
+        // Thirty quiet seconds without evaluations: Balance still grows older twice (tier_2 at 3s,
+        // tier_3 at 6s of age), then an admin change.
         run.world().write(ConfigLoader.SETTINGS, TestWorld.QUICK_SETTINGS + "world: { evaluations: false }\n");
         assertTrue(run.engine().reload().ok());
         TestWorld.ticks(run.engine(), 20 * 30);
         assertTrue(run.engine().setState(WorldState.FAMINE_1, null, "Admin").ok());
-        await(() -> received.size() == 1);
+        await(() -> received.size() == 3);
         run.publisher().close(1_000);
 
-        assertEquals(1, received.size(), "one event per state change");
-        Received r = received.get(0);
+        assertEquals(List.of("faf_tier_changed", "faf_tier_changed", "faf_state_changed"),
+                received.stream().map(Received::event).toList());
+        for (Received t : received.subList(0, 2)) {
+            assertEquals("age", t.body().get("cause").getAsString(), "a tier begins with age");
+            assertFalse(t.body().has("actor") && !t.body().get("actor").isJsonNull(), t.body().toString());
+        }
+        assertEquals(3, received.get(1).body().getAsJsonObject("world").getAsJsonObject("tier").get("number").getAsInt());
+        Received r = received.get(2);
         assertEquals("good-token", r.token());
         assertTrue(r.contentType().startsWith("application/json"));
         JsonObject b = r.body();
@@ -143,7 +150,7 @@ class WebhookPublisherTest {
         assertTrue(b.getAsJsonObject("effects").has("exhaustion_multiplier"));
         assertEquals("26.3", b.getAsJsonObject("server").get("minecraft_version").getAsString());
         assertEquals(3, b.getAsJsonObject("server").get("players_online").getAsInt());
-        assertEquals(1, run.publisher().deliveredCount());
+        assertEquals(3, run.publisher().deliveredCount());
     }
 
     @Test
@@ -161,6 +168,8 @@ class WebhookPublisherTest {
         assertEquals("Restless", tier.get("name").getAsString());
         assertEquals(2, tier.get("number").getAsInt());
         assertEquals("Restless now.", tb.get("message").getAsString(), "prefix and colours removed");
+        assertEquals("admin-set", tb.get("cause").getAsString());
+        assertEquals(3, tb.getAsJsonObject("world").get("state_age_seconds").getAsLong(), "as old as tier_2 begins");
 
         JsonObject wb = event("faf_transition_warning").body();
         assertTrue(wb.getAsJsonObject("world").get("pending").getAsBoolean());

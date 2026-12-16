@@ -1,7 +1,8 @@
 """Monte Carlo of the mod's own loop (WorldEngine.evaluate): the spread the exact means hide.
 
-Each visit draws every wait from its PERT timing, evaluates with the chance for its age, holds
-(and ages) or changes by the fixed split, and ends with a warning delay on a change. A fixed seed
+Each visit draws every wait from its PERT timing, evaluates with the chance for the evaluations
+held so far, holds or changes by the fixed split, and ends with a warning delay on a change. Balance
+and Plenty are in tier_1, tier_2 or tier_3 by the visit's age (their `tiers` ages). A fixed seed
 keeps reports reproducible; the mod itself never uses a fixed seed.
 """
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from .model import DAY, STATES, SUCCESSORS, Config
+from .model import DAY, STATES, SUCCESSORS, Config, Balancing
 
 SEED = 20_261_211
 
@@ -18,7 +19,7 @@ SEED = 20_261_211
 class Visit:
     duration: float
     evaluations: int
-    tier: int          # 1-3: how old the visit got (meaningful for Balance and Plenty)
+    tier: int          # 1-3: the last tier the visit reached by age (meaningful for Balance and Plenty)
     target: str
 
 
@@ -30,6 +31,7 @@ class StateSpread:
     mean: float
     evaluations_mean: float
     tier_reached: list[float]   # share of visits that reached tier_1, tier_2, tier_3
+    tier_time: list[float]      # share of the time in the state spent in tier_1, tier_2, tier_3
 
 
 @dataclass
@@ -66,10 +68,20 @@ def visit(config: Config, sid: str, rng: random.Random) -> Visit:
         if u < chance:
             if warning:
                 elapsed += warning.sample(rng)
-            return Visit(elapsed, held + 1, min(held, 2) + 1, _destination(config, sid, u / chance))
+            return Visit(elapsed, held + 1, _tier(b, elapsed), _destination(config, sid, u / chance))
         held += 1
         if held > 1_000_000:
             raise RuntimeError(f"{sid}: a visit did not end after a million evaluations")
+
+
+def _tier(b: Balancing, age: float) -> int:
+    t2, t3 = b.tier_ages()
+    return 1 + (age >= t2) + (age >= t3)
+
+
+def _tier_time(b: Balancing, duration: float) -> list[float]:
+    t2, t3 = b.tier_ages()
+    return [min(duration, t2), max(0.0, min(duration, t3) - t2), max(0.0, duration - t3)]
 
 
 def _percentile(sorted_values, q):
@@ -84,9 +96,16 @@ def state_spread(config: Config, sid: str, visits: int = 20_000, seed: int = SEE
     results = [visit(config, sid, rng) for _ in range(visits)]
     durations = sorted(v.duration for v in results)
     reached = [sum(1 for v in results if v.tier >= k) / visits for k in (1, 2, 3)]
+    b = config.balancing[sid]
+    spent = [0.0, 0.0, 0.0]
+    for v in results:
+        for i, s in enumerate(_tier_time(b, v.duration)):
+            spent[i] += s
+    total = sum(spent) or 1.0
     return StateSpread(p10=_percentile(durations, 0.10), median=_percentile(durations, 0.5),
                        p90=_percentile(durations, 0.90), mean=sum(durations) / visits,
-                       evaluations_mean=sum(v.evaluations for v in results) / visits, tier_reached=reached)
+                       evaluations_mean=sum(v.evaluations for v in results) / visits, tier_reached=reached,
+                       tier_time=[s / total for s in spent])
 
 
 def world_spread(config: Config, days: int = 3_650, seed: int = SEED) -> WorldSpread:

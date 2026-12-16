@@ -30,13 +30,14 @@ public final class DisplayText {
 
     /** Placeholder values for the world now (the current state and tier). */
     public static Map<String, String> values(WorldEngine engine, WorldState previous, String player) {
-        return values(engine.config(), engine.currentState(), engine.evaluationsHeld(), engine.stateAgeTicks(), previous, player);
+        return values(engine.config(), engine.currentState(), engine.stateAgeTicks(), previous, player);
     }
 
-    public static Map<String, String> values(FafConfig config, WorldState state, long held, long ageTicks,
+    /** Placeholder values for {@code state} after it has lasted {@code ageTicks} (its tier follows its age). */
+    public static Map<String, String> values(FafConfig config, WorldState state, long ageTicks,
                                              WorldState previous, String player) {
         StateDefinition def = config.state(state);
-        Optional<Tier> tier = def.tierForHeld(held);
+        Optional<Tier> tier = config.tier(state, ageTicks);
         Map<String, String> values = new HashMap<>();
         values.put("prefix", config.prefix());
         values.put("state", def.coloredName() + "&r");

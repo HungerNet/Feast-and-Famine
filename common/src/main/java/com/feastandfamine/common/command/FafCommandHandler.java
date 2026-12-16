@@ -168,8 +168,8 @@ public final class FafCommandHandler {
         if (!allowed(engine, sender, "state-next")) return;
 
         // Admin details: never shown to players.
-        out.add(FafMessage.detail("Held", engine.evaluationsHeld() + " evaluation(s)"
-                + engine.currentTier().map(t -> ", " + t.id()).orElse("")));
+        out.add(FafMessage.detail("Held", engine.evaluationsHeld() + " evaluation(s)"));
+        engine.currentTier().ifPresent(t -> out.add(FafMessage.detail("Tier", t.id() + nextTierText(engine))));
         pending.ifPresent(p -> out.add(FafMessage.detail("Pending", pendingText(engine, p))));
         out.add(FafMessage.detail("Next evaluation", nextEvaluation(engine)));
     }
@@ -305,8 +305,8 @@ public final class FafCommandHandler {
                 out.add(FafMessage.detail("Chance of change", Units.describeChance(e.chance())));
                 out.add(FafMessage.detail("Draw", String.format(Locale.ROOT, "%.4f", e.draw())));
                 if (e.holds()) {
-                    out.add(FafMessage.success("Held" + engine.currentTier().map(t -> "; it now feels " + t.name()).orElse("")
-                            + "; next chance " + Units.describeChance(engine.currentChance())));
+                    out.add(FafMessage.success("Held; next chance " + Units.describeChance(engine.currentChance())
+                            + " (holding never changes the tier: tiers follow age)"));
                 } else {
                     out.add(FafMessage.success("Decided to change to " + engine.displayName(e.target())
                             + (engine.pending().isPresent() ? "; players were warned" : "")));
@@ -344,6 +344,11 @@ public final class FafCommandHandler {
                 + " (held " + s.evaluationsHeld + "; previous " + (s.previousState == null ? "-" : s.previousState.id())
                 + ", cause " + s.lastTransitionCause + ")"));
         out.add(FafMessage.detail("Age", Units.describeSeconds(engine.stateAgeTicks() / 20.0)));
+        Balancing.TierAges ages = engine.currentBalancing().tiers();
+        if (ages != null) {
+            out.add(FafMessage.detail("Tier ages", "tier_2 at " + Units.describeSeconds(ages.tier2Seconds())
+                    + ", tier_3 at " + Units.describeSeconds(ages.tier3Seconds())));
+        }
         Settings settings = engine.config().settings();
         out.add(FafMessage.detail("Evaluations", (engine.evaluationsActive() ? "on" : engine.usingFallbackConfig()
                 ? "paused (the configuration failed to load)" : "off (settings.yaml world.evaluations)")
@@ -385,6 +390,15 @@ public final class FafCommandHandler {
             case "admin-roll" -> "rolled" + by;
             default -> "the world itself" + (actor == null ? "" : " (evaluation forced by " + actor + ")");
         };
+    }
+
+    /** ", tier_3 at 2h 31m of age (in 40m)" for Balance and Plenty before tier_3; "" otherwise. */
+    private static String nextTierText(WorldEngine engine) {
+        long at = engine.nextTierAgeTicks();
+        if (at < 0) return "";
+        String next = "tier_" + (engine.currentTierNumber() + 1);
+        return ", " + next + " at " + Units.describeSeconds(at / 20.0) + " of age (in "
+                + Units.describeSeconds(Math.max(0, at - engine.stateAgeTicks()) / 20.0) + ")";
     }
 
     private static String nextEvaluation(WorldEngine engine) {

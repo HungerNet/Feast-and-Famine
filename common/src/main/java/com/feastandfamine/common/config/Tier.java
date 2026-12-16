@@ -7,11 +7,11 @@ import java.util.Optional;
 /**
  * One of the three age tiers of Balance or Plenty ({@code tiers:} in {@code states/<state>.yaml}).
  *
- * <p>A tier is presentation only: it tells players "this state has lasted a while". It has no
- * chances, timing or effects of its own. Its mechanics are fixed: a state begins in
- * {@code tier_1} and moves one tier on each evaluation that keeps it, and {@code tier_3} is kept
- * until the state ends. The count and the ids never change; names, colours and messages are
- * configurable.
+ * <p>A tier is a name for the state's age: it tells players "this state has lasted a while". It
+ * has no chances, timing or effects of its own. A state begins in {@code tier_1}, enters
+ * {@code tier_2} and {@code tier_3} at the ages given in {@code balancing.yaml}
+ * ({@link Balancing.TierAges}), and keeps {@code tier_3} until it ends. The count and the ids
+ * never change; names, colours and messages are configurable.
  *
  * @param number   1, 2 or 3
  * @param messages said when the world enters this tier ({@code tier_1}: as the state begins,
@@ -40,16 +40,6 @@ public record Tier(int number, String name, String color, List<MessageVariant> m
 
     public String coloredName() {
         return color + name;
-    }
-
-    /** The tier for a number of evaluations held: 0 gives 1, 1 gives 2, 2 or more give 3. */
-    public static int numberForHeld(long held) {
-        return (int) Math.min(COUNT, Math.max(0, held) + 1);
-    }
-
-    /** Evaluations held that put a state in tier {@code number} (its first evaluation in that tier). */
-    public static long heldForNumber(int number) {
-        return number - 1L;
     }
 
     /**

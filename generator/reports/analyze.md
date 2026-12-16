@@ -16,6 +16,8 @@ Analyze read the configuration as it is and changed nothing.
 | Blight: average visit | 1h | 59m 59s | on target |
 | Balance changes that go to Plenty | 40% | 40% | on target |
 | Blights per day | 0.5 | 0.500 | on target |
+| Plenty: time in tier_1 / tier_2 / tier_3 | 33.3% / 33.3% / 33.3% | 33.1% / 33.3% / 33.6% | on target |
+| Balance: time in tier_1 / tier_2 / tier_3 | 33.3% / 33.3% / 33.3% | 33.3% / 33.3% / 33.3% | on target |
 
 ## States
 
@@ -41,22 +43,23 @@ Analyze read the configuration as it is and changed nothing.
 
 ## Tiers (Balance and Plenty)
 
-How old visits get. A visit is in tier_1 until its first evaluation, tier_2 until its second, then tier_3 until it ends. *Share of the visit* counts waits, not the warning at the end.
+A tier begins at a fixed age (active time in the state, from `tiers` in balancing.yaml); evaluations do not move it. *Share of the time* is the share of all time spent in that state that it is in this tier, warning included; *simulated* is the same from the Monte Carlo.
 
-| State | Tier | Name | Visits that reach it | Share of the visit |
-|---|---|---|---|---|
-| Plenty | tier_1 | Bountiful | 100% | 22.5% |
-|  | tier_2 | Waning | 88.6% | 19.9% |
-|  | tier_3 | Fragile | 73.9% | 57.7% |
-| Balance | tier_1 | Settled | 100% | 11.2% |
-|  | tier_2 | Restless | 94.6% | 10.6% |
-|  | tier_3 | Crossroads | 88.4% | 78.2% |
+| State | Tier | Name | Begins at | Visits that reach it | Share of the time | Simulated | Target |
+|---|---|---|---|---|---|---|---|
+| Plenty | tier_1 | Bountiful | start | 100% | 33.1% | 33.2% | 33.3% |
+|  | tier_2 | Waning | 31m | 88.6% | 33.3% | 33.1% | 33.3% |
+|  | tier_3 | Fragile | 1h 12m | 57.6% | 33.6% | 33.7% | 33.3% |
+| Balance | tier_1 | Settled | start | 100% | 33.3% | 33.3% | 33.3% |
+|  | tier_2 | Restless | 1h 4m | 82.6% | 33.3% | 33.2% | 33.3% |
+|  | tier_3 | Crossroads | 2h 33m | 51.1% | 33.3% | 33.5% | 33.3% |
 
 ## World
 
 * Blights per day: **0.500** (simulated over 3650 days: 0.513; 43.1% of days see one begin)
 * Famines per day: 2.83; a famine lasts 2h 28m on average (Famine I until Balance returns, Blight included), one in ten lasts longer than 4h 34m
 * A famine reaches Blight: 17.7%
+* Tier changes announced per day (Balance and Plenty together): 9.0
 * Famine stages that worsen rather than recover: Famine I 56.1%, Famine II 56.1%, Famine III 56.1%
 
 ## Reading this
@@ -64,5 +67,6 @@ How old visits get. A visit is in tier_1 until its first evaluation, tier_2 unti
 * All time is **active server time**: a stopped or paused server does not move the world.
 * *Average visit* includes the transition warning delay at the end of the visit.
 * *Chance of change* is per evaluation. It rises with every evaluation the state holds (its memory) and never depends on where the change goes.
+* Tiers follow age only. A tier that begins during the warning before a change is shown but not announced, so a visit announces at most two tier changes and often fewer.
 * Exact values come from the semi-Markov model; p10/median/p90 and the simulated figures come from a seeded Monte Carlo of the mod's own loop, so they repeat run to run.
 * Players never see any of these numbers.

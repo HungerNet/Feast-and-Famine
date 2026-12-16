@@ -32,3 +32,8 @@ blights-per-day: 0.5
 
 # Optional: make some famine stages more (or less) likely to worsen than others. 1 = the same.
 worsen-weight: { famine_1: 1.0, famine_2: 1.0, famine_3: 1.0 }
+
+# Optional: how the time players spend in Balance or Plenty divides between its age tiers
+# (Young, Aging, Old by default). 1 / 1 / 1 = even thirds. The generator sets the ages at which
+# tier_2 and tier_3 begin to match; 2 / 1 / 1 would make tier_1 last half of the time.
+tier-time: { tier_1: 1, tier_2: 1, tier_3: 1 }

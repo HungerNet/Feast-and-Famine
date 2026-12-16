@@ -103,7 +103,8 @@ public final class StateStore {
         s.previousState = state(o, "previous_state", true);
         s.evaluationCount = nonNegative(o, "evaluation_count");
         s.totalActiveTicks = nonNegative(o, "total_active_ticks");
-        s.stateEnteredTick = nonNegative(o, "state_entered_tick");
+        // May be below 0: an admin who sets a tier makes the state as old as that tier, even in a young world.
+        s.stateEnteredTick = number(o, "state_entered_tick");
         JsonObject wait = object(o, "wait");
         s.waitElapsedTicks = nonNegative(wait, "elapsed_ticks");
         s.waitTotalTicks = nonNegative(wait, "total_ticks");

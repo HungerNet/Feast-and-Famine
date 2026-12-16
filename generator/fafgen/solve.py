@@ -12,6 +12,10 @@ targets are the share of Balance's changes that go to Plenty and the number of B
 4. Balance splits by ``balance-to-plenty``. Each famine stage splits into "worsen" and "recover"
    by a common worsen share w (times an optional per-stage ``worsen-weight``), found by bisection
    to hit ``blights-per-day``. Splits are rounded to 0.1%.
+5. Balance and Plenty get tier ages: tier_2 and tier_3 begin at the ages that give each tier its
+   share of the time players spend in that state (``tier-time``, equal thirds by default), from
+   the distribution of a visit's length for the rounded chances (ages.py). Ages are rounded to the
+   minute.
 
 The caller writes the rounded values and analyzes the file as written, so the report shows what
 the configuration really does.
@@ -22,9 +26,10 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import ages
 from .markov import analyze, survival
-from .model import (FAMINES, MIN_EVALUATION_SECONDS, NAMES, STATES, SUCCESSORS, WORSENS_TO, Balancing, Config,
-                    ConfigError, Timing, format_duration, parse_chance, parse_duration)
+from .model import (FAMINES, MIN_EVALUATION_SECONDS, NAMES, STATES, SUCCESSORS, TIER_IDS, TIERED, WORSENS_TO, Balancing,
+                    Config, ConfigError, Timing, format_duration, parse_chance, parse_duration)
 
 MAX_CHANCE = 0.95
 STEP = 0.001   # 0.1%: the grain of every written chance
@@ -44,6 +49,12 @@ class Targets:
     balance_to_plenty: float
     blights_per_day: float
     worsen_weight: dict[str, float] = field(default_factory=lambda: {f: 1.0 for f in FAMINES})
+    tier_time: dict[str, float] = field(default_factory=lambda: {t: 1.0 for t in TIER_IDS})
+
+    def tier_shares(self) -> list[float]:
+        """``tier-time`` as shares of visit time adding up to 1."""
+        total = sum(self.tier_time.values())
+        return [self.tier_time[t] / total for t in TIER_IDS]
 
 
 @dataclass
@@ -86,7 +97,7 @@ def read_targets(file: Path) -> Targets:
             problems.append(f"{name}: {where}.{key} must be a percentage such as 40% (got {v})")
         return p
 
-    known = {"config", "states", "balance-to-plenty", "blights-per-day", "worsen-weight"}
+    known = {"config", "states", "balance-to-plenty", "blights-per-day", "worsen-weight", "tier-time"}
     for key in doc:
         if key == "plenty-share":
             problems.append(f"{name}: plenty-share is now called balance-to-plenty")
@@ -126,10 +137,21 @@ def read_targets(file: Path) -> Targets:
             problems.append(f"{name}: worsen-weight.{f} must be a number of at least 0")
         else:
             weights[str(f)] = float(v)
+    tier_time = {t: 1.0 for t in TIER_IDS}
+    raw_tiers = doc.get("tier-time")
+    if raw_tiers is not None and not isinstance(raw_tiers, dict):
+        problems.append(f"{name}: tier-time must be a mapping such as {{ tier_1: 1, tier_2: 1, tier_3: 1 }}")
+    for t, v in (raw_tiers if isinstance(raw_tiers, dict) else {}).items():
+        if t not in tier_time:
+            problems.append(f"{name}: tier-time.{t} must be one of {', '.join(TIER_IDS)}")
+        elif isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+            problems.append(f"{name}: tier-time.{t} must be a number above 0 (each tier needs some of the time)")
+        else:
+            tier_time[str(t)] = float(v)
     if problems:
         raise ConfigError(problems)
     return Targets(config=(file.parent / str(config)).resolve(), states=states, balance_to_plenty=plenty,
-                   blights_per_day=blights, worsen_weight=weights)
+                   blights_per_day=blights, worsen_weight=weights, tier_time=tier_time)
 
 
 # --- solving ---------------------------------------------------------------------------------------
@@ -199,22 +221,37 @@ def _split(sid: str, plenty: float, worsen: dict[str, float], rounded: bool) -> 
     return {SUCCESSORS[sid][0]: 1.0}
 
 
+def solve_tiers(sid: str, b: Balancing, warning: Timing | None, shares: list[float],
+                notes: list[str]) -> tuple[float, float] | None:
+    """Rounded ages at which tier_2 and tier_3 begin, so each tier gets its share of visit time."""
+    visit = ages.visit_length(b, warning)
+    if visit is None:
+        notes.append(f"{NAMES[sid]} never ends, so its tiers cannot be balanced")
+        return None
+    t2, t3 = (ages.round_age(t) for t in ages.tier_ages(visit, (shares[0], shares[1], shares[2])))
+    if t3 <= t2:
+        t3 = t2 + (60.0 if t2 >= 600 else 1.0)
+    return t2, t3
+
+
 def solve(config: Config, targets: Targets) -> Solution:
     notes: list[str] = []
     base = {sid: solve_state(sid, targets.states[sid], config.warning, notes) for sid in STATES}
+    for sid in TIERED:
+        base[sid].tiers = solve_tiers(sid, base[sid], config.warning, targets.tier_shares(), notes)
 
     def build(worsen_share: float, rounded: bool) -> dict[str, Balancing]:
         worsen = {f: min(1.0, worsen_share * targets.worsen_weight[f]) for f in FAMINES}
         out = {}
         for sid, b in base.items():
             out[sid] = Balancing(evaluation=b.evaluation, start=b.start, rise=b.rise, max=b.max,
-                                 to=_split(sid, targets.balance_to_plenty, worsen, rounded))
+                                 to=_split(sid, targets.balance_to_plenty, worsen, rounded), tiers=b.tiers)
         return out
 
     def blights(w: float) -> float:
         trial = Config(balancing=build(w, rounded=False), warnings_enabled=config.warnings_enabled,
                        warning_delay=config.warning_delay)
-        return analyze(trial).blights_per_day
+        return analyze(trial, tiers=False).blights_per_day
 
     grid = [i / 200 for i in range(201)]
     values = [blights(w) for w in grid]

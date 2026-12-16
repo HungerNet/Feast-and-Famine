@@ -215,14 +215,60 @@ def parse_balancing(doc: dict, problems: list[str], warnings: list[str]) -> dict
                     to[t] = c
             if to and abs(sum(to.values()) - 1.0) > 0.0005:
                 local.append(f"{BALANCING}: {sid}.to adds up to {format_chance(sum(to.values()))}; the shares must add up to 100%")
+        tiers = _tier_ages(sid, node, evaluation, local, warnings) if evaluation is not None else None
         problems.extend(local)
         if local or evaluation is None:
             continue
-        b = Balancing(evaluation=evaluation, start=start, rise=rise, max=top, to=to)
+        b = Balancing(evaluation=evaluation, start=start, rise=rise, max=top, to=to, tiers=tiers)
         if b.never:
             warnings.append(f"{BALANCING}: {sid}: the chance of change is always 0%, so {NAMES[sid]} never changes on its own")
         out[sid] = b
     return out
+
+
+def _tier_ages(sid: str, node: dict, evaluation: Timing, problems: list[str],
+               warnings: list[str]) -> tuple[float, float] | None:
+    """``tiers: { tier_2: 1h, tier_3: 2h 30m }``, checked as ConfigLoader.tierAges checks it."""
+    at = f"{BALANCING}: {sid}.tiers"
+    if sid not in TIERED:
+        if "tiers" in node:
+            problems.append(f"{at} is not used: {NAMES[sid]} has no tiers (only balance and plenty do). Remove it.")
+        return None
+    fallback = (evaluation.mean, 2 * evaluation.mean)
+    if "tiers" not in node:
+        warnings.append(f"{BALANCING}: {sid}.tiers is missing, so {NAMES[sid]} grows older after "
+                        f"{describe_duration(fallback[0])} and {describe_duration(fallback[1])}. Run the generator, "
+                        "or add tiers: { tier_2: <age>, tier_3: <age> }, to give each tier its share of a visit.")
+        return fallback
+    raw = node["tiers"]
+    if not isinstance(raw, dict):
+        problems.append(f"{at} must be a mapping, such as tiers: {{ tier_2: 1h, tier_3: 2h 30m }}")
+        return fallback
+    for key in map(str, raw):
+        if key == "tier_1":
+            problems.append(f"{at}.tier_1 is not needed: tier_1 always begins when the state begins")
+        elif key not in ("tier_2", "tier_3"):
+            problems.append(f"{at}.{key} is not a tier (tier_2, tier_3)")
+    ages = []
+    for tid in ("tier_2", "tier_3"):
+        if tid not in raw:
+            problems.append(f"{at}.{tid} is required: the age at which {NAMES[sid]} enters {tid}, such as 1h")
+            ages.append(None)
+            continue
+        s = parse_duration(raw[tid])
+        if s is None:
+            problems.append(f"{at}.{tid} must be a duration with units, such as 90s, 20m or 1h 30m (got {raw[tid]})")
+        ages.append(s)
+    t2, t3 = ages
+    if t2 is None or t3 is None:
+        return fallback
+    if t2 <= 0:
+        problems.append(f"{at}.tier_2 must be longer than 0s")
+        return fallback
+    if t3 <= t2:
+        problems.append(f"{at}.tier_3 must be later than tier_2 ({describe_duration(t2)})")
+        return fallback
+    return t2, t3
 
 
 # --- writing ---------------------------------------------------------------------------------------
@@ -243,9 +289,12 @@ HEADER = """\
 #   to           where a change goes (the shares add up to 100%). The split does not depend on
 #                age. Plenty and Blight always return to Balance, so they have none.
 #
+# Balance and Plenty also have tiers: the ages (active time in the state) at which tier_2 and
+# tier_3 begin; tier_1 begins with the state. The generator picks them so each tier gets its share
+# of the time players spend in the state (generator/targets.yaml tier-time, even by default).
+# Tiers are presentation only (names and messages in states/<state>.yaml): they change no chance.
+#
 # Nothing about the future is decided in advance: each evaluation is a fresh draw at that moment.
-# Balance and Plenty grow one tier older (tier_1, tier_2, tier_3) each time they hold; tiers are
-# presentation only (states/<state>.yaml) and change nothing here.
 #
 # Players never see these numbers.
 """
@@ -284,6 +333,8 @@ def render(config: Config, durations: dict[str, float] | None = None) -> str:
         out.append(f"  change: {flow(change)}")
         if len(SUCCESSORS[sid]) > 1:
             out.append(f"  to: {flow([(t, format_chance(b.to.get(t, 0.0))) for t in SUCCESSORS[sid]])}")
+        if sid in TIERED and b.tiers:
+            out.append(f"  tiers: {flow([('tier_2', format_duration(b.tiers[0])), ('tier_3', format_duration(b.tiers[1]))])}")
         out.append("")
     return "\n".join(out)
 

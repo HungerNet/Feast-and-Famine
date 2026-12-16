@@ -11,8 +11,8 @@ One rule moves the world, the same for every state (``balancing.yaml``):
   evaluations this visit has already held: the state's memory;
 * a change goes to a destination by the fixed split ``to``, then follows a warning delay.
 
-Balance and Plenty show their age as tier_1, tier_2, tier_3 (``min(held, 2) + 1``). That is
-presentation only: it changes nothing above.
+Balance and Plenty show their age as tier_1, tier_2, tier_3: a tier begins at a fixed age
+(``tiers: { tier_2: 1h, tier_3: 2h 30m }``). That is presentation only: it changes nothing above.
 """
 from __future__ import annotations
 
@@ -143,12 +143,23 @@ class Timing:
 
 @dataclass
 class Balancing:
-    """One state's entry in balancing.yaml."""
+    """One state's entry in balancing.yaml.
+
+    ``tiers`` (Balance and Plenty): the ages in seconds at which tier_2 and tier_3 begin.
+    """
     evaluation: Timing
     start: float
     rise: float = 0.0
     max: float = 1.0
     to: dict[str, float] = field(default_factory=dict)
+    tiers: tuple[float, float] | None = None
+
+    def tier_ages(self) -> tuple[float, float]:
+        """The tier ages, or the mod's fallback when none are written: one and two mean waits."""
+        if self.tiers:
+            return self.tiers
+        wait = max(1.0, self.evaluation.mean)
+        return wait, 2 * wait
 
     def chance(self, held: int) -> float:
         return max(0.0, min(self.max, self.start + self.rise * max(0, held)))

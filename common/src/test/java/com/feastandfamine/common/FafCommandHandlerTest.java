@@ -90,7 +90,8 @@ class FafCommandHandlerTest {
 
         String admin = text(run(OP, "state", "query"));
         assertTrue(admin.contains("Pending: Plenty"), admin);
-        assertTrue(admin.contains("Held: 0 evaluation(s), tier_1"), admin);
+        assertTrue(admin.contains("Held: 0 evaluation(s)\n"), admin);
+        assertTrue(admin.contains("Tier: tier_1, tier_2 at 3s of age (in 3s)"), admin);
         assertTrue(admin.contains("Next evaluation: none while a change is pending"), admin);
     }
 
@@ -227,6 +228,7 @@ class FafCommandHandlerTest {
         assertTrue(debug.contains("Chance now: 25% (start 25%, +0% per hold, max 100%)"), debug);
         assertTrue(debug.contains("Leads to: Famine I 100%"), debug);
         assertTrue(debug.contains("State: balance / tier_1 (held 0"), debug);
+        assertTrue(debug.contains("Tier ages: tier_2 at 3s, tier_3 at 6s"), debug);
         assertTrue(debug.contains("Evaluations: on"), debug);
         assertTrue(debug.contains("Warnings: on, delay 2s"), debug);
 

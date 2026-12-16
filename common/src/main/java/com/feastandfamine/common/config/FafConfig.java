@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The whole configuration folder, loaded and validated as one unit by {@link ConfigLoader}.
@@ -41,5 +42,21 @@ public final class FafConfig {
 
     public String displayName(WorldState state) {
         return state(state).name();
+    }
+
+    /** The tier number (1-3) of {@code state} after it has lasted {@code ageTicks}; 1 for states without tiers. */
+    public int tierNumber(WorldState state, long ageTicks) {
+        return state.hasTiers() ? balancing(state).tierAt(ageTicks) : 1;
+    }
+
+    /** The tier of {@code state} after it has lasted {@code ageTicks}, or empty for a state without tiers. */
+    public Optional<Tier> tier(WorldState state, long ageTicks) {
+        return state(state).tier(tierNumber(state, ageTicks));
+    }
+
+    /** The age in ticks at which {@code state} enters tier {@code number} (0 for tier_1 and for states without tiers). */
+    public long tierStartTicks(WorldState state, int number) {
+        Balancing.TierAges ages = balancing(state).tiers();
+        return ages == null ? 0 : ages.startTicks(number);
     }
 }

@@ -8,7 +8,7 @@ info, debug, reload); honest transition warnings (warning first, change after th
 webhooks delivered to HungerNet Bot's real webhook app (optional); gameplay hooks (26.x); a bad
 reload is refused; live evaluations on real ticks.
 
-Boot 2: the restart resumes the exact persisted state and its memory (evaluations held, so tier).
+Boot 2: the restart resumes the exact persisted state, its memory (evaluations held) and its age (so tier).
 
     python ci/boot_test.py --minecraft 26.3 --functional --jar <faf jar> \\
         --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \\
@@ -226,6 +226,12 @@ def main():
         check(True, "`/faf state set <state> <tier>` moves the tier (the bot posts it): " + tail(line))
         _, out = s.run("faf state query", r"Lasted")
         check(any("Plenty" in l and "Waning" in l for l in out), "the query shows the new tier")
+        ages = re.search(r"tiers: \{ tier_2: ([^,]+), tier_3: ([^}]+?) \}",
+                         (cfg / "balancing.yaml").read_text(encoding="utf-8").split("\nplenty:")[1].split("\n\n")[0])
+        tier3 = re.sub(r"(\d+h) 0m", r"\1", ages.group(2)) if ages else "?"
+        check(any(re.search(rf"Tier\W+tier_2, tier_3 at {re.escape(tier3)} of age", l) for l in out),
+              f"the tier follows age: admin tier_2 makes Plenty as old as tier_2 ({ages.group(1) if ages else '?'}), "
+              f"and tier_3 begins at {tier3} from balancing.yaml")
 
         line, out = s.run("faf state set famine_2", r"World state: Plenty -> Famine II")
         check(any("admin override" in l for l in out), "an off-graph set is allowed and called an admin override")
@@ -301,7 +307,7 @@ def main():
     print("   state.json:", {k: saved.get(k) for k in ("state", "evaluations_held", "evaluation_count",
                                                        "total_active_ticks", "pending")}, flush=True)
     check(saved["format"] == 3, "state.json is format 3")
-    check("phase" not in saved and "tier" not in saved, "the tier is derived from evaluations held, not stored")
+    check("phase" not in saved and "tier" not in saved, "the tier is derived from the state's age, not stored")
     check(saved["evaluation_count"] >= 8, f"evaluations happened on real ticks ({saved['evaluation_count']} after ~15 s at 1 s)")
     check(not any(k in saved for k in ("seed", "rng_seed", "next_state")), "no future outcome is stored")
 

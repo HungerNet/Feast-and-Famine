@@ -39,6 +39,10 @@ API is not needed. The mod is server-side only, so players join with a vanilla c
 2. Optionally, edit the files (see [Configuration](#configuration)) and run `/faf reload`.
 3. `/faf state query` shows the world's state, its tier and how long it has lasted.
 
+**Upgrading from 2.0-dev.2:** nothing is moved aside. A `balancing.yaml` without `tiers` still
+loads, with a warning, and uses one and two mean waits as the tier ages. Run the generator (or
+add `tiers` by hand) to give each tier its share of the time.
+
 **Upgrading from 2.0-dev.1:** the old `states/` and `messages/` folders, which held phases, are
 moved aside as `states.2.0-dev.1/` and `messages.2.0-dev.1/`, and fresh files are written. Copy
 over any text you want to keep. The saved world carries over: its state, age and memory stay,
@@ -87,9 +91,21 @@ outcome is never stored, because it does not exist until the world evaluates.
 
 ### Tiers
 
-Balance and Plenty start in `tier_1`. Each time an evaluation keeps them, they move one tier
-older, to `tier_2` and then `tier_3`. `tier_3` lasts until the state ends. There are always
-exactly three tiers. They change what players see and hear, never what the world does.
+Balance and Plenty start in `tier_1` and grow older with time. `tier_2` and `tier_3` begin at
+fixed ages, measured in active time in the state, set in `balancing.yaml`:
+
+```yaml
+balance:
+  ...
+  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }
+```
+
+`tier_3` lasts until the state ends. Many visits end before they get there, which is part of
+what makes a long calm feel worn. The generator picks the ages so each tier holds about a third
+of the time players spend in the state; `tier-time` in `generator/targets.yaml` changes that
+split. A tier change happens on its own clock, so it never reveals when the world evaluated.
+There are always exactly three tiers. They change what players see and hear, never what the
+world does.
 
 | State | tier_1 | tier_2 | tier_3 |
 |---|---|---|---|
@@ -106,7 +122,7 @@ these states have no tiers.
 | File | Contents |
 |---|---|
 | `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults. |
-| `balancing.yaml` | Every number that decides how the world moves: each state's `evaluation`, `change` and `to`. Written by the generator. |
+| `balancing.yaml` | Every number that decides how the world moves: each state's `evaluation`, `change` and `to`, and the tier ages of Balance and Plenty (`tiers`). Written by the generator. |
 | `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
 | `webhooks.yaml` | Discord / HungerNet Bot notifications. |
 
@@ -174,14 +190,17 @@ removed on a change.
 * its evaluation window;
 * its memory, meaning how much likelier a change becomes as it ages;
 * how often Balance should turn to Plenty rather than famine;
-* how many Blights a day.
+* how many Blights a day;
+* optionally, how the time in Balance and Plenty divides between their tiers (even thirds by
+  default).
 
 It solves for those targets and writes `balancing.yaml` whole. If you balance by hand, edit
 `balancing.yaml` directly and don't run Generate, which would replace it.
 
 * **Generate**: solve the targets and write `balancing.yaml` (`generator/generate.py`).
 * **Analyze**: report what a configuration folder actually does, without changing it
-  (`generator/analyze.py`). This covers time in each state, how often each tier is reached,
+  (`generator/analyze.py`). This covers time in each state, when each tier begins, how often it
+  is reached and its share of the time,
   famine depth and Blights a day.
 
 Both run without arguments, from VS Code's Run button (configurations are in
@@ -195,7 +214,7 @@ Both run without arguments, from VS Code's Run button (configurations are in
 | Command | Permission | Default level | Does |
 |---|---|---|---|
 | `/faf state [query]` | `state-query` | 0 | The world's state, its tier and how long it has lasted. |
-| `/faf state set <state> [tier]` | `state-set` | 2 | Changes the state now, without a warning. For Balance and Plenty, `tier` is `tier_1`–`tier_3`, `1`–`3` or a tier name; without one, `tier_1`. Setting the current state with a tier moves the tier and keeps the age. |
+| `/faf state set <state> [tier]` | `state-set` | 2 | Changes the state now, without a warning. For Balance and Plenty, `tier` is `tier_1`–`tier_3`, `1`–`3` or a tier name; without one, `tier_1`. A tier makes the state as old as that tier's start, also when it is the current state. |
 | `/faf state next [query]` | `state-next` | 2 | Shows the pending change, if any. It never decides one; it points to the commands that do. |
 | `/faf state next set <state>` | `state-next` | 2 | Decides the next state. Players get the normal warning, and the change follows after the delay. |
 | `/faf state next roll` | `state-next` | 2 | Forces a change, but lets the world choose where to, by the state's `to` split. The warning and delay follow as usual. |
@@ -207,7 +226,7 @@ Both run without arguments, from VS Code's Run button (configurations are in
 
 Levels are set under `permissions:` in `settings.yaml` (0 = everyone, 1–4 = vanilla op levels).
 The server console can always run every command. Players see the state, its tier and its age,
-and nothing else. Only senders with `state-next` see the evaluations held, the timing and a
+and nothing else. Only senders with `state-next` see the evaluations held, the timing, when the next tier begins and a
 pending change in `/faf state query`. `/faf state advance` from 1.x is gone.
 
 ## Files
@@ -215,7 +234,7 @@ pending change in `/faf state query`. `/faf state advance` from 1.x is gone.
 | Path | Contents |
 |---|---|
 | `config/FeastAndFamine/` | The configuration (see above). |
-| `<world>/feastandfamine/state.json` | The saved world: state, age, evaluations held (the tier is derived from this) and any pending change. Written atomically; the previous copy is kept as `state.json.bak`. |
+| `<world>/feastandfamine/state.json` | The saved world: state, age, evaluations held and any pending change. The tier is not stored: it follows from the age. Written atomically; the previous copy is kept as `state.json.bak`. |
 | `<world>/feastandfamine/players.json` | Players' `/faf settings` choices. |
 
 If `state.json` is unreadable, the mod uses `state.json.bak`. If both are unreadable, it moves
@@ -231,7 +250,7 @@ endpoint can limit itself to some events with `events: [...]`.
 | Event | When |
 |---|---|
 | `faf_state_changed` | The world entered a new state. |
-| `faf_tier_changed` | Balance or Plenty grew older (`tier_1` → `tier_2` → `tier_3`), or an admin set a tier. |
+| `faf_tier_changed` | Balance or Plenty reached the age of its next tier (`tier_1` → `tier_2` → `tier_3`; at most two per visit, none while a change is pending), or an admin set a tier. |
 | `faf_transition_warning` | A change has been decided and comes soon. |
 | `faf_webhook_test` | `/faf debug webhook`. |
 
@@ -248,19 +267,19 @@ Blight:
   "world": {
     "state": { "id": "balance", "name": "Balance", "famine_stage": 0, "is_famine": false },
     "tier": { "id": "tier_2", "name": "Restless", "number": 2 },
-    "state_age_seconds": 1500,
+    "state_age_seconds": 3840,
     "pending": false
   },
   "previous_tier": { "id": "tier_1", "name": "Settled", "number": 1 },
-  "cause": "evaluation",
+  "cause": "age",
   "actor": null,
   "message": "Prices waver at the market, and nobody can say why.",
-  "server": { "minecraft_version": "26.3", "mod_version": "2.0-dev.2", "players_online": 4 }
+  "server": { "minecraft_version": "26.3", "mod_version": "2.0-dev.3", "players_online": 4 }
 }
 ```
 
 `faf_state_changed` adds `previous_state`, `previous_state_lasted_seconds`, `direction`,
-`message` and `effects`. A tier with no messages sends `message: null`. `cause` is `evaluation`, `admin-set`, `admin-next` or
+`message` and `effects`. A tier with no messages sends `message: null`. `cause` is `evaluation` (a state change), `age` (a tier change), `admin-set`, `admin-next` or
 `admin-roll`; for an admin, `actor` is the sender's name. Webhooks share the players'
 uncertainty: they never include chances, timers or where a pending change leads. Receivers
 should ignore unknown fields, and should use `event_id` to drop duplicates, because a retry

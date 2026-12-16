@@ -37,22 +37,27 @@ class DisplayTextTest {
     @Test
     void worldValuesNameTheStateTierAndAge(@TempDir Path root) throws Exception {
         FafConfig config = ConfigLoader.load(new TestWorld(root).config);
-        Map<String, String> v = DisplayText.values(config, WorldState.BALANCE, 5, 20 * 3_660, WorldState.FAMINE_2, "Steve");
+        // The shipped Balance is Restless from about an hour of age and at a Crossroads from about 2h 30m.
+        Map<String, String> v = DisplayText.values(config, WorldState.BALANCE, 20 * 5_400, WorldState.FAMINE_2, "Steve");
         assertEquals("Balance", v.get("state_plain"));
         assertEquals("balance", v.get("state_id"));
         assertEquals("0", v.get("stage"));
-        assertEquals("Crossroads", v.get("tier_plain"));
-        assertEquals("tier_3", v.get("tier_id"));
-        assertEquals("1h 1m", v.get("age"));
+        assertEquals("Restless", v.get("tier_plain"));
+        assertEquals("tier_2", v.get("tier_id"));
+        assertEquals("1h 30m", v.get("age"));
         assertEquals("Steve", v.get("player"));
         assertTrue(v.get("previous_state").contains("Famine II"));
-        assertEquals("Balance, Crossroads, 1h 1m", DisplayText.plain("{prefix}{state}, {tier}, {age}", v));
+        assertEquals("Balance, Restless, 1h 30m", DisplayText.plain("{prefix}{state}, {tier}, {age}", v));
+
+        assertEquals("Settled", DisplayText.values(config, WorldState.BALANCE, 20 * 1_800, null, null).get("tier_plain"),
+                "half an hour in, Balance is still young");
+        assertEquals("Crossroads", DisplayText.values(config, WorldState.BALANCE, 20 * 4 * 3_600, null, null).get("tier_plain"));
     }
 
     @Test
     void statesWithoutTiersLeaveTheTierEmpty(@TempDir Path root) throws Exception {
         FafConfig config = ConfigLoader.load(new TestWorld(root).config);
-        Map<String, String> v = DisplayText.values(config, WorldState.FAMINE_3, 4, 0, null, null);
+        Map<String, String> v = DisplayText.values(config, WorldState.FAMINE_3, 20 * 86_400, null, null);
         assertEquals("3", v.get("stage"));
         assertEquals("", v.get("tier"));
         assertEquals("", v.get("tier_id"));

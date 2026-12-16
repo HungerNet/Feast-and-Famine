@@ -62,14 +62,22 @@ final class TestWorld {
             persistence: { autosave-seconds: 5 }
             """;
 
-    /** One second between evaluations everywhere; Balance changes with {@code change}, toward {@code to}. */
+    /** The quick balancing's tier ages: tier_2 after 3 seconds, tier_3 after 6 (not on an evaluation). */
+    static final String QUICK_TIERS = "{ tier_2: 3s, tier_3: 6s }";
+
+    /**
+     * One second between evaluations everywhere; Balance changes with {@code change}, toward
+     * {@code to}. Balance and Plenty grow older at {@link #QUICK_TIERS}.
+     */
     static String quickBalancing(String change, String to) {
         StringBuilder b = new StringBuilder();
-        b.append("balance:\n  evaluation: 1s\n  change: ").append(change).append("\n  to: ").append(to).append('\n');
+        b.append("balance:\n  evaluation: 1s\n  change: ").append(change).append("\n  to: ").append(to)
+                .append("\n  tiers: ").append(QUICK_TIERS).append('\n');
         for (WorldState s : WorldState.values()) {
             if (s == WorldState.BALANCE) continue;
             b.append(s.id()).append(":\n  evaluation: 1s\n  change: { start: 0% }\n");
             if (s.successors().size() > 1) b.append("  to: { balance: 50%, ").append(worse(s).id()).append(": 50% }\n");
+            if (s.hasTiers()) b.append("  tiers: ").append(QUICK_TIERS).append('\n');
         }
         return b.toString();
     }

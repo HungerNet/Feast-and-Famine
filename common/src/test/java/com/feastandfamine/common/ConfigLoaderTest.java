@@ -57,6 +57,13 @@ class ConfigLoaderTest {
             assertTrue(b.evaluation().maxSeconds() > b.evaluation().minSeconds(), s + ": waits should vary");
             assertEquals(1.0, b.to().values().stream().mapToDouble(Double::doubleValue).sum(), 1e-6, s + " split");
 
+            assertEquals(s.hasTiers(), b.tiers() != null, s + " tier ages");
+            if (b.tiers() != null) {
+                // Tiers split a visit by age, well after the first evaluations (round 3 spent 78% in tier_3).
+                assertTrue(b.tiers().tier2Seconds() > 1.25 * b.evaluation().meanSeconds(), s + ": tier_2 comes too soon");
+                assertTrue(b.tiers().tier3Seconds() > 3 * b.evaluation().meanSeconds(), s + ": tier_3 comes too soon");
+            }
+
             StateDefinition def = config.state(s);
             assertEquals(s.hasTiers() ? 3 : 0, def.tiers().size(), s + " tiers");
             assertFalse(def.arrival().isEmpty(), s + " arrival");
@@ -168,6 +175,64 @@ class ConfigLoaderTest {
         assertEquals(1.0, c.balancing(WorldState.PLENTY).to().get(WorldState.BALANCE), 1e-12,
                 "a state with one way out needs no split");
         assertEquals(1.0, c.balancing(WorldState.PLENTY).max(), 1e-12, "max defaults to 100%");
+        assertEquals(new Balancing.TierAges(3, 6), b.tiers());
+        assertEquals(new Balancing.TierAges(3, 6), c.balancing(WorldState.PLENTY).tiers());
+        assertNull(c.balancing(WorldState.FAMINE_1).tiers(), "famines have no tiers");
+        assertTrue(c.warnings().stream().noneMatch(m -> m.contains("tiers")), all(c.warnings()));
+    }
+
+    @Test
+    void tierAgesSplitAVisitByAge() throws Exception {
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING, TestWorld.quickBalancing("{ start: 5% }",
+                "{ plenty: 50%, famine_1: 50% }").replaceFirst("tier_2: 3s, tier_3: 6s", "tier_2: 1h, tier_3: 2h 30m")));
+        Balancing.TierAges ages = c.balancing(WorldState.BALANCE).tiers();
+        assertEquals(3_600, ages.tier2Seconds(), 1e-9);
+        assertEquals(9_000, ages.tier3Seconds(), 1e-9);
+        long hour = 20L * 3_600;
+        assertEquals(1, c.tierNumber(WorldState.BALANCE, 0));
+        assertEquals(1, c.tierNumber(WorldState.BALANCE, hour - 1));
+        assertEquals(2, c.tierNumber(WorldState.BALANCE, hour));
+        assertEquals(2, c.tierNumber(WorldState.BALANCE, hour * 5 / 2 - 1));
+        assertEquals(3, c.tierNumber(WorldState.BALANCE, hour * 5 / 2));
+        assertEquals(3, c.tierNumber(WorldState.BALANCE, hour * 1_000), "tier_3 lasts until the state ends");
+        assertEquals(1, c.tierNumber(WorldState.FAMINE_2, hour * 1_000), "states without tiers");
+        assertEquals("tier_2", c.tier(WorldState.BALANCE, hour).orElseThrow().id());
+        assertTrue(c.tier(WorldState.FAMINE_2, hour).isEmpty());
+        assertEquals(hour, c.tierStartTicks(WorldState.BALANCE, 2));
+        assertEquals(0, c.tierStartTicks(WorldState.BALANCE, 1));
+    }
+
+    @Test
+    void missingTierAgesAreAWarningWithAFallback() throws Exception {
+        // A 2.0-dev.2 balancing.yaml: no tiers. It still loads.
+        String dev2 = TestWorld.quickBalancing("{ start: 5% }", "{ plenty: 50%, famine_1: 50% }")
+                .replace("  tiers: " + TestWorld.QUICK_TIERS + "\n", "")
+                .replaceFirst("evaluation: 1s", "evaluation: { min: 15m, typical: 20m, max: 25m }");
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING, dev2));
+        assertEquals(new Balancing.TierAges(1_200, 2_400), c.balancing(WorldState.BALANCE).tiers(), "one and two average waits");
+        String w = all(c.warnings());
+        assertTrue(w.contains("balancing.yaml: balance.tiers is missing, so Balance grows older after 20m and 40m. Run the generator"), w);
+        assertTrue(w.contains("plenty.tiers is missing"), w);
+        assertFalse(w.contains("famine_1.tiers"), w);
+    }
+
+    @Test
+    void tierAgeErrorsAreSpecific() {
+        String base = TestWorld.quickBalancing("{ start: 5% }", "{ plenty: 50%, famine_1: 50% }");
+        String p = all(fails(Map.of(ConfigLoader.BALANCING, base
+                .replaceFirst("tier_2: 3s, tier_3: 6s", "tier_2: 2h, tier_3: 1h")
+                .replaceFirst("tier_2: 3s, tier_3: 6s", "tier_1: 0s, tier_3: 10"))).problems());
+        assertTrue(p.contains("balancing.yaml: balance.tiers.tier_3 must be later than tier_2 (2h)"), p);
+        assertTrue(p.contains("plenty.tiers.tier_1 is not needed: tier_1 always begins when the state begins"), p);
+        assertTrue(p.contains("plenty.tiers.tier_2 is required"), p);
+        assertTrue(p.contains("plenty.tiers.tier_3 must be a duration with units"), p);
+
+        String famine = all(fails(Map.of(ConfigLoader.BALANCING, base.replace(
+                "famine_1:\n  evaluation: 1s\n", "famine_1:\n  evaluation: 1s\n  tiers: { tier_2: 1h, tier_3: 2h }\n"))).problems());
+        assertTrue(famine.contains("famine_1.tiers is not used: Famine I has no tiers"), famine);
+
+        String flat = all(fails(Map.of(ConfigLoader.BALANCING, base.replaceFirst("tiers: \\{ tier_2: 3s, tier_3: 6s }", "tiers: 1h"))).problems());
+        assertTrue(flat.contains("balance.tiers must be a mapping"), flat);
     }
 
     @Test
@@ -229,8 +294,8 @@ class ConfigLoaderTest {
         assertEquals("&a", p.tier(1).orElseThrow().color(), "a tier's colour defaults to the state's");
         assertEquals("Aging", p.tier(2).orElseThrow().name(), "a missing tier gets a default name");
         assertEquals(2, p.tier(3).orElseThrow().messages().size());
-        assertEquals("tier_3", p.tierForHeld(0 + 2).orElseThrow().id());
-        assertEquals("tier_3", p.tierForHeld(99).orElseThrow().id(), "tier_3 is sticky");
+        assertEquals("tier_1", c.tier(WorldState.PLENTY, 0).orElseThrow().id());
+        assertEquals("tier_3", c.tier(WorldState.PLENTY, 20L * 86_400).orElseThrow().id(), "tier_3 is sticky");
 
         assertEquals(Optional.of(3), Tier.find(p.tiers(), "tier_3"));
         assertEquals(Optional.of(3), Tier.find(p.tiers(), "3"));

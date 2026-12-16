@@ -1,5 +1,53 @@
 # Changelog
 
+## 2.0-dev.3: tiers follow age
+
+A targeted fix to how Balance and Plenty grow older. A 2.0-dev.2 config folder and
+`state.json` carry over unchanged; nothing is moved aside.
+
+### Changed
+* **Tiers follow age.** In 2.0-dev.2, each evaluation that held made Balance or Plenty one tier
+  older, so after two holds a visit was in `tier_3` for the rest of its life: `tier_3` took 78%
+  of the time spent in Balance and 58% in Plenty. Now `tier_2` and `tier_3` begin at fixed ages,
+  measured in active time in the state, which are set per state in `balancing.yaml`:
+
+  ```yaml
+  balance:
+    ...
+    tiers: { tier_2: 1h 4m, tier_3: 2h 33m }
+  ```
+
+  With the shipped balancing, each tier holds about a third of the time (33% / 33% / 33%).
+  83% of Balance visits reach `tier_2` and 51% reach `tier_3`. For Plenty it is 89% and 58%.
+* **Tier changes reveal nothing about the world's timing.** A tier change used to happen at the
+  exact moment of an evaluation, which showed players when the world had reconsidered. A tier
+  now changes on the tick its age is reached. Memory (`start + rise × evaluations held`) is
+  unchanged.
+* **Rules.**
+  * No tier change is announced while a change is pending, as before.
+  * A restart neither repeats nor skips a tier.
+  * If a reload moves the ages, the tier moves silently.
+  * With evaluations off, tiers still grow with age.
+* **`/faf state set <state> <tier>`** makes the state as old as that tier's start. It also sets
+  the evaluations held to what a typical visit of that age would have, so the chance matches
+  the tier.
+* **`/faf state query`** (admin) and **`/faf debug`** show the tier ages and when the next tier
+  begins. Players still see only the state, its tier and its age.
+* **Webhooks.** The schema stays at 3. `faf_tier_changed` has a new `cause` value, `age`, for
+  the normal case. Admin causes are unchanged. HungerNet Bot needs no update: it shows a cause
+  only for admin changes.
+* **Generator.**
+  * Generate writes `tiers` for Balance and Plenty. It builds the exact distribution of a
+    visit's length and picks the ages that give each tier its share of the time.
+  * The share is set by `tier-time` in `targets.yaml`. It defaults to even thirds.
+  * The reports show, for each tier, when it begins, how many visits reach it, its share of the
+    time (exact and simulated), and how many tier changes are announced per day.
+
+### Compatibility
+* A `balancing.yaml` without `tiers` still loads, with a warning. Its tiers then begin at one
+  and two mean waits. Run the generator to write balanced ages.
+* `tiers` on a famine or Blight is an error, because they have no tiers.
+
 ## 2.0-dev.2: one rule, three tiers
 
 A simplification pass. A 2.0-dev.1 config folder is not deleted: its `states/` and `messages/`

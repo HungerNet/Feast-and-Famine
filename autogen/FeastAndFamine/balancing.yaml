@@ -13,9 +13,12 @@
 #   to           where a change goes (the shares add up to 100%). The split does not depend on
 #                age. Plenty and Blight always return to Balance, so they have none.
 #
+# Balance and Plenty also have tiers: the ages (active time in the state) at which tier_2 and
+# tier_3 begin; tier_1 begins with the state. The generator picks them so each tier gets its share
+# of the time players spend in the state (generator/targets.yaml tier-time, even by default).
+# Tiers are presentation only (names and messages in states/<state>.yaml): they change no chance.
+#
 # Nothing about the future is decided in advance: each evaluation is a fresh draw at that moment.
-# Balance and Plenty grow one tier older (tier_1, tier_2, tier_3) each time they hold; tiers are
-# presentation only (states/<state>.yaml) and change nothing here.
 #
 # Players never see these numbers.
 
@@ -23,12 +26,14 @@
 plenty:
   evaluation: { min: 15m, typical: 20m, max: 25m }
   change: { start: 11.4%, rise: 5.2%, max: 34.5% }
+  tiers: { tier_2: 31m, tier_3: 1h 12m }
 
 # Balance: about 3h per visit
 balance:
   evaluation: { min: 15m, typical: 20m, max: 25m }
   change: { start: 5.4%, rise: 1.2%, max: 16.1% }
   to: { plenty: 40%, famine_1: 60% }
+  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }
 
 # Famine I: about 1h 30m per visit
 famine_1:

@@ -76,11 +76,6 @@ public record StateDefinition(WorldState state, String name, String color, Effec
         return Optional.of(tiers.get(Math.max(1, Math.min(Tier.COUNT, number)) - 1));
     }
 
-    /** The tier a state is in after holding {@code held} evaluations, or empty for a state without tiers. */
-    public Optional<Tier> tierForHeld(long held) {
-        return tier(Tier.numberForHeld(held));
-    }
-
     /** The warnings to choose from for a change toward {@code destination}. */
     public List<MessageVariant> warningsFor(WorldState destination) {
         List<MessageVariant> specific = warningsToward.get(destination);

@@ -1,12 +1,8 @@
 run: true
-version: 1.0-dev.5
+version: 1.0-dev.6
 description: |
-  - Phases are gone. Balance and Plenty grow older through exactly three tiers (tier_1 to
-    tier_3, names and messages configurable); Famine I-III and Blight have none
-  - Every state: chance of change = start + rise per evaluation held, up to max; a change
-    goes by a fixed split. Nothing about the future is decided or stored in advance
-  - One balancing.yaml for all numbers, written whole by the generator; states/<state>.yaml
-    holds only names, tiers, messages, boss bar and effects
-  - /faf state set <state> [tier]; players see state, tier and age only
-  - Webhook schema 3: faf_tier_changed replaces faf_phase_changed; HungerNet Bot posts
-    state changes by default and tiers and warnings only when switched on
+  - Balance and Plenty enter tier_2 and tier_3 at fixed ages (tiers: in balancing.yaml), not at
+    each evaluation held. The generator picks the ages so Young, Aging and Old each hold about
+    a third of the time (before: tier_3 held 78% of Balance and 58% of Plenty)
+  - A tier change no longer reveals when the world reconsidered
+  - A balancing.yaml without tiers still loads, with a warning; run the generator to add them

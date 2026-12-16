@@ -82,6 +82,13 @@ def build(mode: str, config: Config, path, world: WorldMetrics, spread: dict[str
                        f"{_pct(world.balance_to_plenty)} | {_delta(world.balance_to_plenty, targets.balance_to_plenty)} |")
             out.append(f"| Blights per day | {targets.blights_per_day:g} | {_num(world.blights_per_day, 3)} | "
                        f"{_delta(world.blights_per_day, targets.blights_per_day)} |")
+        for sid in TIERED:
+            m = world.states.get(sid)
+            if m and m.tier_time:
+                want = " / ".join(_pct(x) for x in targets.tier_shares())
+                got = " / ".join(_pct(x) for x in m.tier_time)
+                out.append(f"| {m.name}: time in tier_1 / tier_2 / tier_3 | {want} | {got} | "
+                           f"{'on target' if max(abs(a - b) for a, b in zip(m.tier_time, targets.tier_shares())) < 0.01 else 'off'} |")
         out.append("")
         if solution:
             out += [f"Solved famine worsen share: {_pct(solution.worsen_share)} of each famine stage's changes go one "
@@ -109,17 +116,25 @@ def build(mode: str, config: Config, path, world: WorldMetrics, spread: dict[str
             out.append(f"| {m.name} | " + ", ".join(f"{config.name(t)} {_pct(p)}" for t, p in m.leave.items()) + " |")
     out.append("")
 
+    shares = targets.tier_shares() if targets else None
     out += ["## Tiers (Balance and Plenty)", "",
-            "How old visits get. A visit is in tier_1 until its first evaluation, tier_2 until its second, then "
-            "tier_3 until it ends. *Share of the visit* counts waits, not the warning at the end.", "",
-            "| State | Tier | Name | Visits that reach it | Share of the visit |", "|---|---|---|---|---|"]
+            "A tier begins at a fixed age (active time in the state, from `tiers` in balancing.yaml); evaluations "
+            "do not move it. *Share of the time* is the share of all time spent in that state that it is in this "
+            "tier, warning included; *simulated* is the same from the Monte Carlo.", "",
+            "| State | Tier | Name | Begins at | Visits that reach it | Share of the time | Simulated |"
+            + (" Target |" if shares else ""),
+            "|---|---|---|---|---|---|---|" + ("---|" if shares else "")]
     for sid in TIERED:
         m = world.states.get(sid)
         if not m or not m.tier_time:
             continue
-        reach = [1.0, m.reach[0], m.reach[1]]
+        s = spread.get(sid) if spread else None
+        begins = [0.0, m.tier_ages[0], m.tier_ages[1]]
         for i, tid in enumerate(TIER_IDS):
-            out.append(f"| {m.name if i == 0 else ''} | {tid} | {config.tiers(sid)[i]} | {_pct(reach[i])} | {_pct(m.tier_time[i])} |")
+            row = (f"| {m.name if i == 0 else ''} | {tid} | {config.tiers(sid)[i]} | "
+                   f"{'start' if i == 0 else _dur(begins[i])} | {_pct(m.tier_reach[i])} | {_pct(m.tier_time[i])} | "
+                   f"{_pct(s.tier_time[i]) if s else '-'} |")
+            out.append(row + (f" {_pct(shares[i])} |" if shares else ""))
     out.append("")
 
     if world.ok:
@@ -131,6 +146,7 @@ def build(mode: str, config: Config, path, world: WorldMetrics, spread: dict[str
                 "on average (Famine I until Balance returns, Blight included)"
                 + (f", one in ten lasts longer than {_dur(world_spread.famine_episode_p90)}" if world_spread else ""),
                 f"* A famine reaches Blight: {_pct(world.famine_reaches_blight)}",
+                f"* Tier changes announced per day (Balance and Plenty together): {_num(world.tier_changes_per_day, 1)}",
                 "* Famine stages that worsen rather than recover: "
                 + ", ".join(f"{config.name(f)} {_pct(w)}" for f, w in world.worsen.items()),
                 ""]
@@ -140,6 +156,8 @@ def build(mode: str, config: Config, path, world: WorldMetrics, spread: dict[str
             "* *Average visit* includes the transition warning delay at the end of the visit.",
             "* *Chance of change* is per evaluation. It rises with every evaluation the state holds (its memory) "
             "and never depends on where the change goes.",
+            "* Tiers follow age only. A tier that begins during the warning before a change is shown but not "
+            "announced, so a visit announces at most two tier changes and often fewer.",
             "* Exact values come from the semi-Markov model; p10/median/p90 and the simulated figures come from a "
             "seeded Monte Carlo of the mod's own loop, so they repeat run to run.",
             "* Players never see any of these numbers.", ""]
@@ -163,6 +181,9 @@ def console(mode: str, world: WorldMetrics, targets: Targets | None, solution: S
         want = f"  (target {describe_duration(t.average_duration)})" if t else ""
         lines.append(f"  {m.name:<11} visit {describe_duration(m.duration):>8}, {m.evaluations:5.2f} evaluations, "
                      f"chance {_pct(m.first_chance):>5} -> {_pct(m.settled_chance):>5}{want}")
+        if m.tier_time:
+            lines.append(f"  {'':<11} tiers at {describe_duration(m.tier_ages[0])} / {describe_duration(m.tier_ages[1])}, "
+                         "time " + " / ".join(_pct(x) for x in m.tier_time))
     if world.ok:
         want = f"  (target {targets.blights_per_day:g})" if targets else ""
         lines.append(f"  blights per day {world.blights_per_day:.3f}{want}; Balance to Plenty {_pct(world.balance_to_plenty)}"

@@ -2,7 +2,8 @@
 
 The generator balances the world. You describe what the world should feel like in
 `targets.yaml`; it writes `balancing.yaml`, the one file that decides how long states last and
-where they go. Everything else (names, tiers, messages, effects) is yours and is never touched.
+where they go, and when Balance and Plenty grow older. Everything else (names, tier names,
+messages, effects) is yours and is never touched.
 
 It has two modes. Neither takes arguments: open the file in VS Code and press **Run** (or pick
 "Generator: Generate" / "Generator: Analyze" in Run and Debug).
@@ -26,8 +27,10 @@ Every state follows the same rule (see the top of `balancing.yaml`):
    of evaluations this visit has already held. That is the state's memory.
 3. A change goes to a destination by the fixed split `to`, after a transition warning.
 
-Nothing is decided in advance. Balance and Plenty show their age as tier_1, tier_2 and tier_3
-(one tier older per evaluation held, tier_3 sticky); that is presentation only.
+Nothing is decided in advance. Balance and Plenty show their age as tier_1, tier_2 and tier_3.
+A tier begins at a fixed age, written in `balancing.yaml` as `tiers: { tier_2: 1h 4m, tier_3:
+2h 33m }` (active time in the state). Evaluations do not move it, so a tier change says nothing
+about when the world reconsidered. Tiers are presentation only: they change no chance.
 
 ## Targets
 
@@ -50,6 +53,7 @@ World-wide:
 | `balance-to-plenty` | Of Balance's changes, the share that go to Plenty. The rest begin a famine |
 | `blights-per-day` | How often the world falls into Blight per 24 h of active time. The generator finds how often each famine stage worsens instead of recovering |
 | `worsen-weight` | Optional: makes some famine stages more or less likely to worsen than others |
+| `tier-time` | Optional: how the time players spend in Balance or Plenty divides between tier_1, tier_2 and tier_3. Default `{ tier_1: 1, tier_2: 1, tier_3: 1 }`: even thirds |
 
 ## How it solves
 
@@ -58,7 +62,10 @@ that a visit holds its first *n* evaluations. Then:
 
 * evaluations per visit *E = sum_n R_n* (once *q_n* stops rising the tail is geometric);
 * mean visit = *E x mean wait + mean warning*;
-* tier_2 is reached with chance *R_1* and tier_3 with chance *R_2*.
+* a visit lasts *T = S_N + W*: the sum of *N* waits plus the warning, where *N* (the evaluation
+  that changes the state) depends only on the chances. The generator builds the whole
+  distribution of *T* by putting waits on a fine lattice (1/40 of the mean wait) and convolving
+  (`fafgen/ages.py`).
 
 The solver:
 
@@ -69,12 +76,23 @@ The solver:
 4. **Destinations.** Balance splits by `balance-to-plenty`. Each famine stage splits into worsen
    and recover by a common worsen share, found by bisection on the semi-Markov chain's Blight
    rate.
-5. **Check.** `balancing.yaml` is written whole (the same targets always give the same bytes),
+5. **Tier ages.** For Balance and Plenty, tier_2 begins at the age *a2* where
+   *E[min(T, a2)] = share_1 x E[T]* and tier_3 at *a3* where *E[min(T, a3)] = (share_1 + share_2)
+   x E[T]*, so each tier holds its share of the time spent in the state (`tier-time`). Ages are
+   rounded to the minute. Most visits reach tier_2; about half reach tier_3, and the ones that do
+   spend long enough there for it to hold its third.
+6. **Check.** `balancing.yaml` is written whole (the same targets always give the same bytes),
    read back and analyzed, so the report shows what the file really does. Targets that cannot
    be met are reported as notes; they are never silently bent.
 
 The reports add a seeded Monte Carlo of the mod's own evaluation loop: p10, median and p90 visit
-lengths, how many visits reach each tier, and the share of days that see a Blight.
+lengths, how many visits reach each tier and the time spent in each, and the share of days that
+see a Blight. The *Tiers* section lists when each tier begins, how many visits reach it, its
+share of the time, and how many tier changes are announced per day (a tier that begins during
+the warning before a change is shown but not announced).
+
+If `balancing.yaml` has no `tiers` (a file from 2.0-dev.2), the mod warns and uses one and two
+mean waits; Analyze reports that too. Run Generate to write balanced ages.
 
 ## Tests
 

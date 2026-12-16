@@ -48,7 +48,8 @@ public final class PersistedState {
     public WorldState state = WorldState.BALANCE;
     /**
      * Evaluations the current state has held (0 when it has just begun). This is the state's
-     * memory: the chance of change rises with it, and Balance and Plenty show it as their tier.
+     * memory: the chance of change rises with it. (Balance and Plenty show their age, not this,
+     * as their tier.)
      */
     public long evaluationsHeld;
     public WorldState previousState;
@@ -56,7 +57,11 @@ public final class PersistedState {
     public long evaluationCount;
     /** Active server ticks since this world first ran Feast and Famine. */
     public long totalActiveTicks;
-    /** {@link #totalActiveTicks} when the current state began (its age is measured from here). */
+    /**
+     * {@link #totalActiveTicks} when the current state began (its age is measured from here, and
+     * Balance and Plenty derive their tier from that age). An admin who sets a tier moves it back,
+     * possibly below 0.
+     */
     public long stateEnteredTick;
     /** Active ticks since the current wait for the next evaluation began. */
     public long waitElapsedTicks;

@@ -35,10 +35,14 @@ import java.util.random.RandomGenerator;
  * Owns the world. All methods are called on the server thread.
  *
  * <pre>
- * tick ─► the wait for the next evaluation elapses ─► evaluate (fresh random draw, now)
- *           holds  ─► held + 1 (the chance of change rises) ─► Balance/Plenty: next tier ─► draw the next wait
+ * tick ─► Balance/Plenty: the age reaches the start of the next tier ─► tier change (not while a change is pending)
+ *      ─► the wait for the next evaluation elapses ─► evaluate (fresh random draw, now)
+ *           holds  ─► held + 1 (the chance of change rises) ─► draw the next wait
  *           change ─► save the pending change ─► transition warning ─► delay ─► enter the new state, fresh
  * </pre>
+ *
+ * <p>A tier is a name for the state's age ({@code balancing.yaml tiers}), so it never moves at an
+ * evaluation and never shows players when the world reconsiders.
  *
  * <p>The future is never stored: an outcome only exists once its evaluation has happened, and
  * the random source is seeded afresh on every start. A decided change is saved before its
@@ -131,6 +135,7 @@ public final class WorldEngine {
     public void tick() {
         if (!started) return;
         state.totalActiveTicks++;
+        checkTierAge();
         if (state.pending != null) {
             state.pending.elapsedTicks++;
             if (state.pending.elapsedTicks >= state.pending.delayTicks) applyPending();
@@ -153,9 +158,10 @@ public final class WorldEngine {
 
     /**
      * {@code /faf state set <state> [tier]}: changes immediately, without a warning. Any state is
-     * allowed (an admin override). Setting the current state with a tier moves Balance or Plenty
-     * to that tier and keeps its age; the state's memory follows the tier. A pending change is
-     * cancelled.
+     * allowed (an admin override). A tier (Balance and Plenty) makes the state as old as that tier:
+     * its age becomes the age at which the tier begins, and its memory what a visit of that age has
+     * typically held. Setting the current state with a tier moves it to that tier. A pending
+     * change is cancelled.
      */
     public Result setState(WorldState target, String tierRef, String actor) {
         if (!started) return Result.fail("Feast and Famine is not running");
@@ -185,13 +191,13 @@ public final class WorldEngine {
                 state.pending = null;
                 notes.add("The pending change to " + name(pending.target) + " was cancelled");
             }
-            state.evaluationsHeld = Tier.heldForNumber(tier);
+            ageTo(tier);
             scheduleWait();
             save();
             if (pending != null) notifyPendingCancelled(pending.target, actor);
             if (from != tier) fireTier(from, tier, Cause.ADMIN_SET, actor);
             return Result.ok(def.name() + " moved to " + def.tier(tier).orElseThrow().name() + " (" + Tier.IDS.get(tier - 1)
-                    + "); its age is kept (" + Units.describeSeconds(stateAgeTicks() / 20.0) + ")", notes);
+                    + "); it is now as old as that tier begins (" + Units.describeSeconds(stateAgeTicks() / 20.0) + ")", notes);
         }
         if (pending != null) {
             state.pending = null;
@@ -298,10 +304,15 @@ public final class WorldEngine {
     public Effects currentEffects() { return currentDefinition().effects(); }
     /** Evaluations the current state has held: its memory. Admin and debug use only. */
     public long evaluationsHeld() { return state == null ? 0 : state.evaluationsHeld; }
-    /** The current tier (Balance and Plenty), or empty. */
-    public Optional<Tier> currentTier() { return currentDefinition().tierForHeld(evaluationsHeld()); }
+    /** The current tier (Balance and Plenty), or empty. It follows the state's age. */
+    public Optional<Tier> currentTier() { return config.tier(currentState(), stateAgeTicks()); }
     /** The current tier number 1-3 (1 for states without tiers). */
-    public int currentTierNumber() { return Tier.numberForHeld(evaluationsHeld()); }
+    public int currentTierNumber() { return config.tierNumber(currentState(), stateAgeTicks()); }
+    /** The age in ticks at which the current state enters its next tier, or -1 (no tiers, or tier_3). Admin use only. */
+    public long nextTierAgeTicks() {
+        if (!currentState().hasTiers() || currentTierNumber() >= Tier.COUNT) return -1;
+        return config.tierStartTicks(currentState(), currentTierNumber() + 1);
+    }
     /** The chance of change at the next evaluation. Admin and debug use only. */
     public double currentChance() { return currentBalancing().chance(evaluationsHeld()); }
     public long stateAgeTicks() { return state == null ? 0 : state.stateAgeTicks(); }
@@ -349,13 +360,10 @@ public final class WorldEngine {
                 + (target == null ? "holds" : "changes to " + name(target)) + (actor == null ? "" : " [forced by " + actor + "]"));
 
         if (target == null) {
-            int fromTier = currentTierNumber();
             state.evaluationsHeld++;
-            int toTier = currentTierNumber();
             scheduleWait();
             save();
             notifyEvaluation(e);
-            if (currentDefinition().hasTiers() && toTier != fromTier) fireTier(fromTier, toTier, Cause.EVALUATION, actor);
         } else {
             beginTransition(target, Cause.EVALUATION, actor);
             notifyEvaluation(e);
@@ -411,9 +419,8 @@ public final class WorldEngine {
         state.previousState = from;
         state.state = target;
         state.pending = null;
-        state.stateEnteredTick = state.totalActiveTicks;
         state.stateEnteredAt = now().toString();
-        state.evaluationsHeld = Tier.heldForNumber(tier);
+        ageTo(tier);
         state.lastTransitionCause = cause.id();
         scheduleWait();
         save();
@@ -432,6 +439,31 @@ public final class WorldEngine {
                 logger.error("State listener failed: " + ex);
             }
         }
+    }
+
+    /**
+     * Makes the current state as old as tier {@code tier} begins (tier_1: brand new). Its memory
+     * follows: the evaluations a visit of that age has typically held.
+     */
+    private void ageTo(int tier) {
+        long age = config.tierStartTicks(state.state, tier);
+        state.stateEnteredTick = state.totalActiveTicks - age;
+        state.evaluationsHeld = currentBalancing().typicalHeld(age);
+    }
+
+    /**
+     * Balance and Plenty: on the tick the age reaches the start of the next tier, the tier
+     * changes. Not while a change is pending (its warning is speaking, and the state is about to
+     * end). A tier begins on one exact tick, so a restart never repeats or skips one; a reload
+     * that moves the ages moves the tier silently.
+     */
+    private void checkTierAge() {
+        if (state.pending != null || !state.state.hasTiers()) return;
+        long age = state.stateAgeTicks();
+        if (age <= 0) return;
+        int now = config.tierNumber(state.state, age);
+        int before = config.tierNumber(state.state, age - 1);
+        if (now != before) fireTier(before, now, Cause.AGE, null);
     }
 
     private void fireTier(int from, int to, Cause cause, String actor) {

@@ -94,8 +94,10 @@ class ModelTest(unittest.TestCase):
             sim = state_spread(self.config, sid, visits=40_000, seed=7)
             self.assertLess(abs(sim.mean - exact.duration) / exact.duration, 0.02, sid)
             self.assertLess(abs(sim.evaluations_mean - exact.evaluations) / exact.evaluations, 0.02, sid)
-            self.assertAlmostEqual(sim.tier_reached[1], exact.reach[0], delta=0.01, msg=sid)
-            self.assertAlmostEqual(sim.tier_reached[2], exact.reach[1], delta=0.01, msg=sid)
+            if sid in TIERED:
+                for i in range(3):
+                    self.assertAlmostEqual(sim.tier_reached[i], exact.tier_reach[i], delta=0.01, msg=sid)
+                    self.assertAlmostEqual(sim.tier_time[i], exact.tier_time[i], delta=0.01, msg=sid)
             self.assertLessEqual(sim.p10, sim.median)
             self.assertLessEqual(sim.median, sim.p90)
 
@@ -107,10 +109,32 @@ class ModelTest(unittest.TestCase):
         self.assertAlmostEqual(sum(self.world.time_share.values()), 1.0)
         for m in self.world.states.values():
             self.assertAlmostEqual(sum(m.leave.values()), 1.0, msg=m.id)
-            self.assertGreaterEqual(m.reach[0], m.reach[1], m.id)
         for sid in TIERED:
-            self.assertAlmostEqual(sum(self.world.states[sid].tier_time), 1.0, msg=sid)
+            m = self.world.states[sid]
+            self.assertAlmostEqual(sum(m.tier_time), 1.0, msg=sid)
+            self.assertGreaterEqual(m.tier_reach[1], m.tier_reach[2], sid)
+            self.assertGreaterEqual(m.tier_reach[1], m.tier_announced[0], f"{sid}: the warning hides some tier changes")
         self.assertEqual(self.world.states["famine_1"].tier_time, [], "famines have no tiers")
+
+    def test_no_tier_holds_most_of_the_time(self):
+        for sid in TIERED:
+            m = self.world.states[sid]
+            for i, share in enumerate(m.tier_time):
+                self.assertAlmostEqual(share, 1 / 3, delta=0.01, msg=f"{sid} tier_{i + 1}")
+        self.assertTrue(math.isfinite(self.world.tier_changes_per_day))
+        self.assertGreater(self.world.tier_changes_per_day, 0)
+
+    def test_the_visit_length_distribution_has_the_right_mean(self):
+        from fafgen import ages
+        for sid in TIERED:
+            visit = ages.visit_length(self.config.balancing[sid], self.config.warning)
+            self.assertLess(abs(visit.mean - self.world.states[sid].duration) / self.world.states[sid].duration, 0.002, sid)
+        b = Balancing(evaluation=Timing(60, 60, 60), start=0.5, rise=0, max=0.5)
+        visit = ages.visit_length(b, None)   # geometric: P(T > 60k) = 0.5^k
+        self.assertAlmostEqual(visit.survives(60), 0.5)
+        self.assertAlmostEqual(visit.survives(120), 0.25)
+        self.assertAlmostEqual(visit.expected_min(60), 60)
+        self.assertAlmostEqual(visit.mean, 120, places=6)
 
     def test_survival_matches_closed_forms(self):
         # No memory: geometric, E = 1/q.
@@ -190,6 +214,48 @@ class GenerateTest(unittest.TestCase):
         run.generate(self.ws.targets, reports=False)
         self.assertEqual(first, self.ws.balancing())
 
+    def test_generate_balances_the_tiers(self):
+        run.generate(self.ws.targets, reports=False)
+        folder = files.load(self.ws.config)
+        self.assertEqual(folder.warnings, [])
+        world = analyze(folder.config)
+        for sid in TIERED:
+            b = folder.config.balancing[sid]
+            self.assertIsNotNone(b.tiers, sid)
+            self.assertLess(b.tiers[0], b.tiers[1], sid)
+            self.assertEqual(b.tiers[0] % 60, 0, f"{sid}: ages are written to the minute")
+            for share in world.states[sid].tier_time:
+                self.assertAlmostEqual(share, 1 / 3, delta=0.01, msg=sid)
+        text = self.ws.balancing()
+        for sid in STATES:
+            block = text.split(f"\n{sid}:\n")[1].split("\n\n")[0]
+            self.assertEqual("  tiers: { tier_2: " in block, sid in TIERED, sid)
+
+    def test_tier_time_weights_move_the_ages(self):
+        ws = Workspace(targets_text("tier-time: { tier_1: 1, tier_2: 1, tier_3: 1 }",
+                                    "tier-time: { tier_1: 2, tier_2: 1, tier_3: 1 }"))
+        try:
+            run.generate(ws.targets, reports=False)
+            world = analyze(files.load(ws.config).config)
+            for sid in TIERED:
+                time = world.states[sid].tier_time
+                self.assertAlmostEqual(time[0], 0.5, delta=0.01, msg=sid)
+                self.assertAlmostEqual(time[1], 0.25, delta=0.01, msg=sid)
+        finally:
+            ws.close()
+
+    def test_bad_tier_time_is_refused(self):
+        ws = Workspace(targets_text("tier-time: { tier_1: 1, tier_2: 1, tier_3: 1 }",
+                                    "tier-time: { tier_0: 1, tier_2: 0 }"))
+        try:
+            with self.assertRaises(ConfigError) as e:
+                read_targets(ws.targets)
+            problems = "\n".join(e.exception.problems)
+            self.assertIn("tier-time.tier_0 must be one of", problems)
+            self.assertIn("tier-time.tier_2 must be a number above 0", problems)
+        finally:
+            ws.close()
+
     def test_generate_works_without_a_balancing_file(self):
         (self.ws.config / files.BALANCING).unlink()
         self.assertEqual(run.generate(self.ws.targets, reports=False), 0)
@@ -255,6 +321,28 @@ class ConfigCheckTest(unittest.TestCase):
 
     def test_start_above_max(self):
         self.assertIn("is more than max", self.check("change: { start: ", "change: { start: 99%, ignored: "))
+
+    def test_tier_age_mistakes(self):
+        tiers = "\n  tiers: { tier_2: "
+        self.assertIn("plenty.tiers.tier_3 must be later than tier_2 (9h)",
+                      self.check(tiers, "\n  tiers: { tier_2: 9h, tier_9_old: "))
+        self.assertIn("plenty.tiers.tier_1 is not needed", self.check(tiers, "\n  tiers: { tier_1: 0s, tier_2: "))
+        self.assertIn("plenty.tiers.tier_2 must be a duration", self.check(tiers, "\n  tiers: { tier_9: 1h, tier_2: x"))
+        self.assertIn("famine_1.tiers is not used: Famine I has no tiers",
+                      self.check("famine_1:\n", "famine_1:\n  tiers: { tier_2: 1h, tier_3: 2h }\n"))
+
+    def test_missing_tier_ages_are_a_warning_with_the_mods_fallback(self):
+        ws = Workspace()
+        try:
+            f = ws.config / files.BALANCING
+            lines = [l for l in f.read_text(encoding="utf-8").split("\n") if not l.startswith("  tiers:")]
+            f.write_text("\n".join(lines), encoding="utf-8")
+            folder = files.load(ws.config)
+            self.assertEqual(len(folder.warnings), 2, folder.warnings)
+            self.assertIn("balance.tiers is missing, so Balance grows older after 20m and 40m", "\n".join(folder.warnings))
+            self.assertEqual(folder.config.balancing["balance"].tiers, (1200.0, 2400.0))
+        finally:
+            ws.close()
 
 
 if __name__ == "__main__":

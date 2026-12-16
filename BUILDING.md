@@ -72,7 +72,8 @@ On Windows PowerShell, use `$env:FAF_TARGET="26.3-fabric"; .\gradlew.bat ...`.
 * the config folder: every file, error paths with file and key, all-or-nothing reload, and the
   shipped templates (valid, and their messages never expose numbers or machine terms);
 * the engine: evaluations decided only when they happen, the chance rising with evaluations
-  held, tiers advancing only for Balance and Plenty with a sticky `tier_3`, warning → delay →
+  held, tiers following age (from `balancing.yaml`) only for Balance and Plenty, a tier change
+  never announced during a pending change or repeated after a restart, warning → delay →
   change, pending changes across restarts, every `/faf state next` path, and no future outcome
   in `state.json`;
 * atomic persistence with `.bak` fallback, corrupt-file handling, 2.0-dev.1 saves carried over
@@ -124,7 +125,8 @@ test-only helper mod, and boots it twice. On the real console it checks:
   warning webhooks, builds the embeds (the warning does not reveal the destination) and stores
   the world. This uses `ci/bot_receiver.py`, which turns on the bot's tier and warning posts
   (off by default) and needs the bot installed in that Python;
-* a restart resumes the exact saved state and its memory (evaluations held, and so the tier).
+* a restart resumes the exact saved state, its memory (evaluations held) and its age (and so the
+  tier).
 
 Build the helper once with a JDK 21 (it needs only the Fabric Loader jar):
 
@@ -138,7 +140,7 @@ Run it for a target:
 
 ```bash
 python ci/boot_test.py --minecraft 26.3 --functional \
-    --jar fabric/versions/26.3-fabric/build/libs/FeastAndFamine-fabric-26.3-2.0-dev.2.jar \
+    --jar fabric/versions/26.3-fabric/build/libs/FeastAndFamine-fabric-26.3-2.0-dev.3.jar \
     --helper ci/boottest-mod/faf-boottest.jar --java /path/to/jdk25/bin/java \
     --workdir boot-server --config autogen/FeastAndFamine \
     [--receiver-python ../HungerBot/Bot/.venv/bin/python --receiver ci/bot_receiver.py]
@@ -153,7 +155,7 @@ embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: "2.0-dev.2"`), a `run` flag and a release
+`version.yaml` holds the version (`version: "2.0-dev.3"`), a `run` flag and a release
 description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:

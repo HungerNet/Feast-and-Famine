@@ -323,7 +323,7 @@ public final class ConfigLoader {
             return Balancing.still(state);
         }
         YamlNode node = root.child(state.id());
-        unknownKeys(node, Set.of("evaluation", "change", "to"), warnings);
+        unknownKeys(node, Set.of("evaluation", "change", "to", "tiers"), warnings);
 
         Timing evaluation = node.timing("evaluation", MIN_EVALUATION_SECONDS);
         if (evaluation == null) {
@@ -373,10 +373,56 @@ public final class ConfigLoader {
             }
         }
 
-        Balancing result = new Balancing(evaluation, start, rise, max, to);
+        Balancing result = new Balancing(evaluation, start, rise, max, to, tierAges(state, node, evaluation, warnings));
         if (result.never()) warnings.add(state.id() + ": the chance of change is always 0%, so "
                 + state.defaultName() + " never changes on its own");
         return result;
+    }
+
+    /**
+     * {@code tiers: { tier_2: 1h, tier_3: 2h 30m }}: the ages at which Balance or Plenty enters its
+     * later tiers. Missing (a 2.0-dev.2 file): a warning, and one and two average waits.
+     */
+    private static Balancing.TierAges tierAges(WorldState state, YamlNode node, Timing evaluation, List<String> warnings) {
+        if (!state.hasTiers()) {
+            if (node.has("tiers")) {
+                node.problem("tiers", "is not used: " + state.defaultName() + " has no tiers (only balance and plenty do). Remove it.");
+            }
+            return null;
+        }
+        Balancing.TierAges fallback = Balancing.TierAges.fallback(evaluation);
+        if (!node.has("tiers")) {
+            warnings.add(state.id() + ".tiers is missing, so " + state.defaultName() + " grows older after "
+                    + Units.describeSeconds(fallback.tier2Seconds()) + " and " + Units.describeSeconds(fallback.tier3Seconds())
+                    + ". Run the generator, or add tiers: { tier_2: <age>, tier_3: <age> }, to give each tier its share of a visit.");
+            return fallback;
+        }
+        if (!(node.get("tiers") instanceof Map<?, ?>)) {
+            node.problem("tiers", "must be a mapping, such as tiers: { tier_2: 1h, tier_3: 2h 30m }");
+            return fallback;
+        }
+        YamlNode tiers = node.child("tiers");
+        for (Object key : tiers.raw().keySet()) {
+            String k = String.valueOf(key);
+            if (k.equals("tier_1")) tiers.problem(k, "is not needed: tier_1 always begins when the state begins");
+            else if (!List.of("tier_2", "tier_3").contains(k)) tiers.problem(k, "is not a tier (tier_2, tier_3)");
+        }
+        double t2 = -1, t3 = -1;
+        for (String id : List.of("tier_2", "tier_3")) {
+            if (!tiers.has(id)) tiers.problem(id, "is required: the age at which " + state.defaultName() + " enters " + id + ", such as 1h");
+        }
+        if (tiers.has("tier_2")) t2 = tiers.duration("tier_2", -1);
+        if (tiers.has("tier_3")) t3 = tiers.duration("tier_3", -1);
+        if (t2 < 0 || t3 < 0) return fallback;
+        if (t2 <= 0) {
+            tiers.problem("tier_2", "must be longer than 0s");
+            return fallback;
+        }
+        if (t3 <= t2) {
+            tiers.problem("tier_3", "must be later than tier_2 (" + Units.describeSeconds(t2) + ")");
+            return fallback;
+        }
+        return new Balancing.TierAges(t2, t3);
     }
 
     private static String shareExample(WorldState state) {

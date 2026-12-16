@@ -8,8 +8,9 @@ R_n = prod_{j<n} (1 - q_j), the chance that a visit holds its first n evaluation
     E[duration]    = E[evaluations] * w + E[warning]
     P(s -> t)      = to[t]               (the split does not depend on age)
 
-Balance and Plenty are in tier_1 for the first wait, tier_2 for the second (reached with chance
-R_1) and tier_3 from then on (reached with chance R_2).
+Balance and Plenty enter tier_2 and tier_3 at fixed ages. How many visits reach each tier, and
+the share of visit time each tier gets, need the whole distribution of a visit's length, not just
+its mean: that is ages.py.
 
 The visits form a semi-Markov chain: the stationary distribution of the jump chain, weighted by
 the mean visit lengths, gives each state's share of time and visits per day.
@@ -19,6 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from . import ages
 from .model import DAY, FAMINES, STATES, SUCCESSORS, TIERED, WORSENS_TO, Balancing, Config
 
 
@@ -33,9 +35,12 @@ class StateMetrics:
     first_chance: float          # chance of change at the first evaluation
     settled_chance: float        # the chance once it stops rising
     settles_after: int           # evaluations held before the chance stops rising
-    reach: list[float]           # R_1, R_2: chance that a visit holds 1 / 2 evaluations (reaches tier_2 / tier_3)
-    tier_time: list[float]       # tiered states: share of a visit's evaluations spent in tier_1, tier_2, tier_3
     leave: dict[str, float]      # P(next state = t)
+    # Balance and Plenty only (empty otherwise, or when tiers were not asked for):
+    tier_ages: tuple[float, float] | None = None   # ages at which tier_2 and tier_3 begin
+    tier_reach: list[float] = field(default_factory=list)   # share of visits that reach tier_1, tier_2, tier_3
+    tier_time: list[float] = field(default_factory=list)    # share of visit time spent in tier_1, tier_2, tier_3
+    tier_announced: list[float] = field(default_factory=list)  # share of visits that announce tier_2, tier_3
 
     @property
     def endless(self) -> bool:
@@ -55,6 +60,7 @@ class WorldMetrics:
     famine_reaches_blight: float = math.nan
     balance_to_plenty: float = math.nan
     worsen: dict[str, float] = field(default_factory=dict)
+    tier_changes_per_day: float = math.nan   # organic faf_tier_changed events (Balance and Plenty)
 
     @property
     def ok(self) -> bool:
@@ -82,24 +88,30 @@ def survival(b: Balancing) -> tuple[float, list[float]]:
     return total, rs
 
 
-def state_metrics(config: Config, sid: str) -> StateMetrics:
+def state_metrics(config: Config, sid: str, tiers: bool = True) -> StateMetrics:
+    """One state's visit. ``tiers`` adds the tier figures (they need the visit-length distribution)."""
     b: Balancing = config.balancing[sid]
     warning = config.warning
     warn = warning.mean if warning else 0.0
     wait = max(1.0, b.evaluation.mean)
-    evaluations, rs = survival(b)
+    evaluations, _ = survival(b)
     duration = evaluations * wait + warn if math.isfinite(evaluations) else math.inf
     settle, q_end = b.settles()
-    tier_time = []
-    if sid in TIERED and math.isfinite(evaluations):
-        tier_time = [rs[0] / evaluations, rs[1] / evaluations, (evaluations - rs[0] - rs[1]) / evaluations]
     leave = {t: 0.0 for t in SUCCESSORS[sid]}
     total = sum(v for t, v in b.to.items() if t in leave and v > 0)
     for t in leave:
         leave[t] = (b.to.get(t, 0.0) / total) if total > 0 else 1.0 / len(leave)
-    return StateMetrics(id=sid, name=config.name(sid), evaluations=evaluations, duration=duration, wait=wait,
-                        warning=warn, first_chance=b.chance(0), settled_chance=q_end, settles_after=settle,
-                        reach=[rs[1], rs[2]], tier_time=tier_time, leave=leave)
+    m = StateMetrics(id=sid, name=config.name(sid), evaluations=evaluations, duration=duration, wait=wait,
+                     warning=warn, first_chance=b.chance(0), settled_chance=q_end, settles_after=settle, leave=leave)
+    if sid in TIERED:
+        m.tier_ages = b.tier_ages()
+        visit = ages.visit_length(b, warning) if tiers and math.isfinite(evaluations) else None
+        if visit is not None:
+            m.tier_time, m.tier_reach = ages.tier_split(visit, m.tier_ages)
+            # A tier that begins during the warning before a change is shown but not announced.
+            quiet = ages.visit_length(b, None) if warning is not None else visit
+            m.tier_announced = [quiet.survives(m.tier_ages[0]), quiet.survives(m.tier_ages[1])]
+    return m
 
 
 def _stationary(p: dict[str, dict[str, float]]) -> dict[str, float]:
@@ -125,8 +137,9 @@ def _stationary(p: dict[str, dict[str, float]]) -> dict[str, float]:
     return {s: a[index[s]][n] / a[index[s]][index[s]] for s in STATES}
 
 
-def analyze(config: Config) -> WorldMetrics:
-    states = {sid: state_metrics(config, sid) for sid in STATES if sid in config.balancing}
+def analyze(config: Config, tiers: bool = True) -> WorldMetrics:
+    """Everything about the configuration. ``tiers=False`` skips the tier figures (the solver's inner loop)."""
+    states = {sid: state_metrics(config, sid, tiers) for sid in STATES if sid in config.balancing}
     world = WorldMetrics(states=states)
     missing = [s for s in STATES if s not in config.balancing]
     if missing:
@@ -153,6 +166,9 @@ def analyze(config: Config) -> WorldMetrics:
     world.famine_episodes_per_day = world.visits_per_day["balance"] * p["balance"]["famine_1"]
     world.balance_to_plenty = p["balance"]["plenty"]
     world.worsen = {f: p[f][WORSENS_TO[f]] for f in FAMINES}
+    if all(states[s].tier_announced for s in TIERED):
+        # A visit announces tier_2 and tier_3 if it reaches them before its change is decided.
+        world.tier_changes_per_day = sum(world.visits_per_day[s] * sum(states[s].tier_announced) for s in TIERED)
 
     w1, w2, w3 = (world.worsen[f] for f in FAMINES)
     t = {s: states[s].duration for s in STATES}

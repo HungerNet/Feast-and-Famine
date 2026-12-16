@@ -6,8 +6,8 @@ import com.feastandfamine.common.state.WorldState;
 import java.time.Instant;
 
 /**
- * Balance or Plenty moved to another age tier: by holding at an evaluation (always one tier
- * older), or because an admin set the tier.
+ * Balance or Plenty moved to another age tier: because it reached the age at which that tier
+ * begins (cause {@code age}, always one tier older), or because an admin set the tier.
  *
  * @param fromTier the previous tier number (1-3)
  * @param toTier   the new tier number (1-3)

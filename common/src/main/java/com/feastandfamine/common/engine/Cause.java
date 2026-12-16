@@ -4,6 +4,8 @@ package com.feastandfamine.common.engine;
 public enum Cause {
     /** The world changed on its own at an evaluation (also when an admin forced one with /faf debug evaluate). */
     EVALUATION("evaluation"),
+    /** Balance or Plenty reached the age at which its next tier begins (tier changes only). */
+    AGE("age"),
     /** {@code /faf state set}: immediate. */
     ADMIN_SET("admin-set"),
     /** {@code /faf state next set}: the admin chose the destination; warned as usual. */
@@ -17,7 +19,7 @@ public enum Cause {
 
     public String id() { return id; }
 
-    public boolean isAdmin() { return this != EVALUATION; }
+    public boolean isAdmin() { return this != EVALUATION && this != AGE; }
 
     public static Cause fromId(String id) {
         for (Cause c : values()) {

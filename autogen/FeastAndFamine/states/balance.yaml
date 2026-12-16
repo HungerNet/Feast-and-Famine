@@ -25,10 +25,12 @@
 #   without tiers. Colour codes: &0-&9 &a-&f, &l bold, &o italic, &r reset, && a literal &.
 #
 # Tiers (Balance and Plenty only)
-#   A state begins in tier_1 and grows one tier older each time the world reconsiders and keeps
-#   it: tier_1, then tier_2, then tier_3, which lasts until the state ends. There are always
-#   exactly these three. They change only what players see and hear, never how the world
-#   behaves, so name them however suits your server ("Young, Aging, Old" works as well).
+#   A state begins in tier_1 and grows older with time: tier_2 and tier_3 begin at the ages set
+#   in balancing.yaml (tiers:), which the generator picks so each tier gets about a third of the
+#   time players spend in the state. tier_3 lasts until the state ends; many visits end before
+#   reaching it. There are always exactly these three. They change only what players see and
+#   hear, never how the world behaves, so name them however suits your server ("Young, Aging,
+#   Old" works as well).
 #     name, color   shown by {tier}
 #     messages      said when the state enters that tier (tier_1: as the state begins, after
 #                   the arrival message; leave it empty to let the arrival speak alone)
