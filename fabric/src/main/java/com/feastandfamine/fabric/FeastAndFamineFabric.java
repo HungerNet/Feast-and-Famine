@@ -3,21 +3,21 @@ package com.feastandfamine.fabric;
 import com.feastandfamine.common.CommandConstants;
 import com.feastandfamine.common.FafLogger;
 import com.feastandfamine.common.Logger;
-import com.feastandfamine.common.command.FafCommandHandler;
+import com.feastandfamine.common.display.WorldDisplay;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.WorldEngine;
-import com.feastandfamine.common.persistence.StateStore;
+import com.feastandfamine.common.gameplay.WorldEffects;
 import com.feastandfamine.common.player.PlayerSettings;
-import com.feastandfamine.common.webhook.WebhookPayloads;
-import com.feastandfamine.common.webhook.WebhookPublisher;
+import com.feastandfamine.common.runtime.FafRuntime;
+import com.mojang.brigadier.CommandDispatcher;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Path;
-import java.time.Clock;
 
 /**
  * Fabric entry point. Lifecycle hooks come from {@code MinecraftServerMixin} and
@@ -29,131 +29,85 @@ import java.time.Clock;
  */
 public final class FeastAndFamineFabric implements DedicatedServerModInitializer {
 
+    /** The root mod; the Minecraft-specific runtime this class is in is nested inside it. */
     public static final String MOD_ID = "feastandfamine";
 
-    private static volatile boolean debug;
-    private static final Logger LOG = new FafLogger(() -> debug);
+    /** Fabric's (vanilla) console layout has no logger column, so the logger name is written into the message. */
+    private static final Logger LOG = new FafLogger(true, FeastAndFamineFabric::debug);
 
-    private static MinecraftServer mcServer;
-    private static WorldEngine engine;
-    private static WebhookPublisher webhooks;
-    private static PlayerSettings players;
-    private static PlayerDisplay display;
-    private static EffectApplier effects;
-    private static volatile FafCommandHandler.Context context;
-    private static long tickErrors;
+    private static volatile FafRuntime runtime;
 
     @Override
     public void onInitializeServer() {
         LOG.info("Loaded; the world state starts with the server");
     }
 
+    private static boolean debug() {
+        FafRuntime r = runtime;
+        return r != null && r.debug();
+    }
+
     /** Called by the mixin on the first server tick. */
     public static void onServerStarted(MinecraftServer server) {
-        mcServer = server;
         Path configDir = FabricLoader.getInstance().getConfigDir().resolve("FeastAndFamine");
         Path stateDir = server.getWorldPath(LevelResource.ROOT).resolve("feastandfamine").toAbsolutePath().normalize();
         String modVersion = FabricLoader.getInstance().getModContainer(MOD_ID)
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
 
-        engine = new WorldEngine(configDir, new StateStore(stateDir), LOG, Clock.systemUTC());
-        webhooks = new WebhookPublisher(engine, new WebhookPayloads.ServerInfo() {
+        runtime = new FafRuntime(configDir, stateDir, new FafRuntime.Platform() {
+            @Override public String name() { return "fabric"; }
             @Override public String minecraftVersion() { return server.getServerVersion(); }
             @Override public String modVersion() { return modVersion; }
             @Override public int playersOnline() { return server.getPlayerList().getPlayerCount(); }
+            @Override public WorldDisplay<?> display(WorldEngine engine, PlayerSettings players) {
+                return new FabricDisplay(server, engine, players, LOG);
+            }
+            @Override public WorldEffects<?> effects(WorldEngine engine) {
+                return new FabricEffects(server, engine, LOG);
+            }
         }, LOG);
-        WorldEngine e = engine;
-        players = new PlayerSettings(stateDir, () -> e.config().settings().playerDefaults(), LOG);
-        players.load();
-        display = new PlayerDisplay(server, engine, players, LOG);
-        effects = new EffectApplier(server, engine, LOG);
-        engine.addListener(new EngineListener() {
+        runtime.start();
+        onServerReload(server);
+        runtime.engine().addListener(new EngineListener() {
             @Override
             public void onConfigApplied() {
-                debug = engine.config().debug();
-                GameplayModifiers.set(engine.currentEffects());
+                // Permission levels may have changed, and with them the commands each player sees.
+                server.getPlayerList().getPlayers().forEach(server.getCommands()::sendCommands);
             }
         });
-        engine.addListener(webhooks);
-        engine.addListener(display);
-        engine.addListener(effects);
-        engine.start();
-        GameplayModifiers.set(engine.currentEffects());
-
-        context = new FafCommandHandler.Context(engine, webhooks, players, modVersion);
-        registerCommands(server);
-        LOG.info("Enabled (fabric, Minecraft " + server.getServerVersion() + ", Feast and Famine " + modVersion
-                + "); world state: " + engine.displayName(engine.currentState())
-                + engine.currentTier().map(t -> " / " + t.name()).orElse("")
-                + (engine.evaluationsActive() ? "" : engine.usingFallbackConfig()
-                        ? " (configuration not loaded: the world holds still)" : " (evaluations off in settings.yaml)"));
     }
 
     /** Called by the mixin at the end of every server tick. */
     public static void onServerTick() {
-        WorldEngine running = engine;
-        if (running == null) return;
-        try {
-            running.tick();
-            GameplayModifiers.set(running.currentEffects());
-            display.tick();
-            effects.tick();
-        } catch (RuntimeException ex) {
-            // Never take the server down; log the first failure and then once a minute.
-            if (tickErrors++ % 1_200 == 0) LOG.error("Tick failed: " + ex);
-        }
+        FafRuntime r = runtime;
+        if (r != null) r.tick();
     }
 
     /** Called by the mixin after a player has joined. */
     public static void onPlayerJoin(ServerPlayer player) {
-        PlayerDisplay d = display;
-        if (d == null) return;
-        try {
-            d.onJoin(player);
-        } catch (RuntimeException ex) {
-            LOG.error("Join notification failed: " + ex);
-        }
+        FafRuntime r = runtime;
+        if (r != null) r.playerJoined(player.getUUID());
     }
 
     /** Called by the mixin when the server stops: the state is saved before the worlds close. */
     public static void onServerStopping() {
-        if (engine == null) return;
-        LOG.info("Saving world state");
-        engine.stop();
-        display.close();
-        webhooks.close(2_000);
-        GameplayModifiers.set(null);
-        context = null;
-        engine = null;
-        webhooks = null;
-        display = null;
-        players = null;
-        effects = null;
-        mcServer = null;
+        FafRuntime r = runtime;
+        if (r == null) return;
+        r.stop();
+        runtime = null;
     }
 
-    /** Called by the mixin after /reload rebuilt the command dispatcher. */
+    /** Called by the mixin once a /reload has replaced the commands (server thread). */
     public static void onServerReload(MinecraftServer server) {
-        if (engine == null || server == null) return;
-        try {
-            registerCommands(server);
-        } catch (RuntimeException e) {
-            LOG.warn("Could not re-register /faf after /reload: " + e.getMessage());
+        CommandDispatcher<CommandSourceStack> dispatcher = FabricCompat.dispatcher(server);
+        if (runtime != null && dispatcher != null) registerCommands(dispatcher);
+    }
+
+    /** Registers {@code /feastandfamine} and {@code /faf}. */
+    public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+        for (String name : new String[] {CommandConstants.ROOT, CommandConstants.ALIAS}) {
+            FabricCommandRegistrar.register(dispatcher, () -> runtime, name);
         }
-    }
-
-    private static void registerCommands(MinecraftServer server) {
-        var dispatcher = server.getCommands().getDispatcher();
-        Runnable settingChanged = () -> {
-            PlayerDisplay d = display;
-            if (d != null) d.onPlayerSettingChanged();
-        };
-        FabricCommandRegistrar.register(dispatcher, () -> context, settingChanged, CommandConstants.ROOT);
-        FabricCommandRegistrar.register(dispatcher, () -> context, settingChanged, CommandConstants.ALIAS);
-    }
-
-    public static MinecraftServer getServer() {
-        return mcServer;
     }
 }

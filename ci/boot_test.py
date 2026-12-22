@@ -1,21 +1,26 @@
-"""Boot a real Fabric dedicated server with the Feast and Famine jar and check it end to end.
+"""Boot a real Minecraft server with the universal Feast and Famine jar and check it end to end.
 
-Modelled on HungerBridge's ci/boot_test.py.
+Modelled on HungerBridge's ci/boot_test.py. Loaders: Fabric, Paper, Purpur and Folia.
 
-Boot 1: fresh start in Balance, tier_1; mixins applied (FoodData is force-loaded by a helper
-mod); the /faf command set (state query/set with tiers, next query/set/roll/clear, settings,
+Boot 1: fresh start in Balance, tier_1; on Fabric, mixins applied (FoodData is force-loaded by a
+helper mod); a command block has operator level 2, not the console's; /reload keeps /faf; the /faf command set (state query/set with tiers, next query/set/roll/clear, settings,
 info, debug, reload); honest transition warnings (warning first, change after the delay);
 webhooks delivered to HungerNet Bot's real webhook app (optional); gameplay hooks (26.x); a bad
 reload is refused; live evaluations on real ticks.
 
-Boot 2: the restart resumes the exact persisted state, its memory (evaluations held) and its age (so tier).
+Boot 2: the restart resumes the exact persisted state, its memory (evaluations held) and its age
+(so tier). Then a real player joins (ci/test_client.py): messages, titles, boss bar, sound, potion
+effects, /faf settings, tab completion, and what eating and healing do in a famine.
 
-    python ci/boot_test.py --minecraft 26.3 --functional --jar <faf jar> \\
+    python ci/boot_test.py --loader paper --minecraft 26.4.1 --jar <faf jar> \\
+        --java <jdk25>/bin/java --workdir boot-server --config autogen/FeastAndFamine
+
+    python ci/boot_test.py --loader fabric --minecraft 26.4.1 --functional --jar <faf jar> \\
         --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \\
         --config autogen/FeastAndFamine \\
         [--receiver-python <python with HungerNet Bot installed> --receiver ci/bot_receiver.py]
 
-For 1.21.x: a JDK 21, --fooddata net.minecraft.class_1702 and no --functional (obfuscated
+For 1.21.x: a JDK 21. On Fabric also --fooddata net.minecraft.class_1702 and no --functional (obfuscated
 at runtime, so only mixin application is checked). See BUILDING.md. Exit code 0 = pass.
 Standard library only (the optional receiver runs in its own Python).
 """
@@ -30,9 +35,12 @@ import sys
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
-USER_AGENT = "faf-local-boot-test/2.0"
+from test_client import Client, protocol
+
+USER_AGENT = "FeastAndFamine-CI-boot-test/3.0"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 FORMAT = re.compile(r"§.")
 NAMES = {"plenty": "Plenty", "balance": "Balance", "famine_1": "Famine I", "famine_2": "Famine II",
@@ -52,11 +60,20 @@ def download(url, target):
         shutil.copyfileobj(r, out)
 
 
-def fabricServerUrl(mc):
-    loader = next(v["loader"]["version"] for v in getJson(f"https://meta.fabricmc.net/v2/versions/loader/{mc}")
+def serverJarUrl(loader, mc):
+    if loader in ("paper", "folia"):
+        return getJson(f"https://fill.papermc.io/v3/projects/{loader}/versions/{mc}/builds/latest")["downloads"]["server:default"]["url"]
+    if loader == "purpur":
+        return f"https://api.purpurmc.org/v2/purpur/{mc}/latest/download"
+    fabric = next(v["loader"]["version"] for v in getJson(f"https://meta.fabricmc.net/v2/versions/loader/{mc}")
                   if v["loader"].get("stable", True))
     installer = next(v["version"] for v in getJson("https://meta.fabricmc.net/v2/versions/installer") if v.get("stable"))
-    return f"https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/{installer}/server/jar", loader
+    return f"https://meta.fabricmc.net/v2/versions/loader/{mc}/{fabric}/{installer}/server/jar"
+
+
+def vanillaJarUrl(mc):
+    versions = getJson("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")["versions"]
+    return getJson(next(v["url"] for v in versions if v["id"] == mc))["downloads"]["server"]["url"]
 
 
 class Server:
@@ -133,6 +150,34 @@ def food(server, workdir, label, expect_level, expect_exhaustion):
           f"FoodData hooks in {label}: {tail(line)} (want {expect_level}, {expect_exhaustion})")
 
 
+def commandBlock(server, command):
+    """Runs ``command`` in a real command block; returns whether command blocks run on this server."""
+    def place(cmd, expect):
+        # Folia loads force-loaded chunks asynchronously: retry while the position is not loaded yet.
+        deadline = time.monotonic() + 60
+        while "not loaded" in server.run(cmd, f"{expect}|That position is not loaded", 30)[0]:
+            if time.monotonic() > deadline:
+                raise SystemExit(f"position never loaded for {cmd!r}")
+            time.sleep(1)
+
+    marker = f"cmdblock-ran-{uuid.uuid4().hex[:8]}"
+    place("forceload add 0 0", r"force loaded|already|Marked|No chunks were marked")
+    # 1.21.1 does not replace a command block with another one, so clear all three first.
+    for position in ("0 101 0", "0 100 0", "1 101 0"):
+        place(f"setblock {position} minecraft:air replace", r"Changed the block|Could not set")
+    place(f'setblock 0 100 0 minecraft:command_block{{Command:"{command}"}} replace', r"Changed the block at 0, 100, 0")
+    place(f'setblock 1 101 0 minecraft:command_block{{Command:"say {marker}"}} replace', r"Changed the block at 1, 101, 0")
+    mark = server.mark()
+    place("setblock 0 101 0 minecraft:redstone_block replace", r"Changed the block at 0, 101, 0")
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if any(marker in l for l in server.lines[mark:]):
+            time.sleep(1)
+            return True
+        time.sleep(0.3)
+    return False
+
+
 def prepare(cfg: Path, template: Path):
     """Copies the shipped folder and points its webhook at the local receiver; a short warning delay."""
     shutil.copytree(template, cfg)
@@ -150,6 +195,130 @@ def prepare(cfg: Path, template: Path):
     settings.write_text(quick, encoding="utf-8")
 
 
+PLAYER_SETTINGS = """
+world: { initial-state: balance, evaluations: false }
+transition-warnings: { enabled: false }
+join: { enabled: true, delay-ticks: 20 }
+bossbar: { enabled: true, progress: progression }
+effects: { apply-interval-seconds: 1 }
+"""
+PLAYER_FAMINE = """
+name: "Famine III"
+color: "&4"
+arrival: { chat: "{prefix}TEST-CHAT {player}", title: "TEST-TITLE", subtitle: "TEST-SUBTITLE", actionbar: "TEST-ACTIONBAR", sound: { id: "minecraft:block.bell.use" } }
+join: "TEST-JOIN"
+warning: { messages: "TEST-WARNING" }
+bossbar: { text: "TEST-BAR", color: red, overlay: notched_10 }
+effects:
+  exhaustion-multiplier: 1.0
+  nutrition-multiplier: 0.4
+  saturation-multiplier: 0.5
+  regeneration-multiplier: 0
+  hunger-drain-per-minute: 0
+  potion-effects: [ { effect: "minecraft:luck", amplifier: 0, show-particles: false, show-icon: true } ]
+"""
+
+
+def playerChecks(server, cfg: Path, port: int, spec: dict):
+    """A real player: messages, boss bar, potion effects, /faf settings, eating and healing."""
+    (cfg / "settings.yaml").write_text(PLAYER_SETTINGS, encoding="utf-8")
+    (cfg / "states" / "famine_3.yaml").write_text(PLAYER_FAMINE, encoding="utf-8")
+    server.run("faf reload", r"Configuration reloaded")
+    server.run("faf state set blight", r"World state: .* -> Blight|Blight")
+    server.run("faf state set balance", r"World state: Blight -> Balance")
+    c = Client(port, spec)
+    try:
+        if not c.joined.wait(60):
+            check(False, f"a player joins ({c.error})")
+            return
+        name = c.name
+        joined = c.waitFor("system_chat", b"Balance", 20)
+        check(joined is not None, f"the join message reaches the player ({c.error})")
+        if c.error:
+            return
+        check(c.waitFor("boss_event", b"Balance") is not None, "the boss bar is shown on joining")
+        check(b"bossbar" in (c.suggestions("/faf settings ") or b""), "tab completion works for a player")
+        mark = c.mark()
+        c.command("faf state query")
+        check(c.waitFor("system_chat", b"Lasted", mark=mark) is not None, "a player can use /faf state query")
+        c.command("faf state set plenty")
+        time.sleep(1.5)
+        check(not any("Balance -> Plenty" in l for l in server.lines[-20:]), "a player without permission cannot use /faf state set")
+
+        def give(item):
+            server.run(f"give {name} minecraft:{item}", r"Gave 1")   # into the selected slot; Folia has no /item
+
+        def hungry(food):
+            """Lowers the player's food to at most ``food`` with no saturation left."""
+            server.send(f"effect give {name} minecraft:hunger 60 255 true")
+            ok = c.waitUntil(lambda: c.food is not None and c.food <= food and c.saturation == 0, 60)
+            server.send(f"effect clear {name} minecraft:hunger")
+            time.sleep(1)
+            check(ok, f"the player is hungry (food {c.food}, saturation {c.saturation})")
+
+        def eat(food, saturation, where):
+            before = c.food
+            give("bread")   # 5 hunger, 6 saturation
+            c.useItem()
+            c.waitUntil(lambda: c.food > before, 10)
+            time.sleep(0.5)
+            check(c.food - before == food and abs(c.saturation - saturation) < 0.11,
+                  f"bread in {where}: +{c.food - before} hunger, {c.saturation:.2f} saturation (want +{food}, {saturation})")
+
+        server.send(f"gamemode survival {name}")
+        server.send("difficulty easy")
+        hungry(8)
+        eat(5, 6.0, "Balance (x1)")
+
+        mark = c.mark()
+        server.run("faf state set famine_3", r"World state: Balance -> Famine III")
+        for packet, text in (("system_chat", b"TEST-CHAT"), ("set_title_text", b"TEST-TITLE"), ("set_subtitle_text", b"TEST-SUBTITLE"),
+                             ("set_action_bar_text", b"TEST-ACTIONBAR"), ("boss_event", b"TEST-BAR")):
+            check(c.waitFor(packet, text, 5, mark) is not None, f"the arrival sends {packet}")
+        check(any(name.encode() in p for _, p in c.since(mark, "system_chat")), "{player} is the player's name")
+        check(c.waitFor("sound", b"", 5, mark) is not None, "the arrival plays its sound")
+        check(c.waitFor("update_mob_effect", b"", 5, mark) is not None, "the state's potion effect is applied")
+
+        hungry(8)
+        eat(2, 3.0, "a famine (nutrition x0.4, saturation x0.5)")
+
+        # Natural healing is off and costs nothing. Fill the bar (x0.4), then hurt the player.
+        for _ in range(8):
+            if c.food < 20:
+                server.send(f"effect give {name} minecraft:saturation 1 20 true")
+                time.sleep(0.5)
+        check(c.food == 20, f"the food bar is full ({c.food})")
+        time.sleep(1.5)
+        server.run(f"damage {name} 6 minecraft:generic", r"Applied")
+        time.sleep(1)
+        # If the healing were still paid for, it would use up all saturation (20 at most) within 7
+        # seconds and then the food bar. (The client is only told when the food level changes.)
+        health = c.health
+        time.sleep(14)
+        check(c.health == health and c.food == 20, f"regeneration x0: no healing ({health} -> {c.health}) and no hunger for it (food {c.food})")
+
+        mark = c.mark()
+        c.command("faf settings bossbar false")
+        check(c.waitUntil(lambda: any(p[16:17] == b"\x01" for _, p in c.since(mark, "boss_event")), 5),
+              "/faf settings bossbar false hides the bar at once")
+        c.command("faf settings bossbar true")
+        check(c.waitFor("boss_event", b"TEST-BAR", 5, mark) is not None, "/faf settings bossbar true shows it again")
+
+        mark = c.mark()
+        server.run("faf state set balance", r"World state: Famine III -> Balance")
+        check(c.waitFor("remove_mob_effect", b"", 5, mark) is not None, "the potion effect ends with its state")
+        check(c.waitUntil(lambda: c.health > health, 15), f"natural healing is back in Balance ({health} -> {c.health})")
+        check(c.error is None, f"the player stayed connected ({c.error})")
+    finally:
+        c.close()
+    time.sleep(1)
+    c = Client(port, spec)   # the same person again: a new player object needs its own boss bar
+    try:
+        check(c.joined.wait(60) and c.waitFor("boss_event", b"Balance") is not None, f"the boss bar returns after a reconnect ({c.error})")
+    finally:
+        c.close()
+
+
 def quickBalancing(cfg: Path, originals: dict):
     """Every state reconsiders each second (balancing.yaml; chances and splits unchanged)."""
     f = cfg / "balancing.yaml"
@@ -161,33 +330,41 @@ def quickBalancing(cfg: Path, originals: dict):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--loader", required=True, choices=["fabric", "paper", "purpur", "folia"])
     p.add_argument("--minecraft", required=True)
     p.add_argument("--jar", type=Path, required=True)
-    p.add_argument("--helper", type=Path, required=True)
+    p.add_argument("--helper", type=Path, help="the helper mod (Fabric only)")
     p.add_argument("--java", required=True)
     p.add_argument("--workdir", type=Path, required=True)
     p.add_argument("--config", type=Path, default=Path("autogen/FeastAndFamine"), help="the shipped config folder")
     p.add_argument("--receiver-python")
     p.add_argument("--receiver", type=Path)
     p.add_argument("--fooddata", default="net.minecraft.world.food.FoodData")
-    p.add_argument("--functional", action="store_true", help="FoodData has Mojang names at runtime (26.x)")
+    p.add_argument("--functional", action="store_true", help="FoodData has Mojang names at runtime (Fabric 26.x)")
+    p.add_argument("--port", type=int, default=25599)
     a = p.parse_args()
 
     work = a.workdir.resolve()
     if work.exists():
         shutil.rmtree(work)
-    (work / "mods").mkdir(parents=True)
-    url, loader = fabricServerUrl(a.minecraft)
-    print(f"Fabric server {a.minecraft} loader {loader}", flush=True)
-    download(url, work / "server.jar")
+    fabric = a.loader == "fabric"
+    if fabric and not a.helper:
+        raise SystemExit("--helper is needed on Fabric")
+    mods = work / ("mods" if fabric else "plugins")
+    mods.mkdir(parents=True)
+    print(f"{a.loader} {a.minecraft}", flush=True)
+    download(serverJarUrl(a.loader, a.minecraft), work / "server.jar")
     (work / "eula.txt").write_text("eula=true\n")
-    (work / "server.properties").write_text("server-ip=127.0.0.1\nserver-port=25599\nonline-mode=false\n"
-                                            "view-distance=4\nsimulation-distance=4\npause-when-empty-seconds=-1\n")
-    shutil.copy(a.jar, work / "mods" / a.jar.name)
-    shutil.copy(a.helper, work / "mods" / a.helper.name)
+    (work / "server.properties").write_text(f"server-ip=127.0.0.1\nserver-port={a.port}\nonline-mode=false\n"
+                                            "view-distance=4\nsimulation-distance=4\npause-when-empty-seconds=-1\n"
+                                            "enable-command-block=true\nspawn-protection=0\n"
+                                            "white-list=false\nenforce-whitelist=false\n")
+    shutil.copy(a.jar, mods / a.jar.name)
+    if fabric:
+        shutil.copy(a.helper, mods / a.helper.name)
 
-    cfg = work / "config" / "FeastAndFamine"
-    cfg.parent.mkdir(parents=True)
+    cfg = work / ("config" if fabric else "plugins") / "FeastAndFamine"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
     prepare(cfg, a.config)
 
     receiver = None
@@ -196,16 +373,26 @@ def main():
                                     stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         print("receiver:", receiver.stdout.readline().strip(), flush=True)
 
-    props = [f"-Dfaf.boottest.fooddata={a.fooddata}"] + (["-Dfaf.boottest.functional=true"] if a.functional else [])
+    props = [] if not fabric else [f"-Dfaf.boottest.fooddata={a.fooddata}"] + (["-Dfaf.boottest.functional=true"] if a.functional else [])
+
+    vanilla = work / "vanilla" / "server.jar"
+    vanilla.parent.mkdir()
+    download(vanillaJarUrl(a.minecraft), vanilla)
+    spec = protocol(vanilla, a.java, work / "vanilla" / "reports")
+    print(f"protocol {spec['version']}", flush=True)
 
     # ---------------- boot 1 ----------------
     s = Server(work, a.java, props)
     try:
         s.waitFor(r"Done \(", 900)
-        s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 30)   # the engine starts on the first tick
+        s.waitFor(r"\[FeastAndFamine\] Enabled \(", 60)   # on Fabric, on the first tick; the last line of the start
         boot = "\n".join(s.lines)
         check("No saved world; starting in Balance / Settled" in boot, "fresh start in Balance, tier_1 (Settled)")
-        check("[FAF-BOOTTEST] FoodData loaded with mixins" in boot, "FoodData class loads with FoodDataMixin applied")
+        enabled = next((l for l in s.lines if "Enabled (" in l), "")
+        platform = "folia" if a.loader == "folia" else "fabric" if fabric else "paper"
+        check(f"Enabled ({platform}, Minecraft {a.minecraft}," in enabled, f"runs as {platform}: {tail(enabled)}")
+        if fabric:
+            check("[FAF-BOOTTEST] FoodData loaded with mixins" in boot, "FoodData class loads with FoodDataMixin applied")
         mixin_errors = [l for l in s.lines if re.search(r"(?i)mixin.*(error|fail)|InvalidInjection|feastandfamine.*Exception", l)]
         check(not mixin_errors, f"no mixin/injection errors during boot {mixin_errors[:3]}")
         legacy = [l for l in s.lines if "is not a known setting" in l or "is missing" in l]
@@ -215,6 +402,23 @@ def main():
         check(any("Balance" in l and "Settled" in l for l in out), "`/faf state query` shows state, tier and age")
         if a.functional:
             food(s, work, "balance", 14, 1.0)
+
+        # A command block has operator level 2 (and no entity): state-set yes, reload (level 3) no.
+        ran = commandBlock(s, "faf reload")
+        check(not any("Configuration reloaded" in l for l in s.lines), "a command block cannot use /faf reload")
+        if ran:
+            ran = commandBlock(s, "faf state set blight")
+            check(ran and any(re.search(r"World state: Balance -> Blight \(admin-set by (?!Server)", l) for l in s.lines),
+                  "a command block can use /faf state set")
+            s.run("faf state set balance", r"World state: Blight -> Balance")
+        else:
+            print("SKIP command blocks do not run on this server", flush=True)
+
+        if a.loader != "folia":   # Folia has no /reload
+            s.run("minecraft:reload" if not fabric else "reload", r"Reloading")
+            time.sleep(5)
+            _, out = s.run("faf state query", r"Lasted|Unknown or incomplete command")
+            check(any("Lasted" in l for l in out), "/faf still works after /reload")
 
         line, _ = s.run("faf state set plenty", r"World state: Balance -> Plenty \(admin-set by")
         check(True, "`/faf state set plenty`: " + tail(line))
@@ -333,7 +537,7 @@ def main():
     s = Server(work, a.java, props)
     try:
         s.waitFor(r"Done \(", 600)
-        s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 30)
+        s.waitFor(r"\[FeastAndFamine\] (No saved world|Resumed)", 60)
         boot = "\n".join(s.lines)
         resumed = re.search(r"Resumed (.+?)(?: / (.+?))? \(age", boot)
         want = NAMES.get(str(saved["state"]).lower(), str(saved["state"]))
@@ -343,15 +547,16 @@ def main():
         held = saved["evaluations_held"]
         check(any(re.search(rf"State\s+{re.escape(saved['state'])}\b.*\(held {held};", l) for l in out),
               f"restart resumes the state's memory (held {held})")
+        playerChecks(s, cfg, a.port, spec)
     finally:
         s.stop()
     check(s.process.returncode == 0, f"server 2 stopped cleanly (exit {s.process.returncode})")
     errors = [l for l in (work / "console.log").read_text(encoding="utf-8").splitlines()
-              if "FeastAndFamine" in l and ("ERROR" in l or "Exception" in l)
+              if re.search(r"FeastAndFamine|feastandfamine", l) and re.search(r"ERROR|Exception", l)
               and "Webhook " not in l   # the one-shot receiver has exited; later deliveries fail by design
               and "Reload failed" not in l and "  settings.yaml" not in l]
     check(not errors, f"no Feast and Famine errors in the console {errors[:3]}")
-    print(f"\n{'ALL PASSED' if not FAILURES else str(len(FAILURES)) + ' FAILED'} ({a.minecraft})", flush=True)
+    print(f"\n{'ALL PASSED' if not FAILURES else str(len(FAILURES)) + ' FAILED'} ({a.loader} {a.minecraft})", flush=True)
     return 1 if FAILURES else 0
 
 

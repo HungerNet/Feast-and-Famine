@@ -1,4 +1,4 @@
-# Feast and Famine 2.0: review brief
+# Feast and Famine 1.0-dev.4: review brief
 
 A summary of the round-2 work for review. The full write-up is
 [REPORT_2.md](REPORT_2.md), and the plan it followed is [PLAN_2.md](PLAN_2.md).
@@ -37,14 +37,14 @@ the docs move. The 22:21 "Full update" was copied from that folder, so it accide
 
 Since then:
 
-* **Superseded on purpose by the 2.0 design.** These went in the same direction as your changes:
+* **Superseded on purpose by the 1.0-dev.4 design.** These went in the same direction as your changes:
   * the single `states.yaml` (now `states/` and `messages/`);
   * famine-stage configurability (still fixed at three stages);
   * `GeneratedConfig`, `RollScheduler`, `WorldStateEngine` and their tests;
   * `docs/`.
 * **Restored, but not pushed yet:**
   * `LICENSE`, unchanged from `c6a3ec0`.
-  * The workflow, updated for 2.0:
+  * The workflow, updated for 1.0-dev.4:
     * the generator tests job now runs `generator/tests`;
     * `:common:test` no longer takes `-Pfaf.generatedConfig`;
     * the boot test now takes `--config autogen/FeastAndFamine`;
@@ -65,8 +65,8 @@ Since then:
 
   The old generator is still in git history at `c6a3ec0` if you want to bring it back or reuse
   its targets.
-* **Version.** `version.yaml` is now `2.0-dev.1`, matching the CHANGELOG and docs. Your
-  `run: true` is kept, so **the next push publishes release v2.0-dev.1** once CI passes. Set
+* **Version.** `version.yaml` is now `1.0-dev.4`, matching the CHANGELOG and docs. Your
+  `run: true` is kept, so **the next push publishes release v1.0-dev.4** once CI passes. Set
   `run: false` if that's not wanted yet.
 
 ## 3. To push (from your own clone, as before)
@@ -124,7 +124,7 @@ Since then:
 * **Grammar.** Durations need units (`90s`, `1h 30m`) and chances are percentages (`6%`).
 * **Reload** is all-or-nothing, with file and key paths in the errors. Missing files are created
   from the bundled templates.
-* **1.x leftovers.** 1.x files are detected and warned about. A 1.x `state.json` is set aside as
+* **Leftovers of 1.0-dev.3 and older.** Those files are detected and warned about. A `state.json` that old is set aside as
   `state.json.v1`.
 
 **Generator** (`generator/`, Python, from VS Code's Run button)
@@ -186,7 +186,7 @@ These were my decisions where the prompt left room. Each is easy to change.
    `state-next` permission (op 2 and the console). Players never see them.
 8. **The bot can't change the world.** It is read-only. Control from Discord is left as a
    recommendation.
-9. **The release flag.** `version.yaml` is `2.0-dev.1` with your `run: true`.
+9. **The release flag.** `version.yaml` is `1.0-dev.4` with your `run: true`.
 
 ## 6. Known issues and risks
 
@@ -216,7 +216,7 @@ These were my decisions where the prompt left room. Each is easy to change.
 |---|---|
 | `:common:test` | 75 / 75 pass |
 | Generator `python -m unittest discover -s tests` (in `generator/`) | 18 / 18 pass; Generate is a no-op on the shipped folder |
-| Gradle builds, all five targets | all succeed (`…-2.0-dev.1.jar`) |
+| Gradle builds, all five targets | all succeed (`…-1.0-dev.4.jar`) |
 | `ci/boot_test.py` on real servers | **all passed** on 1.21.1 (33 checks), 1.21.11 (33), 26.1.2 (36), 26.2 (36), and 26.3 (41, including the HungerNet Bot receiver) |
 | HungerNet Bot `pytest` | 82 pass, 1 fails (`test_posts`, which predates this work) |
 

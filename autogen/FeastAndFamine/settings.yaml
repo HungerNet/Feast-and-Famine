@@ -32,7 +32,9 @@ persistence:
   autosave-seconds: 60
 
 # Operator level needed for each command (0 = every player, 1-4 = vanilla op levels).
-# The server console can always run every command.
+# The server console can always run every command. Command blocks have level 2.
+# On Paper, Purpur and Folia, any level above 0 needs the permission feastandfamine.<name>
+# instead (for example feastandfamine.state-set), which operators have by default.
 permissions:
   state-query: 0      # /faf state query
   state-set: 2        # /faf state set

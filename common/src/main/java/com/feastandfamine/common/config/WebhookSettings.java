@@ -9,6 +9,10 @@ public record WebhookSettings(boolean enabled, String serverId, int timeoutSecon
 
     public static final WebhookSettings DISABLED = new WebhookSettings(false, "", 5, 3, 2, List.of());
 
+    /** Every event name an endpoint can subscribe to. */
+    public static final List<String> EVENTS =
+            List.of("faf_state_changed", "faf_tier_changed", "faf_transition_warning", "faf_webhook_test");
+
     /** {@code events} empty means every event. */
     public record Endpoint(String url, String token, Set<String> events) {
         public boolean accepts(String event) {

@@ -32,7 +32,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.random.RandomGenerator;
 
 /**
- * Owns the world. All methods are called on the server thread.
+ * Owns the world. All methods are called on the thread that owns server-wide state: the server
+ * thread, or the global region thread on Folia. Only {@link #config()} is safe from other threads.
  *
  * <pre>
  * tick ─► Balance/Plenty: the age reaches the start of the next tier ─► tier change (not while a change is pending)
@@ -70,9 +71,16 @@ public final class WorldEngine {
     private final MessagePicker picker;
     private final List<EngineListener> listeners = new CopyOnWriteArrayList<>();
 
-    private FafConfig config = ConfigLoader.defaults();
+    /** Immutable; volatile because Folia reads permission levels on region threads (tab completion). */
+    private volatile FafConfig config = ConfigLoader.defaults();
     /** True while running on built-in defaults because the folder could not be loaded at startup. */
     private boolean fallbackConfig = true;
+    /**
+     * True for a new world whose configuration could not be loaded: {@code initial-state} is not
+     * known yet, so {@link #state} only stands in for it and is not saved. The world begins with
+     * the first successful load, or when an admin changes it.
+     */
+    private boolean unbegun;
     private PersistedState state;
     private long ticksSinceSave;
     private boolean started;
@@ -106,10 +114,10 @@ public final class WorldEngine {
         try {
             config = ConfigLoader.load(configDir);
             fallbackConfig = false;
-        } catch (IOException | ConfigException e) {
+        } catch (ConfigException e) {
             logger.error("The configuration in " + configDir + " could not be used. The world holds still (no evaluations) "
                     + "until it is fixed and /faf reload succeeds:");
-            problems(e).forEach(p -> logger.error("  " + p));
+            e.problems().forEach(p -> logger.error("  " + p));
             config = ConfigLoader.defaults();
             fallbackConfig = true;
         }
@@ -123,8 +131,10 @@ public final class WorldEngine {
             logger.info("Resumed " + describeWorld() + (loaded.source() == AtomicJsonFile.LoadResult.Source.BACKUP
                     ? " from the backup file" : ""));
         } else {
+            unbegun = fallbackConfig;
             state = PersistedState.fresh(config.settings().initialState(), now());
-            logger.info("No saved world; starting in " + describeWorld());
+            logger.info(unbegun ? "No saved world; it begins in its initial-state once the configuration is fixed"
+                    : "No saved world; starting in " + describeWorld());
         }
         started = true;
         save();
@@ -276,8 +286,8 @@ public final class WorldEngine {
         FafConfig next;
         try {
             next = ConfigLoader.load(configDir);
-        } catch (IOException | ConfigException e) {
-            List<String> messages = problems(e);
+        } catch (ConfigException e) {
+            List<String> messages = e.problems();
             logger.warn("Reload failed; keeping the previous configuration:");
             messages.forEach(m -> logger.warn("  " + m));
             return new ReloadResult(false, messages);
@@ -285,6 +295,11 @@ public final class WorldEngine {
         config = next;
         fallbackConfig = false;
         picker.clear();
+        if (unbegun) {
+            unbegun = false;
+            state = PersistedState.fresh(config.settings().initialState(), now());
+            logger.info("The world begins in " + describeWorld());
+        }
         clampWait();
         save();
         config.warnings().forEach(logger::warn);
@@ -378,6 +393,7 @@ public final class WorldEngine {
             enterState(target, 1, cause, actor);
             return;
         }
+        unbegun = false;
         PersistedState.Pending p = new PersistedState.Pending();
         p.target = target;
         p.delayTicks = config.settings().warningDelay().sampleTicks(random, 0);
@@ -446,6 +462,7 @@ public final class WorldEngine {
      * follows: the evaluations a visit of that age has typically held.
      */
     private void ageTo(int tier) {
+        unbegun = false;
         long age = config.tierStartTicks(state.state, tier);
         state.stateEnteredTick = state.totalActiveTicks - age;
         state.evaluationsHeld = currentBalancing().typicalHeld(age);
@@ -520,7 +537,7 @@ public final class WorldEngine {
 
     /** Writes the state; a failure is logged and retried at the next save point. */
     private void save() {
-        if (state == null) return;
+        if (state == null || unbegun) return;
         ticksSinceSave = 0;
         state.updatedAt = now().toString();
         try {
@@ -558,11 +575,6 @@ public final class WorldEngine {
                 logger.error("Config listener failed: " + e);
             }
         }
-    }
-
-    private static List<String> problems(Exception e) {
-        if (e instanceof ConfigException ce) return ce.problems();
-        return List.of(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
     }
 
     private static String tierList(StateDefinition def) {

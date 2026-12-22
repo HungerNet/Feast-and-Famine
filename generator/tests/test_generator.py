@@ -319,6 +319,9 @@ class ConfigCheckTest(unittest.TestCase):
     def test_shares_must_add_up(self):
         self.assertIn("balance.to adds up to", self.check("to: { plenty: 40%", "to: { plenty: 50%"))
 
+    def test_an_empty_split_is_refused(self):
+        self.assertIn("balance.to is empty", self.check("to: { plenty: 40%, famine_1: 60% }", "to: {}"))
+
     def test_start_above_max(self):
         self.assertIn("is more than max", self.check("change: { start: ", "change: { start: 99%, ignored: "))
 

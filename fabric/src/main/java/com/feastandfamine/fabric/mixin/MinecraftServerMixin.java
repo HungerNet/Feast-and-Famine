@@ -9,6 +9,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.concurrent.CompletableFuture;
+
 /** Server lifecycle without Fabric API (HungerBridge's hooks): start, tick, stop, /reload. */
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerMixin {
@@ -34,11 +36,10 @@ public abstract class MinecraftServerMixin {
         FeastAndFamineFabric.onServerStopping();
     }
 
-    @Inject(method = "reloadResources", at = @At("TAIL"))
-    private void feastandfamine$onReload(CallbackInfoReturnable<?> cir) {
-        try {
-            FeastAndFamineFabric.onServerReload((MinecraftServer) (Object) this);
-        } catch (Throwable ignored) {
-        }
+    /** The new commands are in use once the reload completes; a failed one keeps the old. */
+    @Inject(method = "reloadResources", at = @At("RETURN"))
+    private void feastandfamine$onReload(CallbackInfoReturnable<CompletableFuture<Void>> cir) {
+        MinecraftServer server = (MinecraftServer) (Object) this;
+        cir.getReturnValue().thenRunAsync(() -> FeastAndFamineFabric.onServerReload(server), server);
     }
 }

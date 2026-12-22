@@ -13,10 +13,10 @@ import java.nio.file.Path;
  * an {@link AtomicJsonFile}.
  *
  * <ul>
- *   <li>Format 2 (2.0-dev.1, phases) is read and carried over: the state, its age, the
+ *   <li>Format 2 (1.0-dev.4, phases) is read and carried over: the state, its age, the
  *       evaluations it has held, the scheduled wait and a pending change are kept; the phase is
  *       dropped. The next save writes format 3.</li>
- *   <li>Format 1 (1.x) is kept aside as {@code state.json.v1} and the world starts fresh.</li>
+ *   <li>Format 1 (1.0-dev.3 and older) is kept aside as {@code state.json.v1} and the world starts fresh.</li>
  * </ul>
  */
 public final class StateStore {
@@ -40,13 +40,13 @@ public final class StateStore {
             if (format == 1) {
                 try {
                     Path aside = file.keepAside("v1");
-                    note = FILE_NAME + " was written by Feast and Famine 1.x; it is kept as " + aside.getFileName()
+                    note = FILE_NAME + " was written by Feast and Famine 1.0-dev.3 or older; it is kept as " + aside.getFileName()
                             + " and the world starts fresh";
                 } catch (IOException e) {
-                    note = FILE_NAME + " was written by Feast and Famine 1.x and could not be moved aside: " + e.getMessage();
+                    note = FILE_NAME + " was written by Feast and Famine 1.0-dev.3 or older and could not be moved aside: " + e.getMessage();
                 }
             } else if (format == 2) {
-                note = FILE_NAME + " was written by Feast and Famine 2.0-dev.1; the state and its age carry over (phases are gone)";
+                note = FILE_NAME + " was written by Feast and Famine 1.0-dev.4; the state and its age carry over (phases are gone)";
             }
         }
         AtomicJsonFile.LoadResult<PersistedState> r = file.load(StateStore::read);

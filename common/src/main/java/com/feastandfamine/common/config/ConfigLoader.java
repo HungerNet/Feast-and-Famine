@@ -8,6 +8,7 @@ import org.yaml.snakeyaml.error.YAMLException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,10 +42,10 @@ public final class ConfigLoader {
     public static final String BALANCING = "balancing.yaml";
     public static final String WEBHOOKS = "webhooks.yaml";
     public static final String PLACEHOLDER_TOKEN = "CHANGE_ME";
-    /** Files of Feast and Famine 1.x that this version no longer reads. */
+    /** Files of Feast and Famine 1.0-dev.3 and older that are no longer read. */
     public static final List<String> LEGACY_FILES = List.of("config.yaml", "generated_config.json");
-    /** Suffix given to the folders of a 2.0-dev.1 configuration (phases) when they are moved aside. */
-    public static final String LEGACY_SUFFIX = ".2.0-dev.1";
+    /** Suffix given to the folders of a 1.0-dev.4 configuration (phases) when they are moved aside. */
+    public static final String LEGACY_SUFFIX = ".1.0-dev.4";
 
     public static final List<String> BOSSBAR_COLORS = List.of("pink", "blue", "red", "green", "yellow", "purple", "white");
     public static final List<String> BOSSBAR_OVERLAYS = List.of("progress", "notched_6", "notched_10", "notched_12", "notched_20");
@@ -67,7 +68,7 @@ public final class ConfigLoader {
 
     /**
      * Copies each bundled template whose file does not exist yet. Existing files are never
-     * overwritten; a 2.0-dev.1 folder (with phases) is moved aside first, so it is kept.
+     * overwritten; a 1.0-dev.4 folder (with phases) is moved aside first, so it is kept.
      */
     public static List<String> seed(Path dir, Logger logger) throws IOException {
         moveAsideLegacy(dir, logger);
@@ -87,14 +88,16 @@ public final class ConfigLoader {
     }
 
     /**
-     * 2.0-dev.1 kept phases in {@code states/} and text in {@code messages/}. Both folders are
+     * 1.0-dev.4 kept phases in {@code states/} and text in {@code messages/}. Both folders are
      * moved aside (never deleted) so fresh templates can be created. Returns the folders moved.
      */
     static List<Path> moveAsideLegacy(Path dir, Logger logger) throws IOException {
         boolean legacy = Files.isDirectory(dir.resolve("messages"));
         for (WorldState s : WorldState.values()) {
             Path file = dir.resolve(stateFile(s));
-            if (!legacy && Files.isRegularFile(file) && LEGACY_PHASES.matcher(Files.readString(file, StandardCharsets.UTF_8)).find()) {
+            // Decoded leniently: a file with broken characters is reported by load(), not here.
+            if (!legacy && Files.isRegularFile(file)
+                    && LEGACY_PHASES.matcher(new String(Files.readAllBytes(file), StandardCharsets.UTF_8)).find()) {
                 legacy = true;
             }
         }
@@ -109,7 +112,7 @@ public final class ConfigLoader {
             moved.add(to);
         }
         if (logger != null) {
-            logger.warn("The configuration was written for Feast and Famine 2.0-dev.1 (phases). Its folders were kept as "
+            logger.warn("The configuration was written for Feast and Famine 1.0-dev.4 (phases). Its folders were kept as "
                     + String.join(", ", moved.stream().map(p -> p.getFileName().toString()).toList())
                     + " and new defaults were created. Copy any text you want to keep into states/<state>.yaml.");
         }
@@ -125,11 +128,11 @@ public final class ConfigLoader {
         }
     }
 
-    public static FafConfig load(Path dir) throws IOException, ConfigException {
+    public static FafConfig load(Path dir) throws ConfigException {
         List<String> warnings = new ArrayList<>();
         for (String legacy : LEGACY_FILES) {
             if (Files.exists(dir.resolve(legacy))) {
-                warnings.add(legacy + " is from Feast and Famine 1.x and is no longer read (see the README). You can delete it.");
+                warnings.add(legacy + " is from Feast and Famine 1.0-dev.3 or older and is no longer read (see the README). You can delete it.");
             }
         }
         Map<String, Object> raw = new LinkedHashMap<>();
@@ -144,6 +147,12 @@ public final class ConfigLoader {
             Object loaded;
             try {
                 loaded = new Yaml().load(Files.readString(file, StandardCharsets.UTF_8));
+            } catch (CharacterCodingException e) {
+                problems.add(name + ": is not saved as UTF-8; save it again with UTF-8 encoding");
+                continue;
+            } catch (IOException e) {
+                problems.add(name + ": could not be read: " + e);
+                continue;
             } catch (YAMLException e) {
                 problems.add(name + ": is not valid YAML (text that starts with { or & must be in \"quotes\"): "
                         + e.getMessage().replace('\n', ' '));
@@ -259,6 +268,7 @@ public final class ConfigLoader {
 
         boolean debug = root.bool("debug", false);
         YamlNode world = root.child("world");
+        unknownKeys(world, Set.of("initial-state", "evaluations"), w);
         WorldState initial = WorldState.BALANCE;
         if (world.has("initial-state")) {
             String raw = world.string("initial-state", "balance");
@@ -271,11 +281,14 @@ public final class ConfigLoader {
         boolean evaluations = world.bool("evaluations", true);
 
         YamlNode tw = root.child("transition-warnings");
+        unknownKeys(tw, Set.of("enabled", "delay"), w);
         boolean warningsEnabled = tw.bool("enabled", true);
         Timing delay = tw.timing("delay", 0);
         if (delay == null) delay = Settings.DEFAULT_WARNING_DELAY;
 
-        int autosave = root.child("persistence").integer("autosave-seconds", 60, 5, 86_400);
+        YamlNode persistence = root.child("persistence");
+        unknownKeys(persistence, Set.of("autosave-seconds"), w);
+        int autosave = persistence.integer("autosave-seconds", 60, 5, 86_400);
 
         YamlNode perms = root.child("permissions");
         Map<String, Integer> permissions = new LinkedHashMap<>();
@@ -289,25 +302,32 @@ public final class ConfigLoader {
         }
 
         YamlNode d = root.child("display");
+        unknownKeys(d, Set.of("prefix", "chat", "titles", "actionbar", "sounds", "title-fade-in-ticks",
+                "title-stay-ticks", "title-fade-out-ticks"), w);
         Settings.Display display = new Settings.Display(d.string("prefix", Settings.DEFAULT_PREFIX),
                 d.bool("chat", true), d.bool("titles", true), d.bool("actionbar", true),
                 d.bool("sounds", true), d.integer("title-fade-in-ticks", 10, 0, 72_000),
                 d.integer("title-stay-ticks", 70, 0, 72_000), d.integer("title-fade-out-ticks", 20, 0, 72_000));
 
         YamlNode j = root.child("join");
+        unknownKeys(j, Set.of("enabled", "delay-ticks"), w);
         Settings.Join join = new Settings.Join(j.bool("enabled", true), j.integer("delay-ticks", 40, 0, 72_000));
 
         YamlNode b = root.child("bossbar");
+        unknownKeys(b, Set.of("enabled", "progress"), w);
         if ("phase".equals(b.get("progress"))) {
-            w.add("bossbar.progress: phase is from 2.0-dev.1; it now means progression");
+            w.add("bossbar.progress: phase is from 1.0-dev.4; it now means progression");
         }
         String progress = "phase".equals(b.get("progress")) ? "progression"
                 : b.choice("progress", "progression", Settings.Bossbar.PROGRESS);
         Settings.Bossbar bossbar = new Settings.Bossbar(b.bool("enabled", true), progress);
 
-        int applyInterval = root.child("effects").integer("apply-interval-seconds", 5, 1, 3_600);
+        YamlNode fx = root.child("effects");
+        unknownKeys(fx, Set.of("apply-interval-seconds"), w);
+        int applyInterval = fx.integer("apply-interval-seconds", 5, 1, 3_600);
 
         YamlNode pd = root.child("player-defaults");
+        unknownKeys(pd, Set.of("join-messages", "actionbar", "bossbar"), w);
         Settings.PlayerDefaults defaults = new Settings.PlayerDefaults(pd.bool("join-messages", true),
                 pd.bool("actionbar", true), pd.bool("bossbar", true));
 
@@ -352,6 +372,9 @@ public final class ConfigLoader {
             else node.problem("to", "is required: where a change goes, such as to: { " + shareExample(state) + " }");
         } else {
             double sum = 0;
+            if (toNode.raw().isEmpty() && node.get("to") instanceof Map<?, ?>) {
+                node.problem("to", "is empty: say where a change goes, such as to: { " + shareExample(state) + " }");
+            }
             for (Object key : toNode.raw().keySet()) {
                 String k = String.valueOf(key);
                 WorldState target = WorldState.parse(k).orElse(null);
@@ -381,7 +404,7 @@ public final class ConfigLoader {
 
     /**
      * {@code tiers: { tier_2: 1h, tier_3: 2h 30m }}: the ages at which Balance or Plenty enters its
-     * later tiers. Missing (a 2.0-dev.2 file): a warning, and one and two average waits.
+     * later tiers. Missing (a 1.0-dev.5 file): a warning, and one and two average waits.
      */
     private static Balancing.TierAges tierAges(WorldState state, YamlNode node, Timing evaluation, List<String> warnings) {
         if (!state.hasTiers()) {
@@ -427,7 +450,7 @@ public final class ConfigLoader {
 
     private static String shareExample(WorldState state) {
         List<String> parts = new ArrayList<>();
-        for (WorldState t : state.successors()) parts.add(t.id() + ": 50%");
+        for (WorldState t : state.successors()) parts.add(t.id() + ": " + 100 / state.successors().size() + "%");
         return String.join(", ", parts);
     }
 
@@ -495,6 +518,7 @@ public final class ConfigLoader {
                 "saturation-multiplier", "regeneration-multiplier", "potion-effects"), warnings);
         List<Effects.PotionEffect> potions = new ArrayList<>();
         for (YamlNode pe : e.mappings("potion-effects")) {
+            unknownKeys(pe, Set.of("effect", "amplifier", "show-particles", "show-icon"), warnings);
             String effectId = pe.string("effect", "").trim();
             if (effectId.isEmpty()) {
                 pe.problem("effect", "is required (an effect id such as minecraft:hunger)");
@@ -551,6 +575,8 @@ public final class ConfigLoader {
     // --- webhooks.yaml -------------------------------------------------------------------------
 
     private static WebhookSettings webhooks(YamlNode node, List<String> warnings) {
+        List<String> w = prefixed(WEBHOOKS, warnings);
+        unknownKeys(node, Set.of("enabled", "server-id", "timeout-seconds", "max-attempts", "retry-delay-seconds", "endpoints"), w);
         boolean enabled = node.bool("enabled", false);
         String serverId = node.string("server-id", "").trim();
         int timeout = node.integer("timeout-seconds", 5, 1, 120);
@@ -563,7 +589,14 @@ public final class ConfigLoader {
             String url = e.string("url", "").trim();
             String token = e.string("token", "").trim();
             Set<String> events = new LinkedHashSet<>();
-            for (String event : e.strings("events")) events.add(event.toLowerCase(Locale.ROOT));
+            unknownKeys(e, Set.of("url", "token", "events"), w);
+            for (String event : e.strings("events")) {
+                String id = event.toLowerCase(Locale.ROOT);
+                if (!WebhookSettings.EVENTS.contains(id)) {
+                    w.add(e.at("events") + ": " + event + " is not an event (" + String.join(", ", WebhookSettings.EVENTS) + ")");
+                }
+                events.add(id);
+            }
             URI uri = null;
             try {
                 uri = url.isEmpty() ? null : URI.create(url);
@@ -588,9 +621,7 @@ public final class ConfigLoader {
     // --- helpers -------------------------------------------------------------------------------
 
     private static Set<String> stateIdSet() {
-        Set<String> ids = new LinkedHashSet<>();
-        for (WorldState s : WorldState.values()) ids.add(s.id());
-        return ids;
+        return new LinkedHashSet<>(WorldState.ids());
     }
 
     private static String stateIds() {

@@ -1,8 +1,10 @@
 run: true
-version: 1.0-dev.6
+version: 1.0-dev.7
 description: |
-  - Balance and Plenty enter tier_2 and tier_3 at fixed ages (tiers: in balancing.yaml), not at
-    each evaluation held. The generator picks the ages so Young, Aging and Old each hold about
-    a third of the time (before: tier_3 held 78% of Balance and 58% of Plenty)
-  - A tier change no longer reveals when the world reconsidered
-  - A balancing.yaml without tiers still loads, with a warning; run the generator to add them
+  - One jar for Fabric, Paper, Purpur and Folia, Minecraft 1.21.11 to 26.4.1 (Fabric also 1.21.1).
+    Remove the old FeastAndFamine-fabric-<minecraft> jar. Config and saved world carry over
+  - Command blocks and functions no longer count as the console
+  - regeneration-multiplier: 0 no longer uses up hunger
+  - Misspelled configuration keys are reported
+  - A webhook endpoint that is down no longer delays the others
+  - initial-state applies even if the config was broken at the first start

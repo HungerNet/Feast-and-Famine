@@ -1,6 +1,6 @@
 # Summary
 
-Feast and Famine 2.0-dev.1 replaces the round-1 roll scheduler with a living world. The world
+Feast and Famine 1.0-dev.4 replaces the round-1 roll scheduler with a living world. The world
 **evaluates** at variable, state-aware intervals and decides only at that moment. Staying moves
 the state to its next **phase**, and later phases carry higher chances, so a state wears on. A
 decided change is announced **honestly**: evaluation, warning, delay, change. Players never see
@@ -55,7 +55,7 @@ Feast-and-Famine (the repository has no commits yet; everything below is new or 
 * **Shipped config** (`autogen/FeastAndFamine/`): `settings.yaml`, `webhooks.yaml`, `states/*.yaml` (6) and `messages/{general,*}.yaml` (7).
 * **Generator** (`generator/`): `generate.py`, `analyze.py`, `targets.yaml`, `README.md`, `fafgen/{__init__, bootstrap, model, configio, markov, simulate, solve, report, run}.py` and `tests/test_generator.py`.
 * **CI**: `ci/boot_test.py`, `ci/bot_receiver.py`.
-* **Repo**: `README.md`, `BUILDING.md`, `CHANGELOG.md`, `version.yaml` (2.0-dev.1), `common/build.gradle` (the `sendTestWebhook` description), `.gitignore`, `.vscode/launch.json`, `claude/PLAN_2.md` and this report.
+* **Repo**: `README.md`, `BUILDING.md`, `CHANGELOG.md`, `version.yaml` (1.0-dev.4), `common/build.gradle` (the `sendTestWebhook` description), `.gitignore`, `.vscode/launch.json`, `claude/PLAN_2.md` and this report.
 * **Removed**:
   * `common/.../scheduler/` (`RollScheduler`), `config/GeneratedConfig`, `engine/WorldStateEngine` and `WorldStateEngineTest`;
   * `autogen/FeastAndFamine/config.yaml`;
@@ -71,7 +71,7 @@ HungerBridge and HungerCore: reviewed, with no changes needed. HungerBridge has 
 
 # Config Changes
 
-* **One folder replaces two files.** `config.yaml` and `generated_config.json` are gone. Their presence is detected and logged as a 1.x leftover.
+* **One folder replaces two files.** `config.yaml` and `generated_config.json` are gone. Their presence is detected and logged as a leftover of 1.0-dev.3 or older.
 * `settings.yaml` holds:
   * `world.initial-state` and `world.evaluations` (on/off);
   * `transition-warnings.{enabled, delay}`;
@@ -148,11 +148,11 @@ Brigadier suggests state ids, plus the phase ids and indexes of the typed state.
 
 # Breaking Changes
 
-* No migration. A 1.x `config.yaml` or `generated_config.json` is ignored with a warning. A 1.x `state.json` is set aside as `state.json.v1`, and the world starts fresh in `initial-state`.
+* No migration. A `config.yaml` or `generated_config.json` from 1.0-dev.3 or older is ignored with a warning. A `state.json` that old is set aside as `state.json.v1`, and the world starts fresh in `initial-state`.
 * `/faf state advance` and `/faf debug roll` are removed, and `/faf state` output changed. Permission nodes were renamed: `state` became `state-query`, `state-advance` is gone, and `state-next` and `settings` are new.
 * Webhook schema 1 → 2. `roll` and `generated_config` blocks are removed. A `world` block, two new events, and `cause` values `evaluation|admin-set|admin-next|admin-roll` are added; `roll` and `command` are gone. The old bot integration will not understand these events, so update the bot together with the mod.
 * The `{next_roll}` placeholder is gone, and the boss bar no longer counts down.
-* The jars are now `…-2.0-dev.1.jar`.
+* The jars are now `…-1.0-dev.4.jar`.
 
 # Testing Performed
 
@@ -234,6 +234,6 @@ Not tested: a long soak (hours of organic evaluation on a live server), multi-pl
 * A JSON Schema for the folder, for editor completion and validation in VS Code.
 
 **Intentionally not implemented**
-* Migration from 1.x (the brief allowed a new schema).
+* Migration from 1.0-dev.3 and older (the brief allowed a new schema).
 * Custom states, per-phase effects, scheduled pendings, Discord world control, a persisted webhook queue and localization (all above).
 * Exposing any probability, timer or counter to players or Discord.

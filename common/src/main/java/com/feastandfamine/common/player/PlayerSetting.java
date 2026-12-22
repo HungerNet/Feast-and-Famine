@@ -2,6 +2,8 @@ package com.feastandfamine.common.player;
 
 import com.feastandfamine.common.config.Settings;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -33,6 +35,11 @@ public enum PlayerSetting {
             case ACTIONBAR -> defaults.actionbar();
             case BOSSBAR -> defaults.bossbar();
         };
+    }
+
+    /** Every key, in display order. */
+    public static List<String> keys() {
+        return Arrays.stream(values()).map(PlayerSetting::key).toList();
     }
 
     public static Optional<PlayerSetting> parse(String value) {

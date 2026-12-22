@@ -17,8 +17,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.concurrent.Executors;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,8 +34,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Events: {@code faf_state_changed}, {@code faf_tier_changed} (Balance and Plenty aging; at
  * most two per visit), {@code faf_transition_warning} and {@code faf_webhook_test}.
  *
- * <p>Bodies are built on the server thread; delivery runs on one daemon thread with bounded
- * retries. Delivery is at-least-once and best-effort; receivers can de-duplicate by {@code event_id}.
+ * <p>Bodies are built on the server thread. Every URL has its own queue and daemon thread, with
+ * bounded retries, so an endpoint that does not answer delays only itself. Delivery is
+ * at-least-once and best-effort; receivers can de-duplicate by {@code event_id}.
  */
 public final class WebhookPublisher implements EngineListener {
 
@@ -44,7 +47,8 @@ public final class WebhookPublisher implements EngineListener {
     private final WorldEngine engine;
     private final WebhookPayloads.ServerInfo info;
     private final Logger logger;
-    private final ScheduledExecutorService executor;
+    /** One queue per URL. Its thread ends after a while without deliveries. */
+    private final Map<String, ScheduledExecutorService> queues = new ConcurrentHashMap<>();
     private final HttpClient http;
 
     private volatile WebhookSettings settings;
@@ -57,15 +61,21 @@ public final class WebhookPublisher implements EngineListener {
         this.engine = engine;
         this.info = info;
         this.logger = logger;
-        this.executor = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "FeastAndFamine-Webhooks");
-            t.setDaemon(true);
-            return t;
-        });
         // HTTP/1.1: the default h2c upgrade offer is rejected by uvicorn (HungerCore/HungerNet Bot).
         this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(10)).build();
         applyConfig();
+    }
+
+    private static ScheduledExecutorService newQueue(String url) {
+        ScheduledThreadPoolExecutor queue = new ScheduledThreadPoolExecutor(1, r -> {
+            Thread t = new Thread(r, "FeastAndFamine-Webhooks");
+            t.setDaemon(true);
+            return t;
+        });
+        queue.setKeepAliveTime(30, TimeUnit.SECONDS);
+        queue.allowCoreThreadTimeOut(true);
+        return queue;
     }
 
     @Override
@@ -114,12 +124,14 @@ public final class WebhookPublisher implements EngineListener {
         for (WebhookSettings.Endpoint endpoint : s.endpoints()) {
             if (!endpoint.accepts(event)) continue;
             queued++;
-            executor.execute(() -> attempt(endpoint, event, json, 1, s));
+            ScheduledExecutorService queue = queues.computeIfAbsent(endpoint.url(), WebhookPublisher::newQueue);
+            queue.execute(() -> attempt(queue, endpoint, event, json, 1, s));
         }
         return queued;
     }
 
-    private void attempt(WebhookSettings.Endpoint endpoint, String event, String json, int attempt, WebhookSettings s) {
+    private void attempt(ScheduledExecutorService queue, WebhookSettings.Endpoint endpoint, String event, String json,
+                         int attempt, WebhookSettings s) {
         String outcome;
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint.url()))
@@ -148,9 +160,9 @@ public final class WebhookPublisher implements EngineListener {
         } catch (Exception e) {
             outcome = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
         }
-        if (attempt < s.maxAttempts() && !executor.isShutdown()) {
+        if (attempt < s.maxAttempts() && !queue.isShutdown()) {
             if (debug) logger.debug("Webhook " + event + " to " + endpoint.url() + " failed (" + outcome + "), retrying");
-            executor.schedule(() -> attempt(endpoint, event, json, attempt + 1, s), s.retryDelaySeconds(), TimeUnit.SECONDS);
+            queue.schedule(() -> attempt(queue, endpoint, event, json, attempt + 1, s), s.retryDelaySeconds(), TimeUnit.SECONDS);
         } else {
             fail(endpoint, event, outcome, attempt, false);
         }
@@ -167,14 +179,17 @@ public final class WebhookPublisher implements EngineListener {
     public long failedCount() { return failed.get(); }
     public String lastResult() { return lastResult.get(); }
 
-    /** Lets queued deliveries finish for up to {@code waitMillis}, then stops. */
+    /** Lets queued deliveries finish for up to {@code waitMillis} in all, then stops. */
     public void close(long waitMillis) {
-        executor.shutdown();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
+        queues.values().forEach(ScheduledExecutorService::shutdown);
         try {
-            if (!executor.awaitTermination(waitMillis, TimeUnit.MILLISECONDS)) executor.shutdownNow();
+            for (ScheduledExecutorService queue : queues.values()) {
+                queue.awaitTermination(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            executor.shutdownNow();
         }
+        queues.values().forEach(ScheduledExecutorService::shutdownNow);
     }
 }

@@ -1,7 +1,9 @@
 package com.feastandfamine.common.state;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -59,6 +61,11 @@ public enum WorldState {
             case FAMINE_3 -> Collections.unmodifiableSet(EnumSet.of(BALANCE, BLIGHT));
             case BLIGHT -> Collections.unmodifiableSet(EnumSet.of(BALANCE));
         };
+    }
+
+    /** Every state id, in canonical order. */
+    public static List<String> ids() {
+        return Arrays.stream(values()).map(WorldState::id).toList();
     }
 
     public boolean canTransitionTo(WorldState target) {

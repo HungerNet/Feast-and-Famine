@@ -1,12 +1,48 @@
 # Changelog
 
-## 2.0-dev.3: tiers follow age
+## 1.0-dev.7: one jar for Fabric, Paper, Purpur and Folia
 
-A targeted fix to how Balance and Plenty grow older. A 2.0-dev.2 config folder and
+Configuration folders and saved worlds carry over unchanged.
+
+### Added
+* **Paper, Purpur and Folia.** The same features as on Fabric, configured in `plugins/FeastAndFamine/`.
+  Commands use the permissions `feastandfamine.<name>`, which operators have by default.
+* **Minecraft 26.4 and 26.4.1** (Fabric, Paper and Purpur; Folia has not released them yet).
+* **One jar for every loader and version**, `FeastAndFamine-<version>.jar`, built the way HungerBridge
+  is. It replaces the five `FeastAndFamine-fabric-<minecraft>-…` jars.
+* Warnings for misspelled keys inside the sections of `settings.yaml` and `webhooks.yaml`, in potion
+  effects, and for unknown webhook event names. They used to be ignored silently.
+* The boot test covers every loader and joins with a real player.
+
+### Changed
+* **Webhooks: every URL has its own queue.** An endpoint that is down or hangs no longer delays
+  deliveries to the others. Events for one URL are still sent one after another.
+* **Version numbers.** The docs, log messages and this changelog called some releases `2.0-dev.1` to
+  `2.0-dev.3`. They were released as 1.0-dev.4 to 1.0-dev.6 and are now called that everywhere. A
+  folder that was already moved aside as `states.2.0-dev.1/` keeps its name.
+
+### Fixed
+* **Command blocks and functions counted as the server console** and could run every command, also
+  `/faf reload` and `/faf debug`. They now have their own operator level (2 by default).
+* **`regeneration-multiplier: 0` still used up hunger** for the healing it prevented, so a hurt player
+  with a full food bar kept getting hungrier. Healing that is off now costs nothing.
+* The Fabric 1.21.1 build also accepted 1.21.11, which has a build of its own.
+* `/faf` answers are shown to players even when the game rule for command feedback is off.
+* After `/faf reload` changes a permission level, players see the right commands without rejoining.
+* `/faf info` showed small multipliers such as 1.001 as `1.`.
+* An empty `to: {}` in `balancing.yaml` was accepted; it is now an error, as in the generator.
+* A configuration file that is not saved as UTF-8 is reported by name.
+* **`initial-state` was ignored if the configuration was broken at the very first start**: the world
+  was saved in Balance and stayed there. It now begins in its `initial-state` once the files are
+  fixed (`/faf reload` or a restart), unless an operator has already changed the world.
+
+## 1.0-dev.6: tiers follow age
+
+A targeted fix to how Balance and Plenty grow older. A 1.0-dev.5 config folder and
 `state.json` carry over unchanged; nothing is moved aside.
 
 ### Changed
-* **Tiers follow age.** In 2.0-dev.2, each evaluation that held made Balance or Plenty one tier
+* **Tiers follow age.** In 1.0-dev.5, each evaluation that held made Balance or Plenty one tier
   older, so after two holds a visit was in `tier_3` for the rest of its life: `tier_3` took 78%
   of the time spent in Balance and 58% in Plenty. Now `tier_2` and `tier_3` begin at fixed ages,
   measured in active time in the state, which are set per state in `balancing.yaml`:
@@ -48,11 +84,11 @@ A targeted fix to how Balance and Plenty grow older. A 2.0-dev.2 config folder a
   and two mean waits. Run the generator to write balanced ages.
 * `tiers` on a famine or Blight is an error, because they have no tiers.
 
-## 2.0-dev.2: one rule, three tiers
+## 1.0-dev.5: one rule, three tiers
 
-A simplification pass. A 2.0-dev.1 config folder is not deleted: its `states/` and `messages/`
-folders are moved aside as `states.2.0-dev.1` and `messages.2.0-dev.1`, and fresh files are
-written. A 2.0-dev.1 `state.json` (format 2) carries over: the state, its age, its memory, the
+A simplification pass. A 1.0-dev.4 config folder is not deleted: its `states/` and `messages/`
+folders are moved aside as `states.1.0-dev.4` and `messages.1.0-dev.4`, and fresh files are
+written. A 1.0-dev.4 `state.json` (format 2) carries over: the state, its age, its memory, the
 scheduled wait and any pending change are kept. Only the phase is dropped.
 
 ### Changed
@@ -98,10 +134,10 @@ scheduled wait and any pending change are kept. Only the phase is dropped.
 * Phases, `messages/`, `Phase`, `PhaseChange` and per-phase chances, timing, `silent` and
   `repeat`.
 
-## 2.0-dev.1: a living world
+## 1.0-dev.4: a living world
 
-A new design. 1.x configuration (`config.yaml`, `generated_config.json`) is no longer read, and
-a 1.x `state.json` is set aside as `state.json.v1`. There is no migration.
+A new design. The configuration of 1.0-dev.3 and older (`config.yaml`, `generated_config.json`) is
+no longer read, and a `state.json` that old is set aside as `state.json.v1`. There is no migration.
 
 ### Changed
 * **Evaluations replace rolls.** At variable, state-aware intervals (`{ min, typical, max }`,
@@ -143,6 +179,7 @@ a 1.x `state.json` is set aside as `state.json.v1`. There is no migration.
 
 ### Removed
 * `/faf state advance`, `generated_config.json`, `config.yaml` and the roll scheduler.
+
 ## 1.0-dev.1: first development build
 
 ### Added

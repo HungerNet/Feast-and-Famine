@@ -38,7 +38,7 @@ class FafCommandHandlerTest {
         engine = w.started(1);
         players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
         players.load();
-        ctx = new FafCommandHandler.Context(engine, null, players, "2.0-test");
+        ctx = new FafCommandHandler.Context(engine, null, players, "1.0-test");
     }
 
     List<FafMessage> run(CommandSender sender, String... args) {
@@ -217,7 +217,7 @@ class FafCommandHandlerTest {
     @Test
     void infoReloadAndDebug() {
         String info = text(run(PLAYER, "info"));
-        assertTrue(info.contains("Version: 2.0-test"), info);
+        assertTrue(info.contains("Version: 1.0-test"), info);
         assertTrue(info.contains("Can become: Plenty or Famine I"), info);
         assertTrue(info.contains("State: Balance · Settled"), info);
 
@@ -239,5 +239,47 @@ class FafCommandHandlerTest {
         assertEquals(1, engine.snapshot().evaluationCount);
 
         assertTrue(text(run(CONSOLE, "debug", "webhook")).contains("disabled"));
+    }
+
+    // --- numbers, permissions, completion ----------------------------------------------------------
+
+    @Test
+    void smallNumbersAreShownWithoutADanglingPoint() throws Exception {
+        TestWorld w = new TestWorld(root.resolve("numbers")).quick();
+        w.write("states/balance.yaml", TestWorld.QUICK_BALANCE + "effects: { exhaustion-multiplier: 1.001, nutrition-multiplier: 10, saturation-multiplier: 0.5 }\n");
+        engine = w.started(1);
+        ctx = new FafCommandHandler.Context(engine, null, players, "test");
+        String out = text(run(PLAYER, "info"));
+        assertTrue(out.contains("Exhaustion: x1\n"), out);
+        assertTrue(out.contains("Nutrition: x10\n"), out);
+        assertTrue(out.contains("Saturation: x0.5\n"), out);
+    }
+
+    @Test
+    void aPlatformCanDecidePermissionsByNode() {
+        CommandSender granted = new CommandSender() {
+            @Override public String name() { return "Helper"; }
+            @Override public boolean isConsole() { return false; }
+            @Override public boolean hasPermissionLevel(int level) { return false; }
+            @Override public boolean hasPermission(String node, int level) { return level <= 0 || node.equals("state-set"); }
+            @Override public UUID playerId() { return null; }
+        };
+        assertFalse(hasError(run(granted, "state", "set", "plenty")));
+        assertTrue(hasError(run(granted, "reload")));
+    }
+
+    @Test
+    void completionOffersOnlyWhatTheSenderMayRun() {
+        assertEquals(List.of("help", "state", "settings", "info"), FafCommandHandler.complete(ctx, PLAYER, ""));
+        assertEquals(List.of("query"), FafCommandHandler.complete(ctx, PLAYER, "state", ""));
+        assertEquals(List.of(), FafCommandHandler.complete(ctx, PLAYER, "state", "set", ""));
+        assertEquals(List.of("query", "set", "next"), FafCommandHandler.complete(ctx, OP, "state", ""));
+        assertEquals(List.of("famine_1", "famine_2", "famine_3"), FafCommandHandler.complete(ctx, OP, "state", "set", "fam"));
+        assertEquals(List.of("tier_1", "tier_2", "tier_3"), FafCommandHandler.complete(ctx, OP, "state", "set", "plenty", ""));
+        assertEquals(List.of(), FafCommandHandler.complete(ctx, OP, "state", "set", "blight", ""));
+        assertEquals(WorldState.ids(), FafCommandHandler.complete(ctx, OP, "state", "next", "set", ""));
+        assertEquals(List.of("true", "false"), FafCommandHandler.complete(ctx, PLAYER, "settings", "bossbar", ""));
+        assertEquals(List.of("evaluate", "webhook"), FafCommandHandler.complete(ctx, CONSOLE, "debug", ""));
+        assertEquals(List.of(), FafCommandHandler.complete(ctx, PLAYER, "debug", ""));
     }
 }

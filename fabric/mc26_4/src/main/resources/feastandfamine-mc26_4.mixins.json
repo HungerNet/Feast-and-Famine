@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "com.feastandfamine.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "FoodDataMixin",
+    "MinecraftServerMixin",
+    "PlayerListMixin",
+    "CommandsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

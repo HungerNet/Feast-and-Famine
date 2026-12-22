@@ -61,7 +61,7 @@ really old get there.
 | A5 | **A tier change fires on the exact tick the age reaches a tier's start.** It is not announced while a change is pending. Restarts neither repeat nor skip one. | One exact tick per crossing means a restart has nothing to replay. While a change is pending, the warning is already speaking and the state is about to end. |
 | A6 | **A reload that moves the ages moves the tier silently.** | A reload is not a world event. The boss bar refreshes every second from the current age. |
 | A7 | **`/faf state set <state> <tier>` makes the state as old as that tier's start.** It also sets held to `⌊age ÷ mean wait⌋`. | The tier stays true to age, and the chance of change matches what a visit that old usually has. |
-| A8 | **A `balancing.yaml` without `tiers` (a 2.0-dev.2 file) is a warning, not an error.** Tiers then begin at one and two mean waits. | A dev.2 server keeps running after the upgrade. The warning says to run the generator. |
+| A8 | **A `balancing.yaml` without `tiers` (a 1.0-dev.5 file) is a warning, not an error.** Tiers then begin at one and two mean waits. | A 1.0-dev.5 server keeps running after the upgrade. The warning says to run the generator. |
 | A9 | **Tier ages are not random.** | Randomizing them would add complexity with no benefit to players. Players already see the age (`{age}`, "Lasted"), and tiers predict nothing about when or where the state changes. |
 | A10 | **With evaluations off, tiers keep aging.** | The tier names the age, and the age keeps running. This is documented. |
 
@@ -106,7 +106,7 @@ really old get there.
 
 **CI:** `ci/boot_test.py`: updated wording, and a new check that the tier follows age (see Testing Performed).
 
-**Docs:** `README.md`, `BUILDING.md`, `CHANGELOG.md` (a new 2.0-dev.3 entry), `version.yaml` (2.0-dev.3).
+**Docs:** `README.md`, `BUILDING.md`, `CHANGELOG.md` (a new 1.0-dev.6 entry), `version.yaml` (1.0-dev.6).
 
 **Plan and report:** `claude/PLAN_4.md`, `claude/REPORT_4.md`.
 
@@ -114,7 +114,7 @@ really old get there.
 
 * `src/hungernetbot/feastandfamine.py`: docstring only.
 * `README.md`: the `faf_tier_changed` line.
-* `tests/test_feastandfamine.py`: tier payloads now default to cause `age`. The test asserts that neither `age` nor the dev.2 `evaluation` cause shows a Cause field.
+* `tests/test_feastandfamine.py`: tier payloads now default to cause `age`. The test asserts that neither `age` nor the 1.0-dev.5 `evaluation` cause shows a Cause field.
 
 ## Config Changes
 
@@ -166,7 +166,7 @@ really old get there.
 * **Discord volume:** tier posts stay off by default (`notify.tier-changes: false`), and each visit still produces at most two. With them on, the shipped world produces about 9 tier changes a day. That is fewer than before, because only about half of visits now reach tier_3.
 * **Docs and tests:**
   * The docstring and README say that tiers follow age, at most twice per visit and never while a change is pending.
-  * A test covers an `age` tier event and a dev.2 `evaluation` tier event: neither shows a Cause.
+  * A test covers an `age` tier event and a 1.0-dev.5 `evaluation` tier event: neither shows a Cause.
 
 ## Testing Performed
 
@@ -192,7 +192,7 @@ really old get there.
 | Tiers keep aging while `world.evaluations: false` | Intended (A10) and documented. An owner who freezes the world for an event can set long ages. |
 | A tier that begins during the warning delay is not announced | Intended. The boss bar and `{tier}` still show it within a second. |
 | Players can learn the exact tier ages | Harmless. The age is already visible, and tiers say nothing about when or where the state changes. |
-| A negative `state_entered_tick` | Written only when an admin gives a young world an old tier. 2.0-dev.3 reads it. A 2.0-dev.2 jar given that file would refuse it and fall back to `.bak` or a fresh start. Downgrades within dev builds are not supported. |
+| A negative `state_entered_tick` | Written only when an admin gives a young world an old tier. 1.0-dev.6 reads it. A 1.0-dev.5 jar given that file would refuse it and fall back to `.bak` or a fresh start. Downgrades within dev builds are not supported. |
 | The lattice is approximate at about 1/40 of a wait | Tests compare it with the simulation of the mod's loop: shares within 1%, mean within 0.2%. |
 | Builds and tests used JDK 25 with `--release 21`; the 1.21.x targets were not boot-tested | Compilation and bytecode level are covered. Running on a real JDK 21 is left to CI. |
 

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "feastandfamine_mc1_21_11",
+  "version": "${version}",
+  "name": "Feast and Famine runtime (Minecraft 1.21.11)",
+  "description": "Nested in Feast and Famine; Fabric Loader loads it only on Minecraft 1.21.11.",
+  "provides": ["feastandfamine_runtime"],
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "com.feastandfamine.fabric.FeastAndFamineFabric"
+    ]
+  },
+  "mixins": [
+    "feastandfamine-mc1_21_11.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.2",
+    "minecraft": "~1.21.11",
+    "java": ">=21"
+  }
+}

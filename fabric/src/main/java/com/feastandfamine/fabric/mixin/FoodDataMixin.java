@@ -1,7 +1,7 @@
 package com.feastandfamine.fabric.mixin;
 
+import com.feastandfamine.common.gameplay.GameplayModifiers;
 import com.feastandfamine.fabric.FabricCompat;
-import com.feastandfamine.fabric.GameplayModifiers;
 import net.minecraft.world.food.FoodData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -35,5 +35,11 @@ public abstract class FoodDataMixin {
     @ModifyArg(method = "tick", at = @At(value = "INVOKE", target = FabricCompat.HEAL_TARGET))
     private float feastandfamine$regeneration(float amount) {
         return GameplayModifiers.regeneration(amount);
+    }
+
+    /** What healing costs in hunger; nothing when a state turns natural healing off. */
+    @ModifyArg(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/food/FoodData;addExhaustion(F)V"))
+    private float feastandfamine$regenerationCost(float exhaustion) {
+        return GameplayModifiers.regenerationCost(exhaustion);
     }
 }

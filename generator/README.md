@@ -36,7 +36,7 @@ about when the world reconsidered. Tiers are presentation only: they change no c
 
 `targets.yaml` names the folder to write (`config:`, relative to `targets.yaml`; by default the
 mod's shipped defaults in `../autogen/FeastAndFamine`). To tune a server, point it at that
-server's `config/FeastAndFamine`, run Generate, then run `/faf reload` in game.
+server's configuration folder (`config/FeastAndFamine` or `plugins/FeastAndFamine`), run Generate, then run `/faf reload` in game.
 
 Per state:
 
@@ -91,7 +91,7 @@ see a Blight. The *Tiers* section lists when each tier begins, how many visits r
 share of the time, and how many tier changes are announced per day (a tier that begins during
 the warning before a change is shown but not announced).
 
-If `balancing.yaml` has no `tiers` (a file from 2.0-dev.2), the mod warns and uses one and two
+If `balancing.yaml` has no `tiers` (a file from 1.0-dev.5), the mod warns and uses one and two
 mean waits; Analyze reports that too. Run Generate to write balanced ages.
 
 ## Tests

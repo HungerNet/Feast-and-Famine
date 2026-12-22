@@ -142,7 +142,7 @@ class ConfigLoaderTest {
     void theOldBossbarPhaseSettingStillWorks() throws Exception {
         FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.SETTINGS, "bossbar: { progress: phase }\n"));
         assertTrue(c.settings().bossbar().showsProgression());
-        assertTrue(all(c.warnings()).contains("bossbar.progress: phase is from 2.0-dev.1"), all(c.warnings()));
+        assertTrue(all(c.warnings()).contains("bossbar.progress: phase is from 1.0-dev.4"), all(c.warnings()));
     }
 
     @Test
@@ -204,11 +204,11 @@ class ConfigLoaderTest {
 
     @Test
     void missingTierAgesAreAWarningWithAFallback() throws Exception {
-        // A 2.0-dev.2 balancing.yaml: no tiers. It still loads.
-        String dev2 = TestWorld.quickBalancing("{ start: 5% }", "{ plenty: 50%, famine_1: 50% }")
+        // A 1.0-dev.5 balancing.yaml: no tiers. It still loads.
+        String dev5 = TestWorld.quickBalancing("{ start: 5% }", "{ plenty: 50%, famine_1: 50% }")
                 .replace("  tiers: " + TestWorld.QUICK_TIERS + "\n", "")
                 .replaceFirst("evaluation: 1s", "evaluation: { min: 15m, typical: 20m, max: 25m }");
-        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING, dev2));
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING, dev5));
         assertEquals(new Balancing.TierAges(1_200, 2_400), c.balancing(WorldState.BALANCE).tiers(), "one and two average waits");
         String w = all(c.warnings());
         assertTrue(w.contains("balancing.yaml: balance.tiers is missing, so Balance grows older after 20m and 40m. Run the generator"), w);
@@ -380,7 +380,7 @@ class ConfigLoaderTest {
         FafConfig c = ConfigLoader.load(w.config);
         String warnings = all(c.warnings());
         assertTrue(warnings.contains("states/blight.yaml is missing"), warnings);
-        assertTrue(warnings.contains("config.yaml is from Feast and Famine 1.x"), warnings);
+        assertTrue(warnings.contains("config.yaml is from Feast and Famine 1.0-dev.3 or older"), warnings);
         assertEquals(List.of(), c.state(WorldState.BLIGHT).arrival());
     }
 
@@ -393,8 +393,8 @@ class ConfigLoaderTest {
         Files.writeString(dir.resolve("messages/balance.yaml"), "arrival: \"kept\"\n");
         List<String> created = ConfigLoader.seed(dir, null);
         assertTrue(created.contains("states/balance.yaml"), created.toString());
-        assertTrue(Files.exists(dir.resolve("states.2.0-dev.1/balance.yaml")));
-        assertEquals("arrival: \"kept\"\n", Files.readString(dir.resolve("messages.2.0-dev.1/balance.yaml")));
+        assertTrue(Files.exists(dir.resolve("states.1.0-dev.4/balance.yaml")));
+        assertEquals("arrival: \"kept\"\n", Files.readString(dir.resolve("messages.1.0-dev.4/balance.yaml")));
         assertFalse(Files.exists(dir.resolve("messages")));
         assertFalse(Files.readString(dir.resolve("states/balance.yaml")).contains("phases:"));
         assertEquals(List.of(), ConfigLoader.load(dir).warnings(), "the new defaults load cleanly");
@@ -433,6 +433,48 @@ class ConfigLoaderTest {
             assertEquals(0, c.balancing(s).chance(100), 1e-12);
             assertEquals(1.0, c.state(s).effects().exhaustionMultiplier());
             assertEquals(s.hasTiers() ? 3 : 0, c.state(s).tiers().size());
+        }
+    }
+
+    // --- mistakes that used to pass silently ------------------------------------------------------
+
+    @Test
+    void anEmptySplitIsRefused() throws Exception {
+        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 10% }", "{}");
+        ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
+        assertTrue(all(e.problems()).contains("balance.to is empty"), all(e.problems()));
+    }
+
+    @Test
+    void aFileThatIsNotUtf8IsNamedWithOtherUnreadableFiles() throws Exception {
+        TestWorld w = new TestWorld(root).quick();
+        Files.write(w.config.resolve("states/plenty.yaml"), "name: \"F\u00eate\"\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        w.write(ConfigLoader.SETTINGS, "persistence: { autosave-seconds: 5\n");
+        ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
+        assertTrue(all(e.problems()).contains("states/plenty.yaml: is not saved as UTF-8"), all(e.problems()));
+        assertTrue(e.problems().stream().anyMatch(p -> p.startsWith("settings.yaml")), all(e.problems()));
+        assertDoesNotThrow(() -> ConfigLoader.seed(w.config, null), "looking for 1.0-dev.4 files must not fail on it");
+    }
+
+    @Test
+    void misspelledKeysInsideSectionsAreReported() throws Exception {
+        TestWorld w = new TestWorld(root).quick()
+                .write(ConfigLoader.SETTINGS, """
+                        world: { inital-state: plenty }
+                        transition-warnings: { dely: 5s }
+                        display: { tittles: false }
+                        bossbar: { enable: true }
+                        """)
+                .write(ConfigLoader.WEBHOOKS, """
+                        enabled: true
+                        server-id: smp
+                        max-atempts: 3
+                        endpoints:
+                          - { url: "http://127.0.0.1:1/x", token: "t", events: [faf_state_change] }
+                        """);
+        String warnings = all(ConfigLoader.load(w.config).warnings());
+        for (String typo : List.of("inital-state", "dely", "tittles", "enable", "max-atempts", "faf_state_change ")) {
+            assertTrue(warnings.contains(typo), typo + " not reported:\n" + warnings);
         }
     }
 }

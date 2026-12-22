@@ -4,6 +4,7 @@ import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.StateDefinition;
+import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.config.Units;
 import com.feastandfamine.common.config.WebhookSettings;
 import com.feastandfamine.common.engine.Evaluation;
@@ -22,7 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * {@code /feastandfamine} ({@code /faf}) for the loader: the platform parses Brigadier arguments
+ * {@code /feastandfamine} ({@code /faf}) on every loader: the platform passes the arguments
  * and renders the returned {@link FafMessage}s (HungerBridge's {@code CommonCommandHandler}
  * pattern). Each subcommand checks its node's operator level from {@code settings.yaml}; the
  * console may run everything.
@@ -56,8 +57,7 @@ public final class FafCommandHandler {
     /** Permission check used both here and by the platform's Brigadier {@code requires}. */
     public static boolean allowed(WorldEngine engine, CommandSender sender, String node) {
         if (sender.isConsole()) return true;
-        int level = engine.config().settings().permissionLevel(node);
-        return level <= 0 || sender.hasPermissionLevel(level);
+        return sender.hasPermission(node, engine.config().settings().permissionLevel(node));
     }
 
     public static List<FafMessage> handle(Context ctx, CommandSender sender, String... args) {
@@ -103,6 +103,59 @@ public final class FafCommandHandler {
             if (!u.usage().startsWith(prefix) || !allowed(ctx.engine(), sender, u.node())) continue;
             out.add(FafMessage.usage(u.usage(), u.description()));
         }
+    }
+
+    // --- tab completion ------------------------------------------------------------------------
+
+    /**
+     * Completions for the last of {@code args} (Bukkit's convention: it may be empty). Offers only
+     * what the sender may run. Fabric completes through Brigadier with the same lists.
+     */
+    public static List<String> complete(Context ctx, CommandSender sender, String... args) {
+        if (args.length == 0) return List.of();
+        List<String> options = new ArrayList<>();
+        String sub = lower(args[0]);
+        String second = args.length > 1 ? lower(args[1]) : "";
+        String third = args.length > 2 ? lower(args[2]) : "";
+        boolean set = allowed(ctx.engine(), sender, "state-set"), next = allowed(ctx.engine(), sender, "state-next");
+        boolean query = allowed(ctx.engine(), sender, "state-query");
+        switch (args.length) {
+            case 1 -> {
+                options.add("help");
+                if (query || set || next) options.add("state");
+                for (String node : List.of("settings", "info", "reload", "debug")) {
+                    if (allowed(ctx.engine(), sender, node)) options.add(node);
+                }
+            }
+            case 2 -> {
+                if (sub.equals("state")) {
+                    if (query) options.add("query");
+                    if (set) options.add("set");
+                    if (next) options.add("next");
+                } else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) {
+                    options.addAll(PlayerSetting.keys());
+                } else if (sub.equals("debug") && allowed(ctx.engine(), sender, "debug")) {
+                    options.addAll(List.of("evaluate", "webhook"));
+                }
+            }
+            case 3 -> {
+                if (sub.equals("state") && second.equals("set") && set) options.addAll(WorldState.ids());
+                else if (sub.equals("state") && second.equals("next") && next) options.addAll(List.of("query", "set", "roll", "clear"));
+                else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) options.addAll(List.of("true", "false"));
+            }
+            case 4 -> {
+                if (sub.equals("state") && second.equals("set") && set) options.addAll(tierIds(args[2]));
+                else if (sub.equals("state") && second.equals("next") && third.equals("set") && next) options.addAll(WorldState.ids());
+            }
+            default -> { }
+        }
+        String typed = lower(args[args.length - 1]);
+        return options.stream().filter(o -> o.startsWith(typed)).toList();
+    }
+
+    /** The tier ids of a state typed by an admin: three for Balance and Plenty, none otherwise. */
+    public static List<String> tierIds(String state) {
+        return WorldState.parse(state).filter(WorldState::hasTiers).map(s -> Tier.IDS).orElse(List.of());
     }
 
     // --- state ----------------------------------------------------------------------------------
@@ -231,9 +284,7 @@ public final class FafCommandHandler {
         Optional<PlayerSetting> setting = PlayerSetting.parse(args[1]);
         if (setting.isEmpty()) {
             out.add(FafMessage.error("Unknown setting: " + args[1]));
-            List<String> keys = new ArrayList<>();
-            for (PlayerSetting s : PlayerSetting.values()) keys.add(s.key());
-            out.add(FafMessage.info("Settings: " + String.join(", ", keys)));
+            out.add(FafMessage.info("Settings: " + String.join(", ", PlayerSetting.keys())));
             return;
         }
         if (args.length < 3) {
@@ -425,9 +476,7 @@ public final class FafCommandHandler {
     }
 
     private static String stateIds() {
-        List<String> ids = new ArrayList<>();
-        for (WorldState s : WorldState.values()) ids.add(s.id());
-        return String.join(", ", ids);
+        return String.join(", ", WorldState.ids());
     }
 
     private static String arg(String[] args, int index) {
@@ -448,6 +497,6 @@ public final class FafCommandHandler {
 
     private static String num(double value) {
         if (value == Math.rint(value)) return Long.toString((long) value);
-        return String.format(Locale.ROOT, "%.2f", value).replaceAll("0+$", "");
+        return String.format(Locale.ROOT, "%.2f", value).replaceAll("\\.?0+$", "");
     }
 }

@@ -366,4 +366,4 @@ Removed: `/faf state advance`, `/faf debug roll`.
 7. **Generator** + tests; run Generate on the shipped config, then Analyze.
 8. **HungerNet Bot** changes + tests (full suite).
 9. **Boot test** update; run on all five targets if time allows (at minimum 26.3 and 1.21.1).
-10. **Docs**, CHANGELOG, `version.yaml` (2.0-dev.1), then `claude/REPORT_2.md`.
+10. **Docs**, CHANGELOG, `version.yaml` (1.0-dev.4), then `claude/REPORT_2.md`.

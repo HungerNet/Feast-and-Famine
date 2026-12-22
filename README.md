@@ -1,8 +1,8 @@
 # Feast and Famine
 
-Feast and Famine is a server-side **Fabric** mod that gives the whole server one shared, living
-world. The world is always in one of six states: **Plenty**, **Balance**, **Famine I**,
-**Famine II**, **Famine III** or **Blight**. Each state changes how hunger works. Balance and
+Feast and Famine is a server-side mod and plugin (**Fabric, Paper, Purpur and Folia**, one jar)
+that gives the whole server one shared, living world. The world is always in one of six states:
+**Plenty**, **Balance**, **Famine I**, **Famine II**, **Famine III** or **Blight**. Each state changes how hunger works. Balance and
 Plenty also grow older through three **tiers**, so players can feel a calm or a good season
 wearing on. The world tells players what it is like, but never what comes next. The HungerNet
 Bot can relay all of this to Discord.
@@ -15,42 +15,54 @@ Bot can relay all of this to Discord.
 * **Changes are announced honestly.** When the world decides to change, players are warned
   first and the change follows after a short delay. A warning is only ever sent for a change
   that has really been decided, and it does not say where the world is going.
-* **Everything is a plain YAML file** in `config/FeastAndFamine/`. Edit it and run `/faf reload`.
+* **Everything is a plain YAML file** in the `FeastAndFamine/` configuration folder. Edit it and
+  run `/faf reload`.
   All the numbers are in one file, `balancing.yaml`, which the generator (`generator/`) can
   write for you.
 
 ## Supported platforms
 
-| Minecraft | Fabric Loader | Java |
-|---|---|---|
-| 1.21.1 | ≥ 0.19.2 | 21+ |
-| 1.21.11 | ≥ 0.19.2 | 21+ |
-| 26.1.2 | ≥ 0.19.2 | 25+ |
-| 26.2 | ≥ 0.19.2 | 25+ |
-| 26.3 | ≥ 0.19.2 | 25+ |
+| Minecraft | Fabric | Paper | Purpur | Folia | Java |
+|---|---|---|---|---|---|
+| 1.21.1 | ✔ | | | | 21+ |
+| 1.21.11 | ✔ | ✔ | ✔ | ✔ | 21+ |
+| 26.1.2 | ✔ | ✔ | ✔ | ✔ | 25+ |
+| 26.2 | ✔ | ✔ | ✔ | ✔ | 25+ |
+| 26.3 | ✔ | ✔ | ✔ | ✔ | 25+ |
+| 26.4 | ✔ | ✔ | ✔ | not released yet | 25+ |
+| 26.4.1 | ✔ | ✔ | ✔ | not released yet | 25+ |
 
-There is one jar per Minecraft version: `FeastAndFamine-fabric-<minecraft>-<version>.jar`. Fabric
-API is not needed. The mod is server-side only, so players join with a vanilla client.
+There is **one jar for all of them**: `FeastAndFamine-<version>.jar`. Fabric needs Fabric Loader
+0.19.2 or newer, and not Fabric API. Everything runs on the server, so players join with a vanilla
+client.
 
 ## Quick start
 
-1. Put the jar for your Minecraft version into `mods/` and start the server. The mod creates
-   `config/FeastAndFamine/` with balanced defaults, and the world starts in Balance.
+1. Put the jar into `mods/` (Fabric) or `plugins/` (Paper, Purpur, Folia) and start the server. It
+   creates the configuration folder with balanced defaults, and the world starts in Balance:
+   * Fabric: `config/FeastAndFamine/`
+   * Paper, Purpur, Folia: `plugins/FeastAndFamine/`
 2. Optionally, edit the files (see [Configuration](#configuration)) and run `/faf reload`.
 3. `/faf state query` shows the world's state, its tier and how long it has lasted.
 
-**Upgrading from 2.0-dev.2:** nothing is moved aside. A `balancing.yaml` without `tiers` still
+**Upgrading from a jar with a Minecraft version in its name** (`FeastAndFamine-fabric-<minecraft>-…`):
+remove the old jar from `mods/`. The configuration and the saved world carry over unchanged.
+
+**Moving between Fabric and Paper:** the world keeps its state (it is saved inside the world
+folder). Copy the configuration folder to the new place.
+
+**Upgrading from 1.0-dev.5:** nothing is moved aside. A `balancing.yaml` without `tiers` still
 loads, with a warning, and uses one and two mean waits as the tier ages. Run the generator (or
 add `tiers` by hand) to give each tier its share of the time.
 
-**Upgrading from 2.0-dev.1:** the old `states/` and `messages/` folders, which held phases, are
-moved aside as `states.2.0-dev.1/` and `messages.2.0-dev.1/`, and fresh files are written. Copy
+**Upgrading from 1.0-dev.4:** the old `states/` and `messages/` folders, which held phases, are
+moved aside as `states.1.0-dev.4/` and `messages.1.0-dev.4/`, and fresh files are written. Copy
 over any text you want to keep. The saved world carries over: its state, age and memory stay,
 and only the phase is dropped.
 
-**Upgrading from 1.x:** `config.yaml` and `generated_config.json` are no longer read, and the
-mod logs a warning if it finds them. A 1.x `state.json` is set aside as `state.json.v1`, and the
-world starts fresh.
+**Upgrading from 1.0-dev.3 or older:** `config.yaml` and `generated_config.json` are no longer
+read, and a warning is logged if they are found. A `state.json` that old is set aside as
+`state.json.v1`, and the world starts fresh.
 
 ## How the world moves
 
@@ -117,7 +129,8 @@ these states have no tiers.
 
 ## Configuration
 
-`config/FeastAndFamine/` is created on first start. Existing files are never overwritten.
+The configuration folder (`config/FeastAndFamine/` on Fabric, `plugins/FeastAndFamine/` on Paper,
+Purpur and Folia) is created on first start. Existing files are never overwritten.
 
 | File | Contents |
 |---|---|
@@ -131,8 +144,10 @@ Durations always need units (`90s`, `20m`, `1h 30m`), and chances are percentage
 `12.5%`).
 
 `/faf reload` is all or nothing. If any file has a problem, nothing changes, and every problem
-is listed with its file and key path. If the folder is unreadable at startup, the mod runs on
-neutral built-in values until it is fixed and reloaded.
+is listed with its file and key path. Misspelled keys are reported as warnings. If the folder is
+unreadable at startup, the mod runs on neutral built-in values until it is fixed and reloaded. A
+new world waits for that too: it then begins in its `initial-state`, unless an operator has already
+changed it.
 
 ### Messages
 
@@ -175,7 +190,7 @@ Each state's `effects` block in `states/<state>.yaml`:
 | `hunger-drain-per-minute` | Extra exhaustion per minute for survival and adventure players (4.0 = 1 hunger point). |
 | `nutrition-multiplier` | Scales the hunger points restored by eating. |
 | `saturation-multiplier` | Scales the saturation restored by eating. |
-| `regeneration-multiplier` | Scales natural, food-based health regeneration. `0` disables it. |
+| `regeneration-multiplier` | Scales natural, food-based health regeneration. `0` disables it, and then healing costs no hunger either. |
 | `potion-effects` | Kept on every player while the state lasts, e.g. `{ effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }`. |
 
 Effects apply only to survival and adventure players. The previous state's potion effects are
@@ -225,15 +240,24 @@ Both run without arguments, from VS Code's Run button (configurations are in
 | `/faf debug [evaluate\|webhook]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook. |
 
 Levels are set under `permissions:` in `settings.yaml` (0 = everyone, 1–4 = vanilla op levels).
-The server console can always run every command. Players see the state, its tier and its age,
-and nothing else. Only senders with `state-next` see the evaluations held, the timing, when the next tier begins and a
-pending change in `/faf state query`. `/faf state advance` from 1.x is gone.
+The server console can always run every command. Command blocks and functions have the level
+Minecraft gives them (2 by default), so they can change the state but not reload.
+
+On Paper, Purpur and Folia, a command with level 0 is open to everyone, and any other level needs
+the permission `feastandfamine.<permission>` (for example `feastandfamine.state-set`). Operators
+have these by default, and a permission plugin can give or take them. Paper does not tell plugins
+which operator level a player has, so there every operator can use every command unless you take
+the permission away.
+
+Players see the state, its tier and its age, and nothing else. Only senders with `state-next` see
+the evaluations held, the timing, when the next tier begins and a pending change in
+`/faf state query`. `/faf state advance` from 1.0-dev.3 and older is gone.
 
 ## Files
 
 | Path | Contents |
 |---|---|
-| `config/FeastAndFamine/` | The configuration (see above). |
+| `config/FeastAndFamine/` or `plugins/FeastAndFamine/` | The configuration (see above). |
 | `<world>/feastandfamine/state.json` | The saved world: state, age, evaluations held and any pending change. The tier is not stored: it follows from the age. Written atomically; the previous copy is kept as `state.json.bak`. |
 | `<world>/feastandfamine/players.json` | Players' `/faf settings` choices. |
 
@@ -244,8 +268,9 @@ the broken file aside as `state.json.corrupt-<time>`, logs an error and starts f
 
 With `enabled: true` in `webhooks.yaml`, world events are POSTed as JSON to each endpoint, with
 the header `x-webhook-token: <token>`. This is the same scheme HungerCore's `WebhookServer`
-uses. Delivery runs on a background thread and retries up to `max-attempts` times. Each
-endpoint can limit itself to some events with `events: [...]`.
+uses. Delivery runs in the background and retries up to `max-attempts` times. Every URL has its
+own queue, so an endpoint that is down never delays the others. Each endpoint can limit itself to
+some events with `events: [...]`.
 
 | Event | When |
 |---|---|
@@ -274,7 +299,7 @@ Blight:
   "cause": "age",
   "actor": null,
   "message": "Prices waver at the market, and nobody can say why.",
-  "server": { "minecraft_version": "26.3", "mod_version": "2.0-dev.3", "players_online": 4 }
+  "server": { "minecraft_version": "26.3", "mod_version": "1.0-dev.7", "players_online": 4 }
 }
 ```
 

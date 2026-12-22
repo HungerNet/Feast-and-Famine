@@ -1,7 +1,7 @@
 package com.feastandfamine.common;
 
 /**
- * Feast and Famine's logging interface (HungerBridge's pattern): the Fabric mod uses
+ * Feast and Famine's logging interface (HungerBridge's pattern): every loader uses
  * {@link FafLogger}; tests use lambdas or {@link #NOOP}.
  *
  * <p>{@link #debug} is for diagnostics that are only written when {@code debug: true} is set

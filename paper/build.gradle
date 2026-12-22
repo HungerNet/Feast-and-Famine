@@ -1,0 +1,25 @@
+plugins {
+    id 'java'
+}
+
+// Paper / Purpur / Folia plugin: one build for every supported Minecraft version. It uses only
+// the Paper API (no server internals), so no paperweight/dev bundle is needed.
+//
+// Compile against the OLDEST supported API. Newer Paper keeps binary compatibility with older
+// API, not the reverse (see HungerBridge's paper/build.gradle for an Adventure 5 example).
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+    implementation project(':common')
+}
+
+def pluginVersion = fafVersion
+tasks.named('processResources') {
+    inputs.property('version', pluginVersion)
+    filesMatching('plugin.yml') { expand(version: pluginVersion) }
+}

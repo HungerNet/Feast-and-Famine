@@ -1,7 +1,7 @@
 # REPORT 3: Simplification pass (one rule, three tiers)
 
 Plan: `claude/PLAN_3.md`. Round-2 context: `claude/PLAN_2.md`, `claude/REPORT_2.md`.
-Version: `2.0-dev.2`. **Nothing has been committed or pushed** in either repository.
+Version: `1.0-dev.5`. **Nothing has been committed or pushed** in either repository.
 
 ---
 
@@ -66,7 +66,7 @@ Status, verified locally:
 | A5 | **Fixed destination split (`to`)**, not age-dependent. | Famine messages can then honestly say "could go either way" at any age. An old famine is closer to turning, not closer to doom. |
 | A6 | **The generator owns `balancing.yaml` and writes it whole**, byte-stable. | This removes the round-2 line-surgery writer (`configio.py`) and its comment-preservation problems. The file header says plainly that Generate replaces it, and a second run is a no-op. |
 | A7 | **Everything about one state is in one file** (`states/<state>.yaml`): name, colour, tiers, messages, boss bar and effects. `messages/` is gone, and the prefix moved to `settings.yaml display.prefix`. | A writer opens one file and sees the whole state. |
-| A8 | **2.0-dev.1 data is moved aside, never deleted.** Folders become `*.2.0-dev.1/`. A `state.json` in format 2 is read and converted to format 3; the state, age, held count, wait and pending change survive. | This is a dev line, but owners may have written text. Losing a saved world would be worse than a one-time warning. |
+| A8 | **1.0-dev.4 data is moved aside, never deleted.** Folders become `*.1.0-dev.4/`. A `state.json` in format 2 is read and converted to format 3; the state, age, held count, wait and pending change survive. | This is a dev line, but owners may have written text. Losing a saved world would be worse than a one-time warning. |
 | A9 | **Discord posts only state changes by default.** `tier-changes` and `warnings` are opt-in. | A tier is mood, not news. A warning is followed by the actual change within a minute or two. |
 | A10 | **The bot's `faf_world` table is a cache.** A table with the round-2 shape (`phase_id`) is dropped and recreated on connect. | It only ever holds the last report, so rebuilding it loses nothing that the next event will not restore. |
 | A11 | **No per-evaluation "the world holds" messages.** | They would reveal when evaluations happen. Tier messages appear at most twice per visit, and only Balance and Plenty have them. |
@@ -262,13 +262,13 @@ Players never see chances, counters, draws or evaluation timing.
 # Breaking Changes
 
 1. **Config folder.**
-   * A 2.0-dev.1 `states/` (with `phases:`) and `messages/` are moved aside as
-     `states.2.0-dev.1/` and `messages.2.0-dev.1/`, and fresh templates are written.
+   * A 1.0-dev.4 `states/` (with `phases:`) and `messages/` are moved aside as
+     `states.1.0-dev.4/` and `messages.1.0-dev.4/`, and fresh templates are written.
    * Owners must re-apply custom text by hand.
    * A missing `balancing.yaml` is created from the shipped one.
 2. **Placeholders.** `{phase}`, `{phase_plain}`, `{phase_id}` and `{phase_message}` no longer
    exist. Use `{tier}`, `{tier_plain}` and `{tier_id}`.
-3. **`state.json` is now format 3.** 2.0-dev.2 reads format 2. A 2.0-dev.1 jar cannot read
+3. **`state.json` is now format 3.** 1.0-dev.5 reads format 2. A 1.0-dev.4 jar cannot read
    format 3, so downgrading loses the saved world.
 4. **Webhooks are now schema 3.**
    * `faf_phase_changed` is gone, replaced by `faf_tier_changed`.
@@ -313,7 +313,7 @@ Not run locally:
 * the 1.21.1, 26.1.2 and 26.2 builds and boot tests (the CI matrix runs all five);
 * any playtest with real players.
 
-The local jars still carry the `2.0-dev.1` name, because they were built before `version.yaml`
+The local jars still carry the `1.0-dev.4` name, because they were built before `version.yaml`
 was bumped. CI builds them fresh.
 
 # Remaining Risks
@@ -324,7 +324,7 @@ was bumped. CI builds them fresh.
 | Famines worsen more often than they recover | 56.1% at every stage, solved for 0.5 Blights a day. The messages say "could go either way", and 56/44 is close to even, so this is honest, but attentive players may learn that famines usually deepen. 17.7% of famines reach Blight. |
 | Discord volume | About 12.4 state posts a day by default. Turning on `tier-changes` adds about 11.7, and turning on `warnings` adds about 12.4. |
 | A deployed bot with `phase-changes` in its config will not start | The error message names the key and the fix, but it is still a hard stop. |
-| Downgrading to 2.0-dev.1 loses the saved world | 2.0-dev.1 reads only format 2. |
+| Downgrading to 1.0-dev.4 loses the saved world | 1.0-dev.4 reads only format 2. |
 | `toward:` warnings | If an owner fills them in, they deliberately reveal the destination. They are empty by default and documented as such. |
 | Pre-existing bot test failure | Unrelated (`'gear'` emoji), but it keeps the suite red. |
 | Uncommitted work in both repositories | Round 2 for the bot and round 3 for both. Nothing is pushed, so CI has not run. |

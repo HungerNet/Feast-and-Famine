@@ -143,7 +143,7 @@ Validation (all-or-nothing, file + key path as today): `tiers` on a famine/Bligh
 ("its progression is famine severity"); unknown tier ids are errors; missing tiers fall back to
 built-in names ("Young", "Aging", "Old"); `to` keys must be successors and add up to 100%;
 `start ≤ max`; percentages 0–100%. A round-2 folder (`messages/`, or `phases:` in a state file) is
-moved aside to `*.2.0-dev.1/` and fresh templates are seeded, with a log warning.
+moved aside to `*.1.0-dev.4/` and fresh templates are seeded, with a log warning.
 
 Placeholders: `{prefix} {state} {state_plain} {state_id} {stage} {tier} {tier_plain} {tier_id}
 {age} {player} {previous_state}`. `{tier}` is empty for states without tiers.
@@ -221,7 +221,7 @@ HungerBridge and HungerCore: no changes (transport and auth unchanged).
 |---|---|
 | Removing phases loses narrative texture in long famines (no mid-famine lines) | Severity changes every ~1 h; arrival, join, boss bar and warnings carry tension. A per-evaluation "holds" message was rejected on purpose: it would expose evaluation timing. Recorded as a future option |
 | Tier 3 is reached after two holds and lasts most of a long Balance | By spec. Messages for tier 3 are written to be sustainable ("restless"), not climactic. Reported in Analyze ("reaches tier 3: X% of visits") |
-| Upgrading a 2.0-dev.1 server: `states/*.yaml` keep their old shape | Detected (`phases:` or `messages/`), moved aside to `*.2.0-dev.1/`, templates seeded, warning logged. `state.json` format 2 is read and converted |
+| Upgrading a 1.0-dev.4 server: `states/*.yaml` keep their old shape | Detected (`phases:` or `messages/`), moved aside to `*.1.0-dev.4/`, templates seeded, warning logged. `state.json` format 2 is read and converted |
 | Python and Java parse `balancing.yaml` differently | One grammar (units, `%`), tests on both sides load the shipped file |
 | Bot DB from round 2 has `phase_*` columns | Detected on connect; the cache table is recreated |
 | Fixed `to` split means age never biases direction | Intentional (honest uncertainty). If designers want "old famines recover", a future `to` drift is the one knob to add |
@@ -237,7 +237,7 @@ HungerBridge and HungerCore: no changes (transport and auth unchanged).
 | C3 | Tier colour is the `&` colour of the tier name in text (`{tier}`); the boss bar keeps the state's colour |
 | C4 | tier_1's message pool is said when the state begins (chat, after the arrival). Shipped tier_1 pools are empty because the arrival already speaks |
 | C5 | Generator targets keep round-2 durations (3h / 1h30 / 1h30 / 1h / 45m / 1h, 0.5 Blights/day) since no other numbers were given; evaluation windows follow the brief's examples (Blight 10–20 m) |
-| C6 | Version becomes `2.0-dev.2` (new config schema within the unreleased 2.0 line); `run:` in `version.yaml` is left as the owner set it |
+| C6 | Version becomes `1.0-dev.5` (new config schema within the 1.0 line); `run:` in `version.yaml` is left as the owner set it |
 | C7 | The uncommitted bot changes are round-2 work and may be rewritten freely; nothing is committed in either repo |
 
 ## 9. Implementation plan

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "feastandfamine_mc26_4",
+  "version": "${version}",
+  "name": "Feast and Famine runtime (Minecraft 26.4.x)",
+  "description": "Nested in Feast and Famine; Fabric Loader loads it only on Minecraft 26.4.x.",
+  "provides": ["feastandfamine_runtime"],
+  "environment": "server",
+  "entrypoints": {
+    "server": [
+      "com.feastandfamine.fabric.FeastAndFamineFabric"
+    ]
+  },
+  "mixins": [
+    "feastandfamine-mc26_4.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.2",
+    "minecraft": ">=26.4- <26.5-",
+    "java": ">=25"
+  }
+}

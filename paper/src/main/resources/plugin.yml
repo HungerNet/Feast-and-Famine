@@ -1,0 +1,38 @@
+name: FeastAndFamine
+description: A global world-state system. Plenty, Balance, Famine I-III and Blight shape hunger for the whole server.
+author: iFamished
+
+main: com.feastandfamine.paper.FeastAndFaminePlugin
+version: ${version}
+# Oldest supported version: newer servers accept it, older ones refuse the plugin.
+api-version: '1.21.11'
+# Scheduling goes through PlatformScheduler (region/global schedulers on Folia).
+folia-supported: true
+
+# The saved state lives in the main world's folder, so the worlds must exist.
+load: POSTWORLD
+prefix: FeastAndFamine
+
+commands:
+  feastandfamine:
+    description: The world's state, your settings, and administration
+    usage: /feastandfamine <help|state|settings|info|reload|debug>
+    aliases: [faf]
+
+# One node per entry under permissions: in settings.yaml. A node set to level 0 there is open to
+# everyone; any other level needs the permission below (operators have it by default).
+permissions:
+  feastandfamine.state-query:
+    default: op
+  feastandfamine.state-set:
+    default: op
+  feastandfamine.state-next:
+    default: op
+  feastandfamine.settings:
+    default: op
+  feastandfamine.info:
+    default: op
+  feastandfamine.reload:
+    default: op
+  feastandfamine.debug:
+    default: op

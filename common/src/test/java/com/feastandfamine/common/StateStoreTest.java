@@ -99,7 +99,7 @@ class StateStoreTest {
         assertEquals(7, r.state().evaluationsHeld, "the state's memory carries over");
         assertEquals(4_000, r.state().stateAgeTicks());
         assertEquals(WorldState.PLENTY, r.state().pending.target);
-        assertTrue(r.note().contains("2.0-dev.1"), r.note());
+        assertTrue(r.note().contains("1.0-dev.4"), r.note());
         store.save(r.state());
         assertFalse(Files.readString(store.file()).contains("phase"), "phases are not written back");
     }

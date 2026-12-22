@@ -13,7 +13,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -39,7 +41,7 @@ class WebhookPublisherTest {
 
     static final WebhookPayloads.ServerInfo INFO = new WebhookPayloads.ServerInfo() {
         public String minecraftVersion() { return "26.3"; }
-        public String modVersion() { return "2.0-test"; }
+        public String modVersion() { return "1.0-test"; }
         public int playersOnline() { return 3; }
     };
 
@@ -213,6 +215,35 @@ class WebhookPublisherTest {
         run.publisher().close(1_000);
         assertEquals(1, requests.get());
         assertTrue(run.publisher().lastResult().contains("HTTP 401"), run.publisher().lastResult());
+    }
+
+    @Test
+    void anEndpointThatDoesNotAnswerDelaysOnlyItself() throws Exception {
+        // Accepts connections and never answers, like a host that hangs.
+        try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            TestWorld w = new TestWorld(root).quick().write(ConfigLoader.WEBHOOKS, """
+                    enabled: true
+                    timeout-seconds: 60
+                    endpoints:
+                      - { url: "http://127.0.0.1:%d/webhook", token: "t" }
+                      - { url: "http://127.0.0.1:%d/webhook", token: "good-token" }
+                    """.formatted(silent.getLocalPort(), server.getAddress().getPort()));
+            WorldEngine engine = w.engine(1);
+            WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
+            engine.addListener(publisher);
+            engine.start();
+            List<String> sent = List.of("plenty", "famine_1", "blight", "balance", "famine_3");
+            for (String state : sent) assertTrue(engine.setState(WorldState.parse(state).orElseThrow(), null, "Admin").ok());
+
+            await(() -> received.size() == sent.size());
+            assertEquals(sent, received.stream().map(r -> r.body().getAsJsonObject("world").getAsJsonObject("state")
+                    .get("id").getAsString()).toList(), "all delivered, in order, while the first endpoint hangs");
+            assertEquals(0, publisher.failedCount());
+
+            long start = System.nanoTime();
+            publisher.close(500);
+            assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5), "a hanging endpoint does not hold up the stop");
+        }
     }
 
     @Test

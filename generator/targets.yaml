@@ -6,7 +6,7 @@
 # All time is ACTIVE server time. Durations have units (90s, 20m, 1h 30m); shares are percentages.
 
 # The configuration folder to write. Relative to this file. The default is the mod's shipped
-# defaults; point it at a server's config/FeastAndFamine to tune that server instead.
+# defaults; point it at a server's FeastAndFamine folder to tune that server instead.
 config: ../autogen/FeastAndFamine
 
 states:

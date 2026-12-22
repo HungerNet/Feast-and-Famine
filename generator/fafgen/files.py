@@ -213,6 +213,9 @@ def parse_balancing(doc: dict, problems: list[str], warnings: list[str]) -> dict
                 c = _chance(raw_to, t, f"{BALANCING}: {sid}.to", local)
                 if c is not None:
                     to[t] = c
+            if not raw_to:
+                example = ", ".join(f"{t}: {100 // len(succ)}%" for t in succ)
+                local.append(f"{BALANCING}: {sid}.to is empty: say where a change goes, such as to: {{ {example} }}")
             if to and abs(sum(to.values()) - 1.0) > 0.0005:
                 local.append(f"{BALANCING}: {sid}.to adds up to {format_chance(sum(to.values()))}; the shares must add up to 100%")
         tiers = _tier_ages(sid, node, evaluation, local, warnings) if evaluation is not None else None

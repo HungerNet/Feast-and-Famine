@@ -582,6 +582,86 @@ class WorldEngineTest {
         assertNotNull(engine.pickJoin());
     }
 
+    /** A new world whose settings.yaml cannot be read yet. */
+    private TestWorld brokenAtFirstStart() throws Exception {
+        return new TestWorld(root).quick().write(ConfigLoader.SETTINGS, "world: { initial-state: drought }\n");
+    }
+
+    private static final String STARTS_IN_PLENTY = TestWorld.QUICK_SETTINGS + "world: { initial-state: plenty }\n";
+
+    @Test
+    void aNewWorldBeginsInItsInitialStateOnceABrokenConfigurationIsFixed() throws Exception {
+        TestWorld w = brokenAtFirstStart();
+        TestWorld.Recorder r = new TestWorld.Recorder();
+        WorldEngine engine = w.started(1, r);
+        ticks(engine, 20 * 30);
+        assertFalse(Files.exists(w.store().file()), "the world has not begun, so there is nothing to save");
+
+        assertFalse(engine.reload().ok());
+        assertEquals(WorldState.BALANCE, engine.currentState());
+
+        w.write(ConfigLoader.SETTINGS, STARTS_IN_PLENTY);
+        assertTrue(engine.reload().ok());
+        assertEquals(WorldState.PLENTY, engine.currentState());
+        assertEquals(0, engine.stateAgeTicks());
+        assertEquals(1, engine.currentTierNumber());
+        assertEquals("initial", engine.snapshot().lastTransitionCause);
+        assertTrue(r.states.isEmpty(), "a beginning is not a change: nothing is announced");
+        assertTrue(Files.exists(w.store().file()));
+
+        ticks(engine, 10);
+        assertTrue(engine.reload().ok());
+        assertEquals(10, engine.stateAgeTicks(), "later reloads leave the world alone");
+    }
+
+    @Test
+    void aNewWorldBeginsInItsInitialStateWhenItIsFixedBeforeARestart() throws Exception {
+        TestWorld w = brokenAtFirstStart();
+        WorldEngine first = w.started(1);
+        ticks(first, 20 * 30);
+        first.stop();
+        w.write(ConfigLoader.SETTINGS, STARTS_IN_PLENTY);
+        assertEquals(WorldState.PLENTY, w.started(1).currentState());
+    }
+
+    @Test
+    void whatAnAdminDidBeforeTheConfigurationWasFixedIsKept() throws Exception {
+        TestWorld w = brokenAtFirstStart();
+        WorldEngine engine = w.started(1);
+        assertTrue(engine.setState(WorldState.FAMINE_2, null, "Admin").ok());
+        assertTrue(Files.exists(w.store().file()));
+        w.write(ConfigLoader.SETTINGS, STARTS_IN_PLENTY);
+        assertTrue(engine.reload().ok());
+        assertEquals(WorldState.FAMINE_2, engine.currentState());
+
+        // The same for a change that is only decided, not made yet, and for a tier.
+        for (String action : List.of("pending", "tier")) {
+            TestWorld other = new TestWorld(root.resolve(action)).quick()
+                    .write(ConfigLoader.SETTINGS, "world: { initial-state: drought }\n");
+            WorldEngine e = other.started(1);
+            assertTrue((action.equals("tier") ? e.setState(WorldState.BALANCE, "tier_2", "Admin")
+                    : e.setPending(WorldState.FAMINE_1, "Admin")).ok());
+            other.write(ConfigLoader.SETTINGS, STARTS_IN_PLENTY);
+            assertTrue(e.reload().ok());
+            assertEquals(WorldState.BALANCE, e.currentState(), action);
+            assertEquals(action.equals("pending"), e.pending().isPresent());
+        }
+    }
+
+    @Test
+    void aSavedWorldIsNotRestartedByAConfigurationThatWasBroken() throws Exception {
+        TestWorld w = new TestWorld(root).quick();
+        WorldEngine first = w.started(1);
+        first.setState(WorldState.FAMINE_3, null, "Admin");
+        first.stop();
+        w.write(ConfigLoader.SETTINGS, "world: { initial-state: drought }\n");
+        WorldEngine second = w.started(1);
+        assertTrue(second.usingFallbackConfig());
+        w.write(ConfigLoader.SETTINGS, STARTS_IN_PLENTY);
+        assertTrue(second.reload().ok());
+        assertEquals(WorldState.FAMINE_3, second.currentState());
+    }
+
     @Test
     void freshWorldsStartInTheConfiguredState() throws Exception {
         TestWorld w = new TestWorld(root).write(ConfigLoader.SETTINGS, "world: { initial-state: plenty }\n");

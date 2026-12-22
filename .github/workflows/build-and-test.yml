@@ -11,6 +11,8 @@ on:
   workflow_dispatch:
 
 env:
+  # setup-java exports JAVA_HOME_<n>_X64; let Gradle toolchains use both JDKs
+  # (Java 21: common, paper, fabric:mc1_21_* and the tests; Java 25 reads Minecraft 26 for fabric:mc26).
   GRADLE_TOOLCHAINS: -Porg.gradle.java.installations.fromEnv=JAVA_HOME_21_X64,JAVA_HOME_25_X64 -Porg.gradle.java.installations.auto-download=false
 
 jobs:
@@ -20,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: |
@@ -38,7 +40,7 @@ jobs:
         run: python3 -m unittest discover -s tests -v
 
       - name: Common tests
-        run: ./gradlew :common:test --no-daemon --stacktrace $GRADLE_TOOLCHAINS
+        run: ./gradlew :common:test -Pfaf.commonOnly --no-daemon --stacktrace $GRADLE_TOOLCHAINS
 
       - name: Upload test reports
         if: always()
@@ -48,23 +50,12 @@ jobs:
           path: common/build/reports/tests/
 
   build:
-    name: Build ${{ matrix.target }}
+    name: Build the universal jar
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        include:
-          - { minecraft: 1.21.1, target: 1.21.1-fabric }
-          - { minecraft: 1.21.11, target: 1.21.11-fabric }
-          - { minecraft: 26.1.2, target: 26.1.2-fabric }
-          - { minecraft: "26.2", target: 26.2-fabric }
-          - { minecraft: "26.3", target: 26.3-fabric }
-
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: |
@@ -74,42 +65,48 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build
-        env:
-          FAF_TARGET: ${{ matrix.target }}
         run: |
           export GRADLE_OPTS="-Dorg.gradle.jvmargs=-Xmx6g"
-          ./gradlew :fabric:versions:${{ matrix.target }}:build --no-daemon --stacktrace $GRADLE_TOOLCHAINS
+          ./gradlew build --no-daemon --stacktrace $GRADLE_TOOLCHAINS
 
-      - name: Stage jar
+      - name: Stage jar with its release metadata
         run: |
           mkdir -p staged
-          cp fabric/versions/${{ matrix.target }}/build/libs/FeastAndFamine-*.jar staged/
-          rm -f staged/*-sources.jar staged/*-dev.jar
+          cp build/libs/FeastAndFamine-*.jar build/libs/target.json staged/
+          ls -l staged
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jar-${{ matrix.target }}
+          name: universal-jar
           path: staged/
           if-no-files-found: error
 
   boot:
-    name: Boot ${{ matrix.minecraft }}
+    name: Boot ${{ matrix.server }} ${{ matrix.minecraft }}
     needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
+        # Every entry of feastandfamine.minecraftVersions (gradle.properties) on every server
+        # that publishes it. All cells test the same universal jar.
+        server: [paper, purpur, folia, fabric]
+        minecraft: [1.21.11, 26.1.2, "26.2", "26.3", "26.4", "26.4.1"]
+        exclude:
+          # Folia has no 26.4.x build yet.
+          - server: folia
+            minecraft: "26.4"
+          - server: folia
+            minecraft: "26.4.1"
         include:
-          - { minecraft: 1.21.1, target: 1.21.1-fabric }
-          - { minecraft: 1.21.11, target: 1.21.11-fabric }
-          - { minecraft: 26.1.2, target: 26.1.2-fabric }
-          - { minecraft: "26.2", target: 26.2-fabric }
-          - { minecraft: "26.3", target: 26.3-fabric }
+          # Fabric also keeps 1.21.1.
+          - server: fabric
+            minecraft: 1.21.1
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: |
@@ -118,10 +115,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: jar-${{ matrix.target }}
+          name: universal-jar
           path: jar/
 
       - name: Build boot-test helper
+        if: matrix.server == 'fabric'
         run: |
           curl --fail --silent --show-error --location \
             https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.19.2/fabric-loader-0.19.2.jar \
@@ -135,23 +133,25 @@ jobs:
       - name: Boot test
         run: |
           JAVA="$JAVA_HOME_25_X64/bin/java"
+          if [[ "${{ matrix.minecraft }}" == 1.21.* ]]; then JAVA="$JAVA_HOME_21_X64/bin/java"; fi
           EXTRA_ARGS=()
-          if [[ "${{ matrix.minecraft }}" == 1.21.* ]]; then
-            JAVA="$JAVA_HOME_21_X64/bin/java"
-            EXTRA_ARGS+=(--fooddata net.minecraft.class_1702)
-          else
-            EXTRA_ARGS+=(--functional)
+          if [[ "${{ matrix.server }}" == fabric ]]; then
+            EXTRA_ARGS+=(--helper ci/boottest-mod/faf-boottest.jar)
+            if [[ "${{ matrix.minecraft }}" == 1.21.* ]]; then
+              EXTRA_ARGS+=(--fooddata net.minecraft.class_1702)
+            else
+              EXTRA_ARGS+=(--functional)
+            fi
           fi
-          python3 ci/boot_test.py --minecraft "${{ matrix.minecraft }}" \
-            --jar "$(find jar -name 'FeastAndFamine-*.jar' -print -quit)" \
-            --helper ci/boottest-mod/faf-boottest.jar --java "$JAVA" \
+          python3 ci/boot_test.py --loader "${{ matrix.server }}" --minecraft "${{ matrix.minecraft }}" \
+            --jar "$(find jar -name 'FeastAndFamine-*.jar' -print -quit)" --java "$JAVA" \
             --workdir boot-server --config autogen/FeastAndFamine "${EXTRA_ARGS[@]}"
 
       - name: Server console
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: console-${{ matrix.minecraft }}
+          name: console-${{ matrix.server }}-${{ matrix.minecraft }}
           path: boot-server/console.log
 
   publish:
@@ -197,7 +197,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.version.outputs.run == 'true'
         with:
-          pattern: jar-*
+          name: universal-jar
           path: release/
 
       - name: Create GitHub Release
@@ -207,6 +207,6 @@ jobs:
           tag_name: v${{ steps.version.outputs.version }}
           name: FeastAndFamine ${{ steps.version.outputs.version }}
           body: ${{ steps.version.outputs.description }}
-          files: release/**/*.jar
+          files: release/*.jar
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

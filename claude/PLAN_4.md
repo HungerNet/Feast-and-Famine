@@ -90,7 +90,7 @@ balance:
 | Reload that moves the ages | The tier silently follows the new ages (no event, forward or back); the boss bar refreshes |
 | `/faf state set <state> <tier>` | The state's **age becomes the start of that tier**, and its memory becomes what a visit of that age has typically held: `held = ⌊age ÷ mean wait⌋`. One sentence for admins: "it is now as old as that tier". Same state: the tier moves and the age is set. Other state: it begins at that tier's age |
 | Evaluations off (`world.evaluations: false`) | Age still runs, so tiers still advance. Age is what the tier names; documented |
-| `tiers` missing in `balancing.yaml` (a 2.0-dev.2 file) | **Warning**, not an error. Fallback: `tier_2` at one mean wait, `tier_3` at two (about the round-3 feel), and the warning says to run the generator. A dev.2 server keeps running |
+| `tiers` missing in `balancing.yaml` (a 1.0-dev.5 file) | **Warning**, not an error. Fallback: `tier_2` at one mean wait, `tier_3` at two (about the round-3 feel), and the warning says to run the generator. A 1.0-dev.5 server keeps running |
 | `tiers` on a famine or Blight | Error: "Famine I has no tiers" (as in `states/`) |
 | Validation | `tier_2` and `tier_3` both required, durations with units, `0 < tier_2 < tier_3`; `tier_1` is refused ("tier_1 always begins with the state") |
 
@@ -141,7 +141,7 @@ balance:
 * **Generator**: `model.py`, `ages.py` (new), `markov.py`, `solve.py`, `simulate.py`,
   `files.py`, `report.py`, `targets.yaml`, `README.md`, tests, reports.
 * **CI**: `ci/boot_test.py` (a deterministic tier-by-age check).
-* **Docs**: `README.md`, `BUILDING.md`, `CHANGELOG.md`, `version.yaml` (2.0-dev.3).
+* **Docs**: `README.md`, `BUILDING.md`, `CHANGELOG.md`, `version.yaml` (1.0-dev.6).
 * **Bot**: `feastandfamine.py` (docstring), `defaultconfigs/config.yaml`, `README.md`,
   `tests/test_feastandfamine.py`.
 
@@ -151,7 +151,7 @@ balance:
 |---|---|
 | Tier ages go stale when an owner hand-edits `evaluation` or `change` | Analyze reports time per tier, so a lopsided split is visible; the header says to re-run Generate |
 | The lattice model drifts from the mod | Tests compare it with the seeded simulation of the mod's loop (shares within ~1%) |
-| A dev.2 `balancing.yaml` without `tiers` | Loads with a warning and a fallback (§3) |
+| A 1.0-dev.5 `balancing.yaml` without `tiers` | Loads with a warning and a fallback (§3) |
 | Players learn the exact tier ages | Harmless: age is already shown, and tiers predict nothing about where or when the state changes |
 | Tiers keep aging while evaluations are off | Documented; an owner freezing the world for an event can also set long tier ages |
 | A tier crossing during the warning delay is not announced | Intended; the change is moments away and the warning is speaking |
@@ -161,7 +161,7 @@ balance:
 | # | Assumption |
 |---|---|
 | D1 | "Meaningful portions of the lifecycle" means each tier gets about a third of the time players spend in that state. Owners can weight it (`tier-time`) |
-| D2 | Version becomes 2.0-dev.3 (a new `balancing.yaml` key and changed behaviour within the unreleased 2.0 line) |
+| D2 | Version becomes 1.0-dev.6 (a new `balancing.yaml` key and changed behaviour within the 1.0 line) |
 | D3 | Nothing is committed in either repository, as in rounds 2 and 3 |
 
 ## 10. Implementation order
