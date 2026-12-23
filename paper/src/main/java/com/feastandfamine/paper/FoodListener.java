@@ -2,6 +2,8 @@ package com.feastandfamine.paper;
 
 import com.feastandfamine.common.gameplay.GameplayModifiers;
 import com.feastandfamine.paper.scheduler.PlatformScheduler;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.FoodProperties;
 import org.bukkit.Difficulty;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -10,6 +12,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityExhaustionEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.inventory.ItemStack;
 
 /**
  * The food effects of the current world state, through Bukkit events (what {@code FoodDataMixin}
@@ -58,13 +61,23 @@ final class FoodListener implements Listener {
         event.setFoodLevel(Math.min(MAX_FOOD, before + GameplayModifiers.nutrition(gained)));
 
         float saturationBefore = player.getSaturation();
+        float ofFood = saturationOf(event.getItem());
         scheduler.runForNextTick(player, () -> {
             float restored = player.getSaturation() - saturationBefore;
             if (restored <= 0f) return;
-            float wanted = Math.min(player.getFoodLevel(), saturationBefore + GameplayModifiers.saturation(restored));
+            // The server has capped what it added at the food level, so the food's own value is what
+            // counts. Without an item (cake, the saturation effect) only the added part is known.
+            float full = Math.max(restored, ofFood);
+            float wanted = Math.min(player.getFoodLevel(), saturationBefore + GameplayModifiers.saturation(full));
             if (wanted == player.getSaturation()) return;
             player.setSaturation(wanted);
             player.sendHealthUpdate(); // the server only sends it by itself when the food level changes
         });
+    }
+
+    /** What eating {@code item} restores before any cap; 0 if that isn't known. */
+    private static float saturationOf(ItemStack item) {
+        FoodProperties food = item == null ? null : item.getData(DataComponentTypes.FOOD);
+        return food == null ? 0f : food.saturation();
     }
 }

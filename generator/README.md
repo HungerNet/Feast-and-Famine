@@ -5,8 +5,7 @@ The generator balances the world. You describe what the world should feel like i
 where they go, and when Balance and Plenty grow older. Everything else (names, tier names,
 messages, effects) is yours and is never touched.
 
-It has two modes. Neither takes arguments: open the file in VS Code and press **Run** (or pick
-"Generator: Generate" / "Generator: Analyze" in Run and Debug).
+It has two modes. Neither takes arguments: open the file in VS Code and press **Run**.
 
 | File | What it does |
 |---|---|

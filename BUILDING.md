@@ -132,8 +132,7 @@ The tests check:
 * that the targets are met and state memory holds (later evaluations are likelier to change);
 * that `balancing.yaml` is written whole, a second run is a no-op, and the shipped file is what
   Generate writes;
-* hand-edited balancing, retired targets, infeasible targets and bad inputs. In VS Code, the "Generator: Tests" Run configuration does
-the same.
+* hand-edited balancing, retired targets, infeasible targets and bad inputs.
 
 ## Runtime validation
 
@@ -196,7 +195,7 @@ embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: 1.0-dev.7`), a `run` flag and a release
+`version.yaml` holds the version (`version: 1.0-dev.8`), a `run` flag and a release
 description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:
@@ -205,6 +204,6 @@ description, as in HungerBridge.
 * one build of the universal jar;
 * a boot test of that jar on every server and version in the table in the README.
 
-If everything passes on a push and `run: true`, it publishes a GitHub release `v<version>` with
-the jar and the description. Set `run: false` to push without releasing, and bump the version
-for each new release: the tag and release are named after it.
+If everything passes on `main` and `run: true`, it publishes a GitHub release `v<version>` with
+the jar and the description. A version that is already released is never replaced, so bump the
+version for each new release: the tag and release are named after it.

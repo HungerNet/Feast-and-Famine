@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0-dev.8
+
+### Fixed
+* **Rich food gave too little saturation on Paper, Purpur and Folia** while a state scales it: a golden
+  carrot in a famine with `saturation-multiplier: 0.5` gave about 4 instead of Fabric's 7.2. The
+  multiplier was applied to what fit under the food level, not to the food's own value.
+* **A webhook that is retried no longer arrives after newer events** for the same URL.
+
+### Documentation
+* Datapack functions can't use `/faf` on Paper, Purpur and Folia; see Commands in the README. The
+  notes on functions below apply to Fabric.
+
 ## 1.0-dev.7: one jar for Fabric, Paper, Purpur and Folia
 
 Configuration folders and saved worlds carry over unchanged.

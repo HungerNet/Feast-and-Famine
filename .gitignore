@@ -6,8 +6,7 @@ build/
 # IDE
 .idea/
 *.iml
-.vscode/*
-!.vscode/launch.json
+.vscode/
 *.code-workspace
 out/
 bin/

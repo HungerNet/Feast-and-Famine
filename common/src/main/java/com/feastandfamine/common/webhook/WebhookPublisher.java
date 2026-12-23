@@ -19,8 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -35,8 +36,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * most two per visit), {@code faf_transition_warning} and {@code faf_webhook_test}.
  *
  * <p>Bodies are built on the server thread. Every URL has its own queue and daemon thread, with
- * bounded retries, so an endpoint that does not answer delays only itself. Delivery is
- * at-least-once and best-effort; receivers can de-duplicate by {@code event_id}.
+ * bounded retries, so an endpoint that does not answer delays only itself. A retry comes before
+ * later events for the same URL, so they arrive in order. Delivery is at-least-once and best-effort; receivers can de-duplicate by {@code event_id}.
  */
 public final class WebhookPublisher implements EngineListener {
 
@@ -48,7 +49,7 @@ public final class WebhookPublisher implements EngineListener {
     private final WebhookPayloads.ServerInfo info;
     private final Logger logger;
     /** One queue per URL. Its thread ends after a while without deliveries. */
-    private final Map<String, ScheduledExecutorService> queues = new ConcurrentHashMap<>();
+    private final Map<String, ExecutorService> queues = new ConcurrentHashMap<>();
     private final HttpClient http;
 
     private volatile WebhookSettings settings;
@@ -67,13 +68,12 @@ public final class WebhookPublisher implements EngineListener {
         applyConfig();
     }
 
-    private static ScheduledExecutorService newQueue(String url) {
-        ScheduledThreadPoolExecutor queue = new ScheduledThreadPoolExecutor(1, r -> {
+    private static ExecutorService newQueue(String url) {
+        ThreadPoolExecutor queue = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
             Thread t = new Thread(r, "FeastAndFamine-Webhooks");
             t.setDaemon(true);
             return t;
         });
-        queue.setKeepAliveTime(30, TimeUnit.SECONDS);
         queue.allowCoreThreadTimeOut(true);
         return queue;
     }
@@ -124,14 +124,27 @@ public final class WebhookPublisher implements EngineListener {
         for (WebhookSettings.Endpoint endpoint : s.endpoints()) {
             if (!endpoint.accepts(event)) continue;
             queued++;
-            ScheduledExecutorService queue = queues.computeIfAbsent(endpoint.url(), WebhookPublisher::newQueue);
-            queue.execute(() -> attempt(queue, endpoint, event, json, 1, s));
+            queues.computeIfAbsent(endpoint.url(), WebhookPublisher::newQueue).execute(() -> deliver(endpoint, event, json, s));
         }
         return queued;
     }
 
-    private void attempt(ScheduledExecutorService queue, WebhookSettings.Endpoint endpoint, String event, String json,
-                         int attempt, WebhookSettings s) {
+    /** Runs on the endpoint's own thread, which waits between attempts so that nothing overtakes. */
+    private void deliver(WebhookSettings.Endpoint endpoint, String event, String json, WebhookSettings s) {
+        try {
+            int attempt = 1;
+            while (!attempt(endpoint, event, json, attempt, s)) {
+                attempt++;
+                TimeUnit.SECONDS.sleep(s.retryDelaySeconds());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); // the server stops
+        }
+    }
+
+    /** {@code false} if it should be tried again. */
+    private boolean attempt(WebhookSettings.Endpoint endpoint, String event, String json, int attempt,
+                            WebhookSettings s) throws InterruptedException {
         String outcome;
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint.url()))
@@ -146,26 +159,25 @@ public final class WebhookPublisher implements EngineListener {
                 delivered.incrementAndGet();
                 lastResult.set(event + " -> " + endpoint.url() + ": HTTP " + status);
                 if (debug) logger.debug("Webhook " + event + " delivered to " + endpoint.url() + " (HTTP " + status + ")");
-                return;
+                return true;
             }
             outcome = "HTTP " + status;
             if (status >= 400 && status < 500 && status != 408 && status != 429) {
                 // Client errors (bad token, bad payload) do not get better with retries.
                 fail(endpoint, event, outcome, attempt, true);
-                return;
+                return true;
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
+            throw e;
         } catch (Exception e) {
             outcome = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
         }
-        if (attempt < s.maxAttempts() && !queue.isShutdown()) {
-            if (debug) logger.debug("Webhook " + event + " to " + endpoint.url() + " failed (" + outcome + "), retrying");
-            queue.schedule(() -> attempt(queue, endpoint, event, json, attempt + 1, s), s.retryDelaySeconds(), TimeUnit.SECONDS);
-        } else {
+        if (attempt >= s.maxAttempts()) {
             fail(endpoint, event, outcome, attempt, false);
+            return true;
         }
+        if (debug) logger.debug("Webhook " + event + " to " + endpoint.url() + " failed (" + outcome + "), retrying");
+        return false;
     }
 
     private void fail(WebhookSettings.Endpoint endpoint, String event, String outcome, int attempts, boolean permanent) {
@@ -182,14 +194,14 @@ public final class WebhookPublisher implements EngineListener {
     /** Lets queued deliveries finish for up to {@code waitMillis} in all, then stops. */
     public void close(long waitMillis) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
-        queues.values().forEach(ScheduledExecutorService::shutdown);
+        queues.values().forEach(ExecutorService::shutdown);
         try {
-            for (ScheduledExecutorService queue : queues.values()) {
+            for (ExecutorService queue : queues.values()) {
                 queue.awaitTermination(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        queues.values().forEach(ScheduledExecutorService::shutdownNow);
+        queues.values().forEach(ExecutorService::shutdownNow);
     }
 }

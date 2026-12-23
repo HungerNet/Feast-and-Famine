@@ -208,6 +208,19 @@ class WebhookPublisherTest {
     }
 
     @Test
+    void aRetryComesBeforeNewerEvents() throws Exception {
+        failuresBeforeSuccess.set(1);
+        Running run = start("good-token", "[]", null);
+        List<String> sent = List.of("plenty", "famine_1", "blight");
+        for (String state : sent) assertTrue(run.engine().setState(WorldState.parse(state).orElseThrow(), null, "Admin").ok());
+        await(() -> received.size() == sent.size());
+        run.publisher().close(1_000);
+        assertEquals(sent, received.stream().map(r -> r.body().getAsJsonObject("world").getAsJsonObject("state")
+                .get("id").getAsString()).toList());
+        assertEquals(4, requests.get());
+    }
+
+    @Test
     void rejectedTokensAreNotRetried() throws Exception {
         Running run = start("wrong-token", "[]", null);
         run.engine().setState(WorldState.PLENTY, null, "Admin");

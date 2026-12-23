@@ -218,9 +218,8 @@ It solves for those targets and writes `balancing.yaml` whole. If you balance by
   is reached and its share of the time,
   famine depth and Blights a day.
 
-Both run without arguments, from VS Code's Run button (configurations are in
-`.vscode/launch.json`) or `python generator/generate.py`. Reports go to `generator/reports/`. See
-[generator/README.md](generator/README.md).
+Both run without arguments, from VS Code's Run button or `python generator/generate.py`. Reports go
+to `generator/reports/`. See [generator/README.md](generator/README.md).
 
 ## Commands
 
@@ -247,7 +246,9 @@ On Paper, Purpur and Folia, a command with level 0 is open to everyone, and any 
 the permission `feastandfamine.<permission>` (for example `feastandfamine.state-set`). Operators
 have these by default, and a permission plugin can give or take them. Paper does not tell plugins
 which operator level a player has, so there every operator can use every command unless you take
-the permission away.
+the permission away. Datapack functions can't use `/faf` there: a function that contains it doesn't
+load. In a macro line (`$faf ...`) it works, but counts as the server console and can run every
+command.
 
 Players see the state, its tier and its age, and nothing else. Only senders with `state-next` see
 the evaluations held, the timing, when the next tier begins and a pending change in

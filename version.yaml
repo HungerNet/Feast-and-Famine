@@ -1,10 +1,6 @@
 run: true
-version: 1.0-dev.7
+version: 1.0-dev.8
 description: |
-  - One jar for Fabric, Paper, Purpur and Folia, Minecraft 1.21.11 to 26.4.1 (Fabric also 1.21.1).
-    Remove the old FeastAndFamine-fabric-<minecraft> jar. Config and saved world carry over
-  - Command blocks and functions no longer count as the console
-  - regeneration-multiplier: 0 no longer uses up hunger
-  - Misspelled configuration keys are reported
-  - A webhook endpoint that is down no longer delays the others
-  - initial-state applies even if the config was broken at the first start
+  - Rich food (golden carrots, steak) gives as much saturation on Paper, Purpur and Folia as on Fabric
+  - A webhook that is retried no longer arrives after newer events
+  - README: datapack functions can't use /faf on Paper, Purpur and Folia

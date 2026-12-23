@@ -256,14 +256,14 @@ def playerChecks(server, cfg: Path, port: int, spec: dict):
             time.sleep(1)
             check(ok, f"the player is hungry (food {c.food}, saturation {c.saturation})")
 
-        def eat(food, saturation, where):
+        def eat(food, saturation, where, item="bread"):   # bread: 5 hunger, 6 saturation
             before = c.food
-            give("bread")   # 5 hunger, 6 saturation
+            give(item)
             c.useItem()
             c.waitUntil(lambda: c.food > before, 10)
             time.sleep(0.5)
             check(c.food - before == food and abs(c.saturation - saturation) < 0.11,
-                  f"bread in {where}: +{c.food - before} hunger, {c.saturation:.2f} saturation (want +{food}, {saturation})")
+                  f"{item} in {where}: +{c.food - before} hunger, {c.saturation:.2f} saturation (want +{food}, {saturation})")
 
         server.send(f"gamemode survival {name}")
         server.send("difficulty easy")
@@ -281,6 +281,9 @@ def playerChecks(server, cfg: Path, port: int, spec: dict):
 
         hungry(8)
         eat(2, 3.0, "a famine (nutrition x0.4, saturation x0.5)")
+        # 6 hunger, 14.4 saturation: more than the food bar holds, so the order of scaling and capping shows.
+        hungry(8)
+        eat(2, min(7.2, c.food + 2), "a famine (nutrition x0.4, saturation x0.5)", "golden_carrot")
 
         # Natural healing is off and costs nothing. Fill the bar (x0.4), then hurt the player.
         for _ in range(8):
