@@ -25,6 +25,11 @@ public interface CommandSender {
         return level <= 0 || hasPermissionLevel(level);
     }
 
+    /** An online player by name, or null. */
+    default UUID findPlayer(String name) {
+        return null;
+    }
+
     /** The player's UUID, or null when the sender is not a player. */
     default UUID playerId() {
         return null;

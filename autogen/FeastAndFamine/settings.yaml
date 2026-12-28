@@ -41,6 +41,9 @@ permissions:
   state-next: 2       # /faf state next ... (also shows admins what is pending)
   settings: 0         # /faf settings (each player's own preferences)
   info: 0             # /faf info
+  bounties: 0         # /faf bounties
+  surge: 2            # /faf surge
+  champion: 3         # /faf champion
   reload: 3           # /faf reload
   debug: 3            # /faf debug
 

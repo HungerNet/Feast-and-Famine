@@ -59,10 +59,12 @@ class FafRuntimeTest {
                     assertFalse(a.isEmpty());
                     sent.add(p.name() + "|" + a.chat() + "|" + a.actionbar() + "|" + a.title());
                 }
-                @Override protected void showBossbar(BossbarView view, List<Player> to) { bar = view; viewers = List.copyOf(to); }
-                @Override protected void hideBossbar() { bar = null; viewers = List.of(); }
+                @Override protected void showBossbar(String key, BossbarView view, List<Player> to) { if (key.equals("state")) { bar = view; viewers = List.copyOf(to); } }
+                @Override protected void hideBossbar(String key) { if (key.equals("state")) { bar = null; viewers = List.of(); } }
             };
         }
+
+        @Override public com.feastandfamine.common.hardship.HardshipPlatform hardship() { return new FakeHardship(); }
 
         @Override public WorldEffects<?> effects(WorldEngine engine) {
             return new WorldEffects<Player>(engine) {

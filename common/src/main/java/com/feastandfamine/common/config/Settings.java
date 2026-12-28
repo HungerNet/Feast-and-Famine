@@ -12,10 +12,12 @@ public record Settings(boolean debug, WorldState initialState, boolean evaluatio
 
     /** Command permission nodes, in help order. */
     public static final List<String> PERMISSION_NODES =
-            List.of("state-query", "state-set", "state-next", "settings", "info", "reload", "debug");
+            List.of("state-query", "state-set", "state-next", "settings", "info", "bounties", "surge",
+                    "champion", "reload", "debug");
 
     public static final Map<String, Integer> DEFAULT_PERMISSIONS = Map.of(
-            "state-query", 0, "state-set", 2, "state-next", 2, "settings", 0, "info", 0, "reload", 3, "debug", 3);
+            "state-query", 0, "state-set", 2, "state-next", 2, "settings", 0, "info", 0, "bounties", 0, "surge", 2,
+            "champion", 3, "reload", 3, "debug", 3);
 
     public static final Timing DEFAULT_WARNING_DELAY = new Timing(45, 60, 90);
     public static final String DEFAULT_PREFIX = "&8[&6Feast &7& &cFamine&8]&r ";

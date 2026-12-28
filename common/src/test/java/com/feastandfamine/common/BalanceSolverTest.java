@@ -157,7 +157,7 @@ class BalanceSolverTest {
         FafConfig config = parse(shipped());
         assertTrue(config.balancingFromTargets());
         WorldForecast f = config.forecast();
-        assertEquals(0.5, f.blightsPerDay(), 0.01);
+        assertEquals(1, f.blightsPerDay(), 0.01);
         assertEquals(3 * 3_600, f.states().get(WorldState.BALANCE).visitSeconds(), 200);
         assertEquals(0.4, config.balancing(WorldState.BALANCE).to().get(WorldState.PLENTY), 1e-9);
         double time = 0;
@@ -177,11 +177,11 @@ class BalanceSolverTest {
 
     @Test
     void unreachableTargetsWarnAndUseTheClosest() throws Exception {
-        FafConfig config = parse(shipped().replace("blights-per-day: 0.5", "blights-per-day: 40"));
+        FafConfig config = parse(shipped().replace("blights-per-day: 1", "blights-per-day: 40"));
         String warnings = String.join("\n", config.warnings());
         assertTrue(warnings.contains("balancing.yaml: blights-per-day 40 cannot be reached"), warnings);
         assertEquals(1, config.balancing(WorldState.FAMINE_3).to().get(WorldState.BLIGHT), 1e-9);
-        FafConfig never = parse(shipped().replace("blights-per-day: 0.5", "blights-per-day: 0"));
+        FafConfig never = parse(shipped().replace("blights-per-day: 1", "blights-per-day: 0"));
         assertEquals(0, never.forecast().blightsPerDay(), 1e-9);
     }
 

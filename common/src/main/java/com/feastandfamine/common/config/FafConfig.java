@@ -20,15 +20,18 @@ public final class FafConfig {
     private final boolean balancingFromTargets;
     private final Map<WorldState, StateDefinition> states;
     private final WebhookSettings webhooks;
+    private final HardshipConfig hardship;
     private final List<String> warnings;
 
     FafConfig(Settings settings, Map<WorldState, Balancing> balancing, boolean balancingFromTargets,
-              Map<WorldState, StateDefinition> states, WebhookSettings webhooks, List<String> warnings) {
+              Map<WorldState, StateDefinition> states, WebhookSettings webhooks,
+              HardshipConfig hardship, List<String> warnings) {
         this.settings = settings;
         this.balancing = Collections.unmodifiableMap(new EnumMap<>(balancing));
         this.balancingFromTargets = balancingFromTargets;
         this.states = Collections.unmodifiableMap(new EnumMap<>(states));
         this.webhooks = webhooks;
+        this.hardship = hardship;
         this.warnings = List.copyOf(warnings);
     }
 
@@ -45,6 +48,8 @@ public final class FafConfig {
     public StateDefinition state(WorldState state) { return states.get(state); }
     public String prefix() { return settings.display().prefix(); }
     public WebhookSettings webhooks() { return webhooks; }
+    /** Blighted Creatures, champions, surges, loot and bounties. */
+    public HardshipConfig hardship() { return hardship; }
     /** Problems that did not stop the load (shown on startup and to the sender of /faf reload). */
     public List<String> warnings() { return warnings; }
     public boolean debug() { return settings.debug(); }

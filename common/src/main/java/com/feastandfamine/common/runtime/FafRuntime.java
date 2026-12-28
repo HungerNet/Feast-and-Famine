@@ -7,6 +7,8 @@ import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.gameplay.GameplayModifiers;
 import com.feastandfamine.common.gameplay.WorldEffects;
+import com.feastandfamine.common.hardship.Hardship;
+import com.feastandfamine.common.hardship.HardshipPlatform;
 import com.feastandfamine.common.persistence.StateStore;
 import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.webhook.WebhookPayloads;
@@ -15,6 +17,7 @@ import com.feastandfamine.common.webhook.WebhookPublisher;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Feast and Famine running on a server: the engine with its webhooks, player settings, display and
@@ -29,6 +32,7 @@ public final class FafRuntime {
         String name();
         WorldDisplay<?> display(WorldEngine engine, PlayerSettings players);
         WorldEffects<?> effects(WorldEngine engine);
+        HardshipPlatform hardship();
     }
 
     private final Platform platform;
@@ -38,6 +42,7 @@ public final class FafRuntime {
     private final PlayerSettings players;
     private final WorldDisplay<?> display;
     private final WorldEffects<?> effects;
+    private final Hardship hardship;
     private final FafCommandHandler.Context context;
     private long tickErrors;
 
@@ -53,7 +58,8 @@ public final class FafRuntime {
         players = new PlayerSettings(stateDir, () -> engine.config().settings().playerDefaults(), logger);
         display = platform.display(engine, players);
         effects = platform.effects(engine);
-        context = new FafCommandHandler.Context(engine, webhooks, players, platform.modVersion());
+        hardship = new Hardship(engine, stateDir, display, webhooks, platform.hardship(), logger, () -> ThreadLocalRandom.current().nextLong());
+        context = new FafCommandHandler.Context(engine, webhooks, players, hardship, platform.modVersion());
         engine.addListener(new EngineListener() {
             @Override
             public void onConfigApplied() {
@@ -63,11 +69,13 @@ public final class FafRuntime {
         engine.addListener(webhooks);
         engine.addListener(display);
         engine.addListener(effects);
+        engine.addListener(hardship);
     }
 
     public void start() {
         players.load();
         engine.start();
+        hardship.start();
         logger.info("Enabled (" + platform.name() + ", Minecraft " + platform.minecraftVersion() + ", Feast and Famine "
                 + platform.modVersion() + "); world state: " + engine.displayName(engine.currentState())
                 + engine.currentTier().map(t -> " / " + t.name()).orElse("")
@@ -82,6 +90,7 @@ public final class FafRuntime {
             GameplayModifiers.set(engine.currentEffects());
             display.tick();
             effects.tick();
+            hardship.tick();
         } catch (RuntimeException e) {
             if (tickErrors++ % 1_200 == 0) logger.error("Tick failed: " + e);
         }
@@ -103,6 +112,7 @@ public final class FafRuntime {
     /** Saves the world state and stops. Call before the worlds close. */
     public void stop() {
         logger.info("Saving world state");
+        hardship.stop();
         engine.stop();
         display.close();
         webhooks.close(2_000);
@@ -110,6 +120,7 @@ public final class FafRuntime {
     }
 
     public WorldEngine engine() { return engine; }
+    public Hardship hardship() { return hardship; }
     public FafCommandHandler.Context commandContext() { return context; }
     public boolean debug() { return engine.config().debug(); }
 }

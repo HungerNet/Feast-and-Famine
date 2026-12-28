@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Reads {@code config/FeastAndFamine/}:
@@ -33,10 +34,13 @@ import java.util.regex.Pattern;
  * balancing.yaml         how the world moves: what it should feel like, or the exact chances
  * states/&lt;state&gt;.yaml   what each state is: name, colour, effects, boss bar, messages, tiers
  * webhooks.yaml          webhook delivery
+ * hardship.yaml, blighted.yaml, champions/&lt;id&gt;.yaml, loot.yaml, bounties.yaml   what hardship makes possible
  * </pre>
  *
  * Loading is all or nothing: every problem in every file is collected (with its file and path)
  * and the whole folder is rejected, so a reload never applies half of a broken configuration.
+ * At startup there is nothing to fall back to, so a problem in a hardship file only turns that
+ * feature off ({@link #loadAtStartup}).
  */
 public final class ConfigLoader {
 
@@ -68,6 +72,14 @@ public final class ConfigLoader {
         return files;
     }
 
+    /** The files that come with the mod: {@link #files()} and the hardship files. */
+    public static List<String> shippedFiles() {
+        List<String> files = files();
+        files.addAll(HardshipLoader.FILES);
+        for (String id : HardshipLoader.SHIPPED_CHAMPIONS) files.add(HardshipLoader.CHAMPIONS + id + ".yaml");
+        return files;
+    }
+
     /**
      * Copies each bundled template whose file does not exist yet. Existing files are never
      * overwritten; a 1.0-dev.4 folder (with phases) is moved aside first, so it is kept.
@@ -75,7 +87,7 @@ public final class ConfigLoader {
     public static List<String> seed(Path dir, Logger logger) throws IOException {
         moveAsideLegacy(dir, logger);
         List<String> created = new ArrayList<>();
-        for (String name : files()) {
+        for (String name : shippedFiles()) {
             Path target = dir.resolve(name);
             if (Files.exists(target)) continue;
             try (InputStream in = ConfigLoader.class.getResourceAsStream("/autogen/" + name)) {
@@ -124,58 +136,107 @@ public final class ConfigLoader {
     /** Built-in neutral configuration, used only when the folder cannot be read at startup. */
     public static FafConfig defaults() {
         try {
-            return build(name -> Map.of(), List.of());
+            return build(name -> Map.of(), List.of(), List.of(), null);
         } catch (ConfigException e) {
             throw new IllegalStateException(e);
         }
     }
 
+    /** Reads the folder; any problem refuses all of it. */
     public static FafConfig load(Path dir) throws ConfigException {
+        return load(dir, null);
+    }
+
+    /**
+     * Reads the folder when there is no earlier configuration to keep. Problems in the hardship
+     * files are added to {@code featureProblems} and turn off only what they concern.
+     */
+    public static FafConfig loadAtStartup(Path dir, List<String> featureProblems) throws ConfigException {
+        return load(dir, featureProblems);
+    }
+
+    private static FafConfig load(Path dir, List<String> featureProblems) throws ConfigException {
         List<String> warnings = new ArrayList<>();
         for (String legacy : LEGACY_FILES) {
             if (Files.exists(dir.resolve(legacy))) {
                 warnings.add(legacy + " is from Feast and Famine 1.0-dev.3 or older and is no longer read (see the README). You can delete it.");
             }
         }
+        List<String> champions = championFiles(dir, warnings);
+        List<String> names = files();
+        int core = names.size();
+        names.addAll(HardshipLoader.FILES);
+        names.addAll(champions);
         Map<String, Object> raw = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
-        for (String name : files()) {
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
             Path file = dir.resolve(name);
             if (!Files.exists(file)) {
-                warnings.add(name + " is missing; built-in neutral values are used (restart to recreate it)");
-                raw.put(name, Map.of());
+                warnings.add(name + (i < core ? " is missing; built-in neutral values are used (restart to recreate it)"
+                        : " is missing; what it sets up is off (restart to recreate it)"));
                 continue;
             }
-            Object loaded;
             try {
-                loaded = new Yaml().load(Files.readString(file, StandardCharsets.UTF_8));
-            } catch (CharacterCodingException e) {
-                problems.add(name + ": is not saved as UTF-8; save it again with UTF-8 encoding");
-                continue;
+                raw.put(name, document(file));
             } catch (IOException e) {
-                problems.add(name + ": could not be read: " + e);
-                continue;
-            } catch (YAMLException e) {
-                problems.add(name + ": is not valid YAML (text that starts with { or & must be in \"quotes\"): "
-                        + e.getMessage().replace('\n', ' '));
-                continue;
+                (i >= core && featureProblems != null ? featureProblems : problems).add(name + ": " + e.getMessage());
             }
-            if (loaded == null) loaded = Map.of();
-            if (!(loaded instanceof Map<?, ?>)) {
-                problems.add(name + ": must be a YAML mapping");
-                continue;
-            }
-            raw.put(name, loaded);
         }
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return build(name -> raw.getOrDefault(name, Map.of()), warnings);
+        return build(name -> raw.getOrDefault(name, Map.of()), champions, warnings, featureProblems);
+    }
+
+    /** The YAML mapping in {@code file}; the exception's message says what is wrong with it. */
+    private static Object document(Path file) throws IOException {
+        Object loaded;
+        try {
+            loaded = new Yaml().load(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (CharacterCodingException e) {
+            throw new IOException("is not saved as UTF-8; save it again with UTF-8 encoding");
+        } catch (IOException e) {
+            throw new IOException("could not be read: " + e);
+        } catch (YAMLException e) {
+            throw new IOException("is not valid YAML (text that starts with { or & must be in \"quotes\"): "
+                    + e.getMessage().replace('\n', ' '));
+        }
+        if (loaded == null) return Map.of();
+        if (!(loaded instanceof Map<?, ?>)) throw new IOException("must be a YAML mapping");
+        return loaded;
+    }
+
+    /** Every {@code champions/*.yaml}: the shipped ones first, then the owner's own by name. */
+    private static List<String> championFiles(Path dir, List<String> warnings) {
+        List<String> found = new ArrayList<>();
+        Path folder = dir.resolve(HardshipLoader.CHAMPIONS);
+        if (!Files.isDirectory(folder)) return found;
+        try (Stream<Path> files = Files.list(folder)) {
+            for (Path file : files.sorted().toList()) {
+                String name = file.getFileName().toString();
+                if (!name.endsWith(".yaml")) continue;
+                String id = name.substring(0, name.length() - ".yaml".length());
+                if (HardshipLoader.CHAMPION_ID.matcher(id).matches()) found.add(HardshipLoader.CHAMPIONS + name);
+                else warnings.add(HardshipLoader.CHAMPIONS + name + " is ignored: use lowercase letters, digits and _ in its name");
+            }
+        } catch (IOException e) {
+            warnings.add("champions/ could not be read: " + e);
+        }
+        found.sort(java.util.Comparator.comparingInt(f -> {
+            int shipped = HardshipLoader.SHIPPED_CHAMPIONS.indexOf(HardshipLoader.championId(f));
+            return shipped < 0 ? Integer.MAX_VALUE : shipped;
+        }));
+        return found;
     }
 
     /** Parses YAML documents given as text, by file name (for tests). Missing files are empty. */
     public static FafConfig parse(Map<String, String> yamlByFile) throws ConfigException {
         Map<String, Object> raw = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
-        for (String name : files()) {
+        List<String> champions = yamlByFile.keySet().stream().filter(f -> f.startsWith(HardshipLoader.CHAMPIONS)).toList();
+        List<String> names = files();
+        names.addAll(HardshipLoader.FILES);
+        names.addAll(champions);
+        for (String name : names) {
             String text = yamlByFile.get(name);
             if (text == null) {
                 raw.put(name, Map.of());
@@ -189,7 +250,7 @@ public final class ConfigLoader {
             }
         }
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return build(raw::get, List.of());
+        return build(raw::get, champions, List.of(), null);
     }
 
     // --- building ------------------------------------------------------------------------------
@@ -198,7 +259,8 @@ public final class ConfigLoader {
         Object document(String file);
     }
 
-    private static FafConfig build(Source source, List<String> initialWarnings) throws ConfigException {
+    private static FafConfig build(Source source, List<String> championFiles, List<String> initialWarnings,
+                                   List<String> featureProblems) throws ConfigException {
         List<String> problems = new ArrayList<>();
         List<String> warnings = new ArrayList<>(initialWarnings);
 
@@ -234,8 +296,11 @@ public final class ConfigLoader {
             states.put(state, def);
         }
 
+        HardshipConfig hardship = HardshipLoader.load(file -> map(source.document(file)), championFiles, warnings,
+                featureProblems == null ? problems : featureProblems);
+
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return new FafConfig(settings, balancing, solved, states, webhooks, warnings);
+        return new FafConfig(settings, balancing, solved, states, webhooks, hardship, warnings);
     }
 
     private static Map<?, ?> map(Object value) {
@@ -246,7 +311,7 @@ public final class ConfigLoader {
         return new YamlNode(map(source.document(file)), "", new FilePrefixedList(file, problems));
     }
 
-    private static List<String> prefixed(String file, List<String> target) {
+    static List<String> prefixed(String file, List<String> target) {
         return new FilePrefixedList(file, target);
     }
 
@@ -265,7 +330,7 @@ public final class ConfigLoader {
         @Override public int size() { return target.size(); }
     }
 
-    private static void unknownKeys(YamlNode node, Set<String> known, List<String> warnings) {
+    static void unknownKeys(YamlNode node, Set<String> known, List<String> warnings) {
         for (Object key : node.raw().keySet()) {
             String k = String.valueOf(key);
             if (!known.contains(k)) warnings.add(node.at(k) + " is not a known setting and is ignored");
@@ -612,7 +677,7 @@ public final class ConfigLoader {
     }
 
     /** A single variant (text or mapping) or a list of them. */
-    private static List<MessageVariant> variants(YamlNode parent, String key) {
+    static List<MessageVariant> variants(YamlNode parent, String key) {
         Object value = parent.get(key);
         List<MessageVariant> out = new ArrayList<>();
         if (value == null) return out;

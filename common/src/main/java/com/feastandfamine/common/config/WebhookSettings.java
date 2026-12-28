@@ -11,7 +11,8 @@ public record WebhookSettings(boolean enabled, String serverId, int timeoutSecon
 
     /** Every event name an endpoint can subscribe to. */
     public static final List<String> EVENTS =
-            List.of("faf_state_changed", "faf_tier_changed", "faf_transition_warning", "faf_webhook_test");
+            List.of("faf_state_changed", "faf_tier_changed", "faf_transition_warning", "faf_surge_started", "faf_surge_ended",
+                    "faf_champion_warning", "faf_champion_appeared", "faf_champion_defeated", "faf_bounty_completed", "faf_webhook_test");
 
     /** {@code events} empty means every event. */
     public record Endpoint(String url, String token, Set<String> events) {
