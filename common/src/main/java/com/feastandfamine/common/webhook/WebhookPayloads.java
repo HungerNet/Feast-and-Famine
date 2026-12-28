@@ -18,6 +18,7 @@ import com.google.gson.JsonObject;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Builds webhook bodies (schema 3). The shape follows HungerCore's {@code WebhookClient.send(event,
@@ -74,6 +75,23 @@ public final class WebhookPayloads {
         o.addProperty("cause", w.cause().id());
         o.addProperty("actor", w.actor());
         o.addProperty("message", text(engine, w.message(), null));
+        o.add("server", server(info));
+        return o;
+    }
+
+    static JsonObject hardship(WorldEngine engine, String event, MessageVariant message, Map<String, String> extra, Consumer<JsonObject> fields,
+                               String serverId, ServerInfo info) {
+        JsonObject o = base(event, UUID.randomUUID().toString(), serverId, Instant.now(), engine);
+        String text = null;
+        if (message != null) {
+            Map<String, String> values = DisplayText.values(engine, null, null);
+            values.putAll(extra);
+            text = message.primaryText();
+            // plain() leaves the player out of a greeting; here the names are the news.
+            text = DisplayText.plain(text.replace("{player}", extra.getOrDefault("player", "")), values);
+        }
+        o.addProperty("message", text == null || text.isEmpty() ? null : text);
+        fields.accept(o);
         o.add("server", server(info));
         return o;
     }

@@ -5,6 +5,7 @@ import com.feastandfamine.common.command.FafCommandHandler;
 import com.feastandfamine.common.message.FafMessage;
 import com.feastandfamine.common.runtime.FafRuntime;
 import com.feastandfamine.paper.scheduler.PlatformScheduler;
+import org.bukkit.Bukkit;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.Command;
 import org.bukkit.command.ConsoleCommandSender;
@@ -75,6 +76,12 @@ final class FafCommand implements TabExecutor {
                 if (level <= 0) return true;
                 if (sender instanceof BlockCommandSender || sender instanceof CommandMinecart) return hasPermissionLevel(level);
                 return sender.hasPermission("feastandfamine." + node);
+            }
+
+            @Override
+            public UUID findPlayer(String name) {
+                Player player = Bukkit.getPlayerExact(name);
+                return player == null ? null : player.getUniqueId();
             }
 
             @Override

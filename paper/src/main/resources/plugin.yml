@@ -16,7 +16,7 @@ prefix: FeastAndFamine
 commands:
   feastandfamine:
     description: The world's state, your settings, and administration
-    usage: /feastandfamine <help|state|settings|info|reload|debug>
+    usage: /feastandfamine <help|state|settings|info|bounties|surge|champion|reload|balance|debug>
     aliases: [faf]
 
 # One node per entry under permissions: in settings.yaml. A node set to level 0 there is open to
@@ -31,6 +31,12 @@ permissions:
   feastandfamine.settings:
     default: op
   feastandfamine.info:
+    default: op
+  feastandfamine.bounties:
+    default: op
+  feastandfamine.surge:
+    default: op
+  feastandfamine.champion:
     default: op
   feastandfamine.reload:
     default: op

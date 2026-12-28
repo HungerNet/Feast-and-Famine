@@ -11,12 +11,16 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.PermissionSet;
@@ -24,9 +28,26 @@ import net.minecraft.server.permissions.Permissions;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.TeamColor;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -111,5 +132,78 @@ public final class FabricCompat {
     static Holder<SoundEvent> sound(String id) {
         Identifier key = Identifier.tryParse(id);
         return key == null ? null : Holder.direct(SoundEvent.createVariableRangeEvent(key));
+    }
+
+    // --- hardship ------------------------------------------------------------------------------------
+
+    /** {@code EntityType#spawn} for spawn eggs. */
+    public static final String SPAWN_EGG = "spawn(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/EntitySpawnReason;ZZ)Lnet/minecraft/world/entity/Entity;";
+
+    static <T> Optional<T> find(Registry<T> registry, String id) {
+        Identifier key = Identifier.tryParse(id);
+        return key == null ? Optional.empty() : registry.getOptional(key);
+    }
+
+    /** Null if the id is malformed. */
+    static <T> ResourceKey<T> key(ResourceKey<? extends Registry<T>> registry, String id) {
+        Identifier key = Identifier.tryParse(id);
+        return key == null ? null : ResourceKey.create(registry, key);
+    }
+
+    static AttributeModifier reach(double blocks) {
+        return new AttributeModifier(Identifier.fromNamespaceAndPath("feastandfamine", "reach"), blocks, AttributeModifier.Operation.ADD_VALUE);
+    }
+
+    static String dimension(Level level) {
+        return level.dimension().identifier().toString();
+    }
+
+    static Set<String> tags(Entity entity) {
+        return entity.entityTags();
+    }
+
+    static Entity create(EntityType<?> type, ServerLevel level) {
+        return type.create(level, EntitySpawnReason.MOB_SUMMONED);
+    }
+
+    static void moveTo(Entity entity, double x, double y, double z, float yaw) {
+        entity.snapTo(x, y, z, yaw, 0);
+    }
+
+    /** What is random about a mob that spawns naturally. */
+    static void finalizeSpawn(Mob mob, ServerLevel level) {
+        mob.finalizeSpawn(level, level.getCurrentDifficultyAt(mob.blockPosition()), EntitySpawnReason.NATURAL, null);
+    }
+
+    static Projectile arrow(ServerLevel level, LivingEntity shooter) {
+        Arrow arrow = new Arrow(level, shooter, new ItemStack(Items.ARROW), null);
+        arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+        return arrow;
+    }
+
+    static float dropChance(Mob mob, EquipmentSlot slot) {
+        return mob.getDropChances().byEquipment(slot);
+    }
+
+    static ServerLevel spawnLevel(MinecraftServer server) {
+        ServerLevel level = server.getLevel(server.overworld().getRespawnData().dimension());
+        return level == null ? server.overworld() : level;
+    }
+
+    static BlockPos spawnPos(MinecraftServer server) {
+        return server.overworld().getRespawnData().pos();
+    }
+
+    static long time(MinecraftServer server) {
+        return server.overworld().getDefaultClockTime();
+    }
+
+    /** Players are told at once. */
+    static void time(MinecraftServer server, long total) {
+        server.overworld().dimensionType().defaultClock().ifPresent(clock -> server.clockManager().setTotalTicks(clock, total));
+    }
+
+    static void teamColor(PlayerTeam team, String color) {
+        team.setColor(Optional.of(TeamColor.valueOf(color.toUpperCase(Locale.ROOT))));
     }
 }

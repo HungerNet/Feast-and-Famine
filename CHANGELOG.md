@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+* **Balancing happens inside the mod.** `balancing.yaml` now says what the world should feel like (average
+  durations, Blights a day) and the mod works out the chances at startup and `/faf reload`. The Python
+  generator is gone. Existing files, with exact chances, keep working exactly as they are.
+* **New servers have one Blight a day** (it was one in two days). Existing `balancing.yaml` files are not touched.
+
+### Added
+* **Hardship: greater danger, greater reward.** All of it is in new configuration files (`hardship.yaml`,
+  `blighted.yaml`, `champions/`, `loot.yaml`, `bounties.yaml`), which are written at the next start.
+  `enabled: false` in `hardship.yaml` turns it off. See Hardship in the README.
+  * **Blighted Creatures**: natural monsters that are stronger and hunt players from 64 blocks away.
+  * **A champion for a Blight**: at most one, with a 75% chance, at the world spawn, and everyone is told two minutes
+    before. Six ship: The Starved, The Withered Archer, The Hollow, The Drowned King, The Barren Gale and The
+    Mirage. Each has its own color, abilities and weapon, and a Totem of Undying. A new one is just a file.
+  * **Endless night** during a Blight, easing to midnight and, once it is over, to morning.
+  * **Blight Surges**, Illusioners, better rare drops and extra treasure, with protection against mob farms.
+  * **Bounties** with rewards (`/faf bounties`).
+  * **Golden apples** from leaves in Plenty.
+* **`/faf champion`** (query, set, roll, spawn, weapon), **`/faf surge`** and `/faf debug hardship`.
+* **Webhooks** for champions, surges and bounties. The schema is still 3.
+* **`/faf balance`** shows what the balancing adds up to: time per state, tier ages and Blights a day.
+  **`/faf balance check`** does the same for the files on disk without applying them. Both use the `debug` permission.
+
 ## 1.0-dev.8
 
 ### Fixed

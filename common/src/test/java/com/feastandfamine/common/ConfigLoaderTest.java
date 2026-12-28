@@ -211,7 +211,7 @@ class ConfigLoaderTest {
         FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.BALANCING, dev5));
         assertEquals(new Balancing.TierAges(1_200, 2_400), c.balancing(WorldState.BALANCE).tiers(), "one and two average waits");
         String w = all(c.warnings());
-        assertTrue(w.contains("balancing.yaml: balance.tiers is missing, so Balance grows older after 20m and 40m. Run the generator"), w);
+        assertTrue(w.contains("balancing.yaml: balance.tiers is missing, so Balance grows older after 20m and 40m. Add tiers: { tier_2"), w);
         assertTrue(w.contains("plenty.tiers is missing"), w);
         assertFalse(w.contains("famine_1.tiers"), w);
     }

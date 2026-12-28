@@ -17,8 +17,10 @@ Bot can relay all of this to Discord.
   that has really been decided, and it does not say where the world is going.
 * **Everything is a plain YAML file** in the `FeastAndFamine/` configuration folder. Edit it and
   run `/faf reload`.
-  All the numbers are in one file, `balancing.yaml`, which the generator (`generator/`) can
-  write for you.
+  How the world moves is one file, `balancing.yaml`: say how long states should last and how often
+  Blight should come, and the mod works out the chances.
+* **Greater danger, greater reward.** Famines bring [Blighted Creatures](#hardship), and a Blight brings endless
+  night, surges and perhaps a champion with a weapon of its own. Plenty has golden apples.
 
 ## Supported platforms
 
@@ -51,9 +53,16 @@ remove the old jar from `mods/`. The configuration and the saved world carry ove
 **Moving between Fabric and Paper:** the world keeps its state (it is saved inside the world
 folder). Copy the configuration folder to the new place.
 
+**Upgrading from 1.0-dev.8:** nothing to do, but note that famines and Blights are now dangerous: see
+[Hardship](#hardship). `enabled: false` in the new `hardship.yaml` turns all of it off. Your `balancing.yaml` keeps
+working exactly as it is, so Blight stays as rare as it was (once in two days); new servers have one a day. The Python
+generator is gone, because the mod now does its job. To balance with targets instead of exact
+chances, delete `balancing.yaml` and restart, then edit the new file. If you had your own
+`generator/targets.yaml`, its settings go into that file under the same names.
+
 **Upgrading from 1.0-dev.5:** nothing is moved aside. A `balancing.yaml` without `tiers` still
-loads, with a warning, and uses one and two mean waits as the tier ages. Run the generator (or
-add `tiers` by hand) to give each tier its share of the time.
+loads, with a warning, and uses one and two mean waits as the tier ages. Add `tiers` by hand to
+give each tier its share of the time.
 
 **Upgrading from 1.0-dev.4:** the old `states/` and `messages/` folders, which held phases, are
 moved aside as `states.1.0-dev.4/` and `messages.1.0-dev.4/`, and fresh files are written. Copy
@@ -104,18 +113,12 @@ outcome is never stored, because it does not exist until the world evaluates.
 ### Tiers
 
 Balance and Plenty start in `tier_1` and grow older with time. `tier_2` and `tier_3` begin at
-fixed ages, measured in active time in the state, set in `balancing.yaml`:
-
-```yaml
-balance:
-  ...
-  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }
-```
+fixed ages, measured in active time in the state. With the defaults, Balance reaches them after
+1h 4m and 2h 33m; `/faf balance` shows yours.
 
 `tier_3` lasts until the state ends. Many visits end before they get there, which is part of
-what makes a long calm feel worn. The generator picks the ages so each tier holds about a third
-of the time players spend in the state; `tier-time` in `generator/targets.yaml` changes that
-split. A tier change happens on its own clock, so it never reveals when the world evaluated.
+what makes a long calm feel worn. The mod picks the ages so each tier holds about a third
+of the time players spend in the state; `tier-time` in `balancing.yaml` changes that split. A tier change happens on its own clock, so it never reveals when the world evaluated.
 There are always exactly three tiers. They change what players see and hear, never what the
 world does.
 
@@ -135,8 +138,13 @@ Purpur and Folia) is created on first start. Existing files are never overwritte
 | File | Contents |
 |---|---|
 | `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults. |
-| `balancing.yaml` | Every number that decides how the world moves: each state's `evaluation`, `change` and `to`, and the tier ages of Balance and Plenty (`tiers`). Written by the generator. |
+| `balancing.yaml` | How the world moves: how long each state lasts, how often it reconsiders and how often Blight comes. See [Balancing](#balancing). |
 | `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
+| `hardship.yaml` | How dangerous each state is; the champion of a Blight, its night and its surges. See [Hardship](#hardship). |
+| `blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
+| `champions/<id>.yaml` | One file per champion: its mob, abilities, weapon and messages. |
+| `loot.yaml` | What kills are worth, and golden apples in Plenty. |
+| `bounties.yaml` | Goals for players, and their rewards. |
 | `webhooks.yaml` | Discord / HungerNet Bot notifications. |
 
 Every file explains its own keys in comments; `states/balance.yaml` has the full reference.
@@ -196,30 +204,98 @@ Each state's `effects` block in `states/<state>.yaml`:
 Effects apply only to survival and adventure players. The previous state's potion effects are
 removed on a change.
 
-## Balancing: the generator
+## Balancing
 
-`generator/` is part of the project. It reads plain-language targets from
-`generator/targets.yaml`:
+`balancing.yaml` says what the world should feel like, and the mod works out the chances when it
+starts or reloads:
 
-* how long each state should last on average;
-* its evaluation window;
-* its memory, meaning how much likelier a change becomes as it ages;
-* how often Balance should turn to Plenty rather than famine;
-* how many Blights a day;
-* optionally, how the time in Balance and Plenty divides between their tiers (even thirds by
-  default).
+```yaml
+blights-per-day: 1
+balance-to-plenty: 40%
+states:
+  famine_1: { average-duration: 1h 30m, evaluation: { min: 10m, typical: 15m, max: 20m }, memory: 2.5 }
+  ...
+```
 
-It solves for those targets and writes `balancing.yaml` whole. If you balance by hand, edit
-`balancing.yaml` directly and don't run Generate, which would replace it.
+| Key | Meaning |
+|---|---|
+| `blights-per-day` | How often the world falls into Blight per 24 hours of active time. |
+| `balance-to-plenty` | Of Balance's changes, the share that go to Plenty. The rest begin a famine. |
+| `states.<state>.average-duration` | Average length of a visit, including the warning before it ends. |
+| `states.<state>.evaluation` | How long the world waits before it reconsiders. |
+| `states.<state>.memory` | How much likelier a change is late in a visit than at its start. 1 = no memory. |
+| `worsen-weight` | Optional: makes some famine stages likelier to worsen than others. |
+| `tier-time` | Optional: how the time in Balance and Plenty divides between their tiers. |
 
-* **Generate**: solve the targets and write `balancing.yaml` (`generator/generate.py`).
-* **Analyze**: report what a configuration folder actually does, without changing it
-  (`generator/analyze.py`). This covers time in each state, when each tier begins, how often it
-  is reached and its share of the time,
-  famine depth and Blights a day.
+To tune it: edit the file, run `/faf balance check` to see what it adds up to, then `/faf reload`.
+A target that cannot be met gives a warning, and the closest possible value is used.
 
-Both run without arguments, from VS Code's Run button or `python generator/generate.py`. Reports go
-to `generator/reports/`. See [generator/README.md](generator/README.md).
+### Exact chances
+
+You can write the chances yourself instead. Put the states at the top level, without `states:`,
+and the mod uses them exactly as written. Files from 1.0-dev.8 and older have this form.
+
+```yaml
+balance:
+  evaluation: { min: 15m, typical: 20m, max: 25m }
+  change: { start: 5.4%, rise: 1.2%, max: 16.1% }   # at the first evaluation, added per hold, never above
+  to: { plenty: 40%, famine_1: 60% }                # where a change goes; Plenty and Blight need none
+  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }          # Balance and Plenty only
+```
+
+Every state must then be listed.
+
+## Hardship
+
+The deeper a famine, the more dangerous the world, and the more it is worth to face it. None of this changes how
+long a state lasts or where it leads. Everything is vanilla mobs, items and sounds, so players need no client mod.
+
+| | Famine I | Famine II | Famine III | Blight |
+|---|---|---|---|---|
+| Natural monsters that become Blighted | 2% | 4% | 7% | 12% (24% in a surge) |
+| Illusioners | | | | 2% |
+| Rare vanilla drops | ×1.25 | ×1.5 | ×2 | ×2.5 (×3.5 in a surge) |
+| Extra treasure per kill | 0.4% | 0.8% | 1.5% | 3% (4.5% in a surge) |
+
+* **Blighted Creatures** are stronger, larger versions of ordinary monsters with one of four traits. They notice
+  players from 64 blocks away and hunt them.
+* **Endless night.** When a Blight comes, the sky glides to midnight and stays there. When it passes, the sky glides
+  on to morning. This moves the main world's real time.
+* **One champion at most per Blight**, with a 75% chance. It appears at the world spawn a few minutes in, and everyone
+  is told two minutes before (`warning`). It leaves with the Blight, but finishes a fight it is in (3 minutes at most).
+* **Blight Surges** are short, unpredictable outbursts with more monsters and better loot.
+* **Bounties**: `/faf bounties`. Rewards go straight to the player.
+* **Golden apples**: in Plenty, 10% of the apples that fall from oak and dark oak leaves are golden.
+
+| Champion | Is a | Color | Leaves (50%) |
+|---|---|---|---|
+| The Starved | zombie | red | Famine's Fang, a sword with Sharpness VII and Looting IV |
+| The Withered Archer | skeleton | white | Bow of Decay, with Power VII and Infinity with Mending |
+| The Hollow | enderman | purple | Voidrender, a sword with one block more reach |
+| The Drowned King | drowned | blue | Tidebreaker, a trident with Riptide V |
+| The Barren Gale | breeze | yellow | Windfall, a mace with Wind Burst V |
+| The Mirage | illusioner | pink | Mirage Bow, with Multishot (twice as likely to come as each of the others) |
+
+The color is that of its outline and boss bar. A champion holds a Totem of Undying and loses at most a fifth of its
+health to one hit, so it cannot be killed at once. It gets 30% more health per further player near the spawn when it
+appears. Everyone who dealt at least a tenth of its health gets credit for bounties.
+
+**Farms earn nothing extra.** Mobs from spawners, trial spawners and spawn eggs never drop more, and neither do mobs no
+player fought. After 25 kills in the same area within 10 minutes the extra fades out. Vanilla drops are never reduced.
+
+**Adding your own.** A champion is a file: copy one in `champions/`, change its mob, name and abilities, and
+`/faf reload`. `champions/starved.yaml` explains every setting. A Blighted mob is a line in `blighted.yaml`. If the
+Minecraft version does not have a mob, item or enchantment you name, the console says so and it is left out.
+
+Good to know:
+
+* On peaceful difficulty there are no champions. If there is no room at the world spawn, the console says so and the
+  mod tries again every 30 seconds.
+* A champion whose chunk is not loaded waits there, and has its full health when somebody comes.
+* Slimes, magma cubes and silverfish give nothing extra, because they multiply when killed.
+* Outlines get their color from scoreboard teams named `faf_<color>`. Players on a scoreboard of another plugin see
+  them in white.
+* An anvil does not lower the enchantments of a champion's weapon.
 
 ## Commands
 
@@ -235,8 +311,16 @@ to `generator/reports/`. See [generator/README.md](generator/README.md).
 | `/faf state next clear` | `state-next` | 2 | Cancels the pending change. |
 | `/faf settings [<setting> [true\|false]]` | `settings` | 0 | A player's own preferences: `join-messages`, `actionbar`, `bossbar`. Saved per player. |
 | `/faf info` | `info` | 0 | What the current state does to hunger, and where it can lead. |
+| `/faf bounties [claim]` | `bounties` | 0 | A player's bounties. `claim`: rewards that did not fit into the inventory. |
+| `/faf champion [query]` | `champion` | 3 | This Blight's champion: who, when, and where it is. |
+| `/faf champion set <champion\|none>` | `champion` | 3 | Chooses this Blight's champion. Players still get the whole warning. |
+| `/faf champion roll` | `champion` | 3 | Draws this Blight's champion again. It always picks one. |
+| `/faf champion spawn <champion> [player]` | `champion` | 3 | Calls one now, in any state, at the world spawn or near a player. It stays until it is defeated. |
+| `/faf champion weapon <champion> [player]` | `champion` | 3 | Gives its weapon. |
+| `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
-| `/faf debug [evaluate\|webhook]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook. |
+| `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
+| `/faf debug [evaluate\|webhook\|hardship]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook; `hardship` shows spawn and loot rates, what is loaded and the sky. |
 
 Levels are set under `permissions:` in `settings.yaml` (0 = everyone, 1–4 = vanilla op levels).
 The server console can always run every command. Command blocks and functions have the level
@@ -261,6 +345,8 @@ the evaluations held, the timing, when the next tier begins and a pending change
 | `config/FeastAndFamine/` or `plugins/FeastAndFamine/` | The configuration (see above). |
 | `<world>/feastandfamine/state.json` | The saved world: state, age, evaluations held and any pending change. The tier is not stored: it follows from the age. Written atomically; the previous copy is kept as `state.json.bak`. |
 | `<world>/feastandfamine/players.json` | Players' `/faf settings` choices. |
+| `<world>/feastandfamine/hardship.json` | This Blight's champion and the surge. |
+| `<world>/feastandfamine/bounties.json` | Bounty progress and rewards that wait to be claimed. |
 
 If `state.json` is unreadable, the mod uses `state.json.bak`. If both are unreadable, it moves
 the broken file aside as `state.json.corrupt-<time>`, logs an error and starts fresh.
@@ -278,6 +364,11 @@ some events with `events: [...]`.
 | `faf_state_changed` | The world entered a new state. |
 | `faf_tier_changed` | Balance or Plenty reached the age of its next tier (`tier_1` → `tier_2` → `tier_3`; at most two per visit, none while a change is pending), or an admin set a tier. |
 | `faf_transition_warning` | A change has been decided and comes soon. |
+| `faf_champion_warning` | A Blight's champion comes soon. Adds `champion` (`id`, `name`, `color`) and `seconds_left`. |
+| `faf_champion_appeared` | It is at the world spawn. Adds `champion`. |
+| `faf_champion_defeated` | Adds `champion`, `players` (who defeated it) and `weapon` (its name if it was left, else `null`). |
+| `faf_surge_started`, `faf_surge_ended` | A Blight Surge. |
+| `faf_bounty_completed` | Adds `player` and `bounty` (`id`, `name`). |
 | `faf_webhook_test` | `/faf debug webhook`. |
 
 Every event (schema 3) carries a `world` block. `world.tier` is `null` for the famines and
@@ -327,7 +418,7 @@ embeds:
 The bot's `notify:` settings choose which events are posted. By default only state changes
 are posted. Tier changes (`notify.tier-changes`) and warnings (`notify.warnings`) are off,
 because a tier is age and mood only, and a warning is followed by the state change within a
-minute or two. See the bot's README.
+minute or two. Champions and surges are posted by default, bounties are not. See the bot's README.
 
 ## Building
 

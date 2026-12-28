@@ -2,7 +2,7 @@
 #
 # The configuration is a folder:
 #   settings.yaml        this file: how the mod runs
-#   balancing.yaml       how the world moves between states (the generator writes it)
+#   balancing.yaml       how the world moves between states (durations, how often Blight comes)
 #   states/<state>.yaml  what each state is like: name, effects, boss bar, messages, tiers
 #   webhooks.yaml        Discord / HungerNet Bot notifications
 #
@@ -41,6 +41,9 @@ permissions:
   state-next: 2       # /faf state next ... (also shows admins what is pending)
   settings: 0         # /faf settings (each player's own preferences)
   info: 0             # /faf info
+  bounties: 0         # /faf bounties
+  surge: 2            # /faf surge
+  champion: 3         # /faf champion
   reload: 3           # /faf reload
   debug: 3            # /faf debug
 

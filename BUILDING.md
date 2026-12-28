@@ -16,10 +16,14 @@ common/                          loader-independent core (Java 21) + JUnit tests
   command/     FafCommandHandler: /faf output as FafMessage lines
   display/     DisplayText (placeholders, & colours), MessagePicker (random, no repeats),
                WorldDisplay (who sees which message and boss bar), Announcement, BossbarView
+  balance/     BalanceSolver (targets to chances), WorldForecast (long-run averages for /faf balance)
   gameplay/    GameplayModifiers (food multipliers), WorldEffects (drain, potion effects)
+  hardship/    Hardship (coordinator), ChampionPlan, ChampionBrain, Ability / Abilities, Roster, SpawnDirector,
+               LootDirector, FarmDamping, Surges, BountyBoard, NightSky. HardshipPlatform, MobBody and Foe are
+               what each loader implements
   runtime/     FafRuntime: all of the above on a running server; each loader creates one
 fabric/src/main/java             shared Fabric sources: lifecycle/food/join mixins, FabricDisplay,
-                                 FabricEffects, Brigadier registration
+                                 FabricEffects, Brigadier registration, FabricHardship (spawns, damage, loot, anvil)
 fabric/mc1_21_1|mc1_21_11|mc26|mc26_4/
                                  one Fabric runtime per Minecraft era: build script,
                                  fabric.mod.json, FabricCompat (the version seam), extra mixins
@@ -27,9 +31,8 @@ fabric/fabric.mod.json           the root Fabric mod: no code, nests the runtime
 fabric/variant.gradle            what the runtimes' build scripts share
 paper/                           Paper / Purpur / Folia plugin; scheduler/ hides Folia's threads
 autogen/FeastAndFamine/          the shipped config folder: bundled into the jar, copied file
-                                 by file only when missing; the generator writes into it
-generator/                       the balancing generator (Python): Generate and Analyze modes
-ci/                              boot_test.py (real servers) and its helpers
+                                 by file only when missing
+ci/                              boot_test.py and hardship_test.py (real servers) and their helpers
 .github/workflows/               build-and-test.yml: tests, one build, boot tests, release
 ```
 
@@ -82,8 +85,7 @@ that player's region.
   locations or with `-Porg.gradle.java.installations.paths=<jdk21>,<jdk25>`.
 * Keep the checkout **out of OneDrive**, or build from a copy. OneDrive and an IDE's Java
   language server lock files in `build/`, so Gradle fails with "Unable to delete directory".
-* Python 3.10+ for the generator and the boot test. The generator installs its one dependency,
-  `ruamel.yaml`, into `generator/.packages/` on first run.
+* Python 3.10+ for the boot test (standard library only).
 
 ## Building
 
@@ -106,6 +108,8 @@ that player's region.
   never announced during a pending change or repeated after a restart, warning → delay →
   change, pending changes across restarts, every `/faf state next` path, and no future outcome
   in `state.json`;
+* the balancing maths: 30 target sets give exactly what the Python generator of 1.0-dev.8 gave
+  (`balancing-golden.json`), and the averages match a simulation of the engine's own rule;
 * atomic persistence with `.bak` fallback, corrupt-file handling, 1.0-dev.4 saves carried over
   and saves of 1.0-dev.3 and older set aside;
 * per-player settings;
@@ -118,21 +122,6 @@ To send one real state, tier and warning webhook to any receiver:
 ```bash
 ./gradlew :common:sendTestWebhook -Pfaf.url=http://127.0.0.1:8000/webhook -Pfaf.token=<secret> -Pfaf.id=smp
 ```
-
-### Generator
-
-```bash
-cd generator && python -m unittest discover -s tests
-```
-
-The tests check:
-
-* the duration and chance grammar;
-* the exact model against a seeded simulation;
-* that the targets are met and state memory holds (later evaluations are likelier to change);
-* that `balancing.yaml` is written whole, a second run is a no-op, and the shipped file is what
-  Generate writes;
-* hand-edited balancing, retired targets, infeasible targets and bad inputs.
 
 ## Runtime validation
 
@@ -189,8 +178,14 @@ python ci/boot_test.py --loader fabric --minecraft 26.4.1 --functional \
 For 1.21.x, use a JDK 21. On Fabric, also pass `--fooddata net.minecraft.class_1702` and omit
 `--functional`. The game is obfuscated at runtime there, so the helper only checks that the mixin applies.
 
-The test accepts the Minecraft EULA in its throwaway server folder. It runs offline-mode,
-bound to 127.0.0.1, on port 25599 (`--port` changes it). The receiver uses port 18765 and exits after its three
+`ci/hardship_test.py` takes the same `--loader`, `--minecraft`, `--jar`, `--java`, `--workdir` and `--config` and needs no
+helper mod. With a real player it checks the champion of a Blight (set, query, roll, warning, arrival, color, totem,
+damage limit, loot), midnight and morning, Blighted Creatures, surges, unique weapons, golden apples, spawners, a champion
+that is only a file, and a restart while a champion is there. Folia lacks `/data`, `/team` and `/damage`, so less is
+checked there. Not covered by any test: anvils, and how the fights feel.
+
+Both tests accept the Minecraft EULA in their throwaway server folders. They run offline-mode,
+bound to 127.0.0.1, on ports 25599 and 25598 (`--port` changes it). The receiver uses port 18765 and exits after its three
 embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
@@ -200,9 +195,9 @@ description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:
 
-* the generator tests and `:common:test`;
+* `:common:test`;
 * one build of the universal jar;
-* a boot test of that jar on every server and version in the table in the README.
+* a boot test and a hardship test of that jar on every server and version in the table in the README.
 
 If everything passes on `main` and `run: true`, it publishes a GitHub release `v<version>` with
 the jar and the description. A version that is already released is never replaced, so bump the

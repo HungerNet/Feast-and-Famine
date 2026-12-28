@@ -3,10 +3,19 @@
   "package": "com.feastandfamine.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AnvilMenuMixin",
+    "BaseSpawnerMixin",
+    "BlockStateMixin",
+    "CommandsMixin",
+    "EntityManagerMixin",
+    "EntityTypeMixin",
     "FoodDataMixin",
+    "LivingEntityMixin",
     "MinecraftServerMixin",
+    "NaturalSpawnerMixin",
     "PlayerListMixin",
-    "CommandsMixin"
+    "PlayerMixin",
+    "TrialSpawnerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

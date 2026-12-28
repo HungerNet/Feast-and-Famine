@@ -41,7 +41,7 @@ final class PaperDisplay extends WorldDisplay<Player> {
 
     private final PlatformScheduler scheduler;
     private final Logger logger;
-    private final Map<UUID, Shown> bars = new HashMap<>();
+    private final Map<String, Map<UUID, Shown>> allBars = new HashMap<>();
     private final Set<String> warnedSounds = new HashSet<>();
 
     PaperDisplay(PlatformScheduler scheduler, WorldEngine engine, PlayerSettings players, Logger logger) {
@@ -104,7 +104,8 @@ final class PaperDisplay extends WorldDisplay<Player> {
     // --- boss bar ---------------------------------------------------------------------------------
 
     @Override
-    protected void showBossbar(BossbarView view, List<Player> viewers) {
+    protected void showBossbar(String key, BossbarView view, List<Player> viewers) {
+        Map<UUID, Shown> bars = allBars.computeIfAbsent(key, k -> new HashMap<>());
         Set<UUID> wanted = new HashSet<>();
         for (Player player : viewers) {
             wanted.add(player.getUniqueId());
@@ -129,9 +130,9 @@ final class PaperDisplay extends WorldDisplay<Player> {
     }
 
     @Override
-    protected void hideBossbar() {
-        bars.values().forEach(this::hide);
-        bars.clear();
+    protected void hideBossbar(String key) {
+        Map<UUID, Shown> bars = allBars.remove(key);
+        if (bars != null) bars.values().forEach(this::hide);
     }
 
     private void hide(Shown shown) {

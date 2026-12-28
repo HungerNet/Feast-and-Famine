@@ -1,6 +1,7 @@
 package com.feastandfamine.common.webhook;
 
 import com.feastandfamine.common.Logger;
+import com.feastandfamine.common.config.MessageVariant;
 import com.feastandfamine.common.config.WebhookSettings;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.StateChange;
@@ -18,6 +19,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -33,7 +35,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * (used by HungerNet Bot) authenticates.
  *
  * <p>Events: {@code faf_state_changed}, {@code faf_tier_changed} (Balance and Plenty aging; at
- * most two per visit), {@code faf_transition_warning} and {@code faf_webhook_test}.
+ * most two per visit), {@code faf_transition_warning}, {@code faf_surge_started}, {@code faf_surge_ended},
+ * {@code faf_champion_warning}, {@code faf_champion_appeared}, {@code faf_champion_defeated},
+ * {@code faf_bounty_completed} and {@code faf_webhook_test}.
  *
  * <p>Bodies are built on the server thread. Every URL has its own queue and daemon thread, with
  * bounded retries, so an endpoint that does not answer delays only itself. A retry comes before
@@ -107,6 +111,18 @@ public final class WebhookPublisher implements EngineListener {
         WebhookSettings s = settings;
         if (!s.enabled()) return;
         publish(WebhookPayloads.TRANSITION_WARNING, WebhookPayloads.transitionWarning(engine, warning, s.serverId(), info));
+    }
+
+    /**
+     * Sends one of the hardship events ({@code faf_surge_*}, {@code faf_champion_*}, {@code faf_bounty_completed}).
+     *
+     * @param values placeholders of {@code message} in addition to the usual ones
+     * @param fields adds what is special about this event
+     */
+    public void hardship(String event, MessageVariant message, Map<String, String> values, Consumer<JsonObject> fields) {
+        WebhookSettings s = settings;
+        if (!s.enabled()) return;
+        publish(event, WebhookPayloads.hardship(engine, event, message, values, fields, s.serverId(), info));
     }
 
     /** Sends {@code faf_webhook_test}. Returns the number of endpoints it was queued for. */

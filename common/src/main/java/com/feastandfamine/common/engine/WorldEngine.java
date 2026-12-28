@@ -112,8 +112,14 @@ public final class WorldEngine {
             logger.warn("Could not create the default configuration files: " + e.getMessage());
         }
         try {
-            config = ConfigLoader.load(configDir);
+            List<String> featureProblems = new ArrayList<>();
+            config = ConfigLoader.loadAtStartup(configDir, featureProblems);
             fallbackConfig = false;
+            if (!featureProblems.isEmpty()) {
+                logger.error("Some hardship files have problems. What they set up is off until they are fixed and /faf reload "
+                        + "succeeds; the world runs on:");
+                featureProblems.forEach(p -> logger.error("  " + p));
+            }
         } catch (ConfigException e) {
             logger.error("The configuration in " + configDir + " could not be used. The world holds still (no evaluations) "
                     + "until it is fixed and /faf reload succeeds:");

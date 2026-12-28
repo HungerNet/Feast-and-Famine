@@ -1,0 +1,35 @@
+# Feast & Famine: Blighted Creatures. A natural spawn of a listed mob may become one; how often is
+# set per state in hardship.yaml. They keep their species and are stronger, larger and marked by ash.
+#
+# Add a mob by adding a line. Creepers are left out on purpose: a stronger creeper mostly means
+# more destroyed builds.
+
+enabled: true
+name: "&4Blighted {mob}"       # shown when a player aims at it; {mob} is the species
+scale: 1.1                     # size
+particles: true                # drifting ash
+follow-range: 64               # blocks from which it hunts players, even through walls (zombies: 35, most: 16)
+bonus-loot: 4                  # this many times the chance of a bonus drop (loot.yaml)
+
+# Multipliers of the species' own values.
+strength: { health: 2.0, damage: 1.4, speed: 1.1 }
+
+# Each gets one of these at random:
+#   ravenous   its hits inflict Hunger II
+#   ashen      immune to fire, and burns whoever strikes it
+#   swift      much faster
+#   bulwark    cannot be knocked back, but is slower
+traits: [ravenous, ashen, swift, bulwark]
+
+# {} uses the values above. A mob can have its own: { health: 1.5, damage: 1.2, speed: 1.0, traits: [swift] }
+mobs:
+  "minecraft:zombie": {}
+  "minecraft:husk": {}
+  "minecraft:zombie_villager": {}
+  "minecraft:drowned": {}
+  "minecraft:skeleton": { traits: [ashen, swift, bulwark] }
+  "minecraft:stray": { traits: [ashen, swift, bulwark] }
+  "minecraft:bogged": { traits: [ashen, swift, bulwark] }
+  "minecraft:spider": { traits: [ravenous, swift] }
+  "minecraft:witch": { health: 1.5, traits: [swift, bulwark] }
+  "minecraft:enderman": { damage: 1.2, traits: [ravenous, bulwark] }

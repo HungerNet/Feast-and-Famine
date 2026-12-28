@@ -1,7 +1,12 @@
 package com.feastandfamine.common.command;
 
+import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.config.Balancing;
+import com.feastandfamine.common.config.ConfigException;
+import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
+import com.feastandfamine.common.config.FafConfig;
+import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.StateDefinition;
 import com.feastandfamine.common.config.Tier;
@@ -9,6 +14,7 @@ import com.feastandfamine.common.config.Units;
 import com.feastandfamine.common.config.WebhookSettings;
 import com.feastandfamine.common.engine.Evaluation;
 import com.feastandfamine.common.engine.WorldEngine;
+import com.feastandfamine.common.hardship.Hardship;
 import com.feastandfamine.common.message.FafMessage;
 import com.feastandfamine.common.persistence.PersistedState;
 import com.feastandfamine.common.player.PlayerSetting;
@@ -21,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * {@code /feastandfamine} ({@code /faf}) on every loader: the platform passes the arguments
@@ -46,11 +53,19 @@ public final class FafCommandHandler {
             new Usage("/faf state next clear", "state-next", "cancel the pending change"),
             new Usage("/faf settings <setting> [true|false]", "settings", "your join messages, actionbar and boss bar"),
             new Usage("/faf info", "info", "what the current state does to hunger"),
+            new Usage("/faf bounties [claim]", "bounties", "your bounties; claim: rewards that did not fit"),
+            new Usage("/faf champion [query]", "champion", "this Blight's champion: who, when and where"),
+            new Usage("/faf champion set <champion|none>", "champion", "choose this Blight's champion"),
+            new Usage("/faf champion roll", "champion", "draw this Blight's champion again"),
+            new Usage("/faf champion spawn <champion> [player]", "champion", "call one now, in any state"),
+            new Usage("/faf champion weapon <champion> [player]", "champion", "give its weapon"),
+            new Usage("/faf surge [query|start|stop]", "surge", "the Blight Surge"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
-            new Usage("/faf debug [evaluate|webhook]", "debug", "internals; evaluate now; test webhook"));
+            new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
+            new Usage("/faf debug [evaluate|webhook|hardship]", "debug", "internals; evaluate now; test webhook; hardship"));
 
     /** Everything the handler needs from the running mod. */
-    public record Context(WorldEngine engine, WebhookPublisher webhooks, PlayerSettings players, String modVersion) {}
+    public record Context(WorldEngine engine, WebhookPublisher webhooks, PlayerSettings players, Hardship hardship, String modVersion) {}
 
     private FafCommandHandler() {}
 
@@ -73,8 +88,20 @@ public final class FafCommandHandler {
                 case "info" -> {
                     if (permitted(ctx, sender, "info", "Info", out)) info(ctx, out);
                 }
+                case "bounties" -> {
+                    if (permitted(ctx, sender, "bounties", "Bounties", out)) bounties(ctx, sender, args, out);
+                }
+                case "champion" -> {
+                    if (permitted(ctx, sender, "champion", "Champion", out)) champion(ctx, sender, args, out);
+                }
+                case "surge" -> {
+                    if (permitted(ctx, sender, "surge", "Blight Surge", out)) surge(ctx, sender, args, out);
+                }
                 case "reload" -> {
                     if (permitted(ctx, sender, "reload", "Reload", out)) reload(ctx, out);
+                }
+                case "balance" -> {
+                    if (permitted(ctx, sender, "debug", "Balancing", out)) balance(ctx, sender, args, out);
                 }
                 case "debug" -> {
                     if (permitted(ctx, sender, "debug", "Debug", out)) debug(ctx, sender, args, out);
@@ -109,7 +136,7 @@ public final class FafCommandHandler {
 
     /**
      * Completions for the last of {@code args} (Bukkit's convention: it may be empty). Offers only
-     * what the sender may run. Fabric completes through Brigadier with the same lists.
+     * what the sender may run. Null: names of online players. Fabric completes through Brigadier with the same lists.
      */
     public static List<String> complete(Context ctx, CommandSender sender, String... args) {
         if (args.length == 0) return List.of();
@@ -123,9 +150,10 @@ public final class FafCommandHandler {
             case 1 -> {
                 options.add("help");
                 if (query || set || next) options.add("state");
-                for (String node : List.of("settings", "info", "reload", "debug")) {
+                for (String node : List.of("settings", "info", "bounties", "champion", "surge", "reload", "debug")) {
                     if (allowed(ctx.engine(), sender, node)) options.add(node);
                 }
+                if (allowed(ctx.engine(), sender, "debug")) options.add("balance");
             }
             case 2 -> {
                 if (sub.equals("state")) {
@@ -135,22 +163,43 @@ public final class FafCommandHandler {
                 } else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) {
                     options.addAll(PlayerSetting.keys());
                 } else if (sub.equals("debug") && allowed(ctx.engine(), sender, "debug")) {
-                    options.addAll(List.of("evaluate", "webhook"));
+                    options.addAll(List.of("evaluate", "webhook", "hardship"));
+                } else if (sub.equals("bounties") && allowed(ctx.engine(), sender, "bounties")) {
+                    options.add("claim");
+                } else if (sub.equals("champion") && allowed(ctx.engine(), sender, "champion")) {
+                    options.addAll(CHAMPION_COMMANDS);
+                } else if (sub.equals("surge") && allowed(ctx.engine(), sender, "surge")) {
+                    options.addAll(SURGE_COMMANDS);
+                } else if (sub.equals("balance") && allowed(ctx.engine(), sender, "debug")) {
+                    options.add("check");
                 }
             }
             case 3 -> {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(WorldState.ids());
                 else if (sub.equals("state") && second.equals("next") && next) options.addAll(List.of("query", "set", "roll", "clear"));
                 else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) options.addAll(List.of("true", "false"));
+                else if (sub.equals("champion") && allowed(ctx.engine(), sender, "champion")) options.addAll(championIds(ctx, second));
             }
             case 4 -> {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(tierIds(args[2]));
                 else if (sub.equals("state") && second.equals("next") && third.equals("set") && next) options.addAll(WorldState.ids());
+                else if (sub.equals("champion") && (second.equals("spawn") || second.equals("weapon")) && allowed(ctx.engine(), sender, "champion")) return null;
             }
             default -> { }
         }
         String typed = lower(args[args.length - 1]);
         return options.stream().filter(o -> o.startsWith(typed)).toList();
+    }
+
+    public static final List<String> CHAMPION_COMMANDS = List.of("query", "set", "roll", "spawn", "weapon");
+    public static final List<String> SURGE_COMMANDS = List.of("query", "start", "stop");
+
+    /** What can follow {@code /faf champion <command>}. */
+    public static List<String> championIds(Context ctx, String command) {
+        if (ctx.hardship() == null) return List.of();
+        List<String> out = new ArrayList<>(command.equals("set") || command.equals("spawn") || command.equals("weapon") ? ctx.hardship().championIds() : List.of());
+        if (command.equals("set")) out.add("none");
+        return out;
     }
 
     /** The tier ids of a state typed by an admin: three for Balance and Plenty, none otherwise. */
@@ -307,6 +356,86 @@ public final class FafCommandHandler {
         return FafMessage.detail(s.label(), (value ? "on" : "off") + (chosen ? "" : " (server default)"));
     }
 
+    // --- hardship -------------------------------------------------------------------------------
+
+    private static void bounties(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        out.add(FafMessage.header("Bounties of the Blight"));
+        if (sender.playerId() == null) {
+            out.add(FafMessage.error("Only players have bounties"));
+            return;
+        }
+        if (args.length > 1) {
+            if (!lower(args[1]).equals("claim")) {
+                out.add(FafMessage.error("Unknown bounties command: " + args[1]));
+                return;
+            }
+            int waiting = ctx.hardship().claim(sender.playerId());
+            out.add(waiting == 0 ? FafMessage.info("Nothing is waiting for you")
+                    : FafMessage.success(waiting + " reward(s) waiting; you receive what fits into your inventory"));
+            return;
+        }
+        List<Hardship.BountyLine> lines = ctx.hardship().bounties(sender.playerId());
+        if (lines.isEmpty()) out.add(FafMessage.info("There are no bounties"));
+        for (Hardship.BountyLine b : lines) {
+            out.add(FafMessage.detail(b.name(), b.description() + (b.done() ? " · done" : " · " + b.progress() + "/" + b.count())
+                    + " · " + String.join(", ", b.rewards())));
+        }
+        int waiting = ctx.hardship().unclaimed(sender.playerId());
+        if (waiting > 0) out.add(FafMessage.usage("/faf bounties claim", waiting + " reward(s) did not fit into your inventory"));
+    }
+
+    private static void champion(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        Hardship h = ctx.hardship();
+        out.add(FafMessage.header("Champion"));
+        String sub = args.length > 1 ? lower(args[1]) : "query";
+        if (List.of("set", "spawn", "weapon").contains(sub) && args.length < 3) {
+            out.add(FafMessage.error("Missing <champion>"));
+            out.add(FafMessage.info("Champions: " + String.join(", ", championIds(ctx, sub))));
+            return;
+        }
+        switch (sub) {
+            case "query" -> h.championStatus().forEach(line -> out.add(FafMessage.info(line)));
+            case "set" -> hardshipResult(h.setChampion(lower(args[2])), out);
+            case "roll" -> hardshipResult(h.rollChampion(), out);
+            case "spawn", "weapon" -> {
+                UUID player = sender.playerId();
+                String name = sender.name();
+                if (args.length > 3) {
+                    player = sender.findPlayer(args[3]);
+                    name = args[3];
+                    if (player == null) {
+                        out.add(FafMessage.error("No player " + args[3] + " is online"));
+                        return;
+                    }
+                }
+                if (sub.equals("spawn")) hardshipResult(h.summon(lower(args[2]), player), out);
+                else if (player == null) out.add(FafMessage.error("Name a player"));
+                else hardshipResult(h.giveWeapon(lower(args[2]), player, name), out);
+            }
+            default -> {
+                out.add(FafMessage.error("Unknown champion command: " + args[1]));
+                usage(ctx, sender, out, "/faf champion");
+            }
+        }
+    }
+
+    private static void surge(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        out.add(FafMessage.header("Blight Surge"));
+        switch (args.length > 1 ? lower(args[1]) : "query") {
+            case "query" -> out.add(FafMessage.info(ctx.hardship().surgeStatus()));
+            case "start" -> hardshipResult(ctx.hardship().startSurge(), out);
+            case "stop" -> hardshipResult(ctx.hardship().stopSurge(), out);
+            default -> {
+                out.add(FafMessage.error("Unknown surge command: " + args[1]));
+                usage(ctx, sender, out, "/faf surge");
+            }
+        }
+    }
+
+    private static void hardshipResult(Hardship.Result r, List<FafMessage> out) {
+        out.add(r.ok() ? FafMessage.success(r.message()) : FafMessage.error(r.message()));
+    }
+
     // --- info / reload / debug -----------------------------------------------------------------
 
     private static void info(Context ctx, List<FafMessage> out) {
@@ -329,6 +458,7 @@ public final class FafCommandHandler {
             for (Effects.PotionEffect p : e.potionEffects()) potions.add(p.effect() + " " + (p.amplifier() + 1));
             out.add(FafMessage.detail("Effects", String.join(", ", potions)));
         }
+        if (ctx.hardship() != null && !ctx.hardship().danger().isEmpty()) out.add(FafMessage.detail("Expect", ctx.hardship().danger()));
     }
 
     private static void reload(Context ctx, List<FafMessage> out) {
@@ -337,6 +467,64 @@ public final class FafCommandHandler {
         if (result.ok()) out.add(FafMessage.success("Configuration reloaded from " + ctx.engine().configDir().getFileName()));
         else out.add(FafMessage.error("Reload failed; the previous configuration is still active"));
         for (String m : result.messages()) out.add(result.ok() ? FafMessage.warning(m) : FafMessage.error(m));
+    }
+
+    /** {@code /faf balance}: what the active balancing means; {@code check}: the folder on disk, without applying it. */
+    private static void balance(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        String sub = args.length > 1 ? lower(args[1]) : "";
+        FafConfig config = ctx.engine().config();
+        if (sub.equals("check")) {
+            out.add(FafMessage.header("Balancing on disk"));
+            try {
+                config = ConfigLoader.load(ctx.engine().configDir());
+            } catch (ConfigException e) {
+                out.add(FafMessage.error("These files would be refused by /faf reload"));
+                for (String problem : e.problems()) out.add(FafMessage.error(problem));
+                return;
+            }
+            for (String warning : config.warnings()) out.add(FafMessage.warning(warning));
+        } else if (sub.isEmpty()) {
+            out.add(FafMessage.header("Balancing"));
+        } else {
+            out.add(FafMessage.header("Balancing"));
+            out.add(FafMessage.error("Unknown balance command: " + args[1]));
+            usage(ctx, sender, out, "/faf balance");
+            return;
+        }
+        WorldForecast forecast = config.forecast();
+        for (WorldState s : WorldState.values()) {
+            WorldForecast.StateForecast f = forecast.states().get(s);
+            if (forecast.endless().contains(s)) {
+                out.add(FafMessage.detail(config.displayName(s), "never ends on its own"));
+                continue;
+            }
+            String text = "about " + Units.describeSeconds(f.visitSeconds()) + " per visit";
+            if (forecast.endless().isEmpty()) {
+                text += ", " + percent(f.timeShare()) + " of the time, " + num(f.visitsPerDay()) + " visits a day";
+            }
+            if (f.tierShares() != null) {
+                Balancing.TierAges ages = config.balancing(s).tiers();
+                text += "; older at " + Units.describeSeconds(ages.tier2Seconds()) + " and " + Units.describeSeconds(ages.tier3Seconds())
+                        + " (" + percent(f.tierShares()[0]) + " / " + percent(f.tierShares()[1]) + " / " + percent(f.tierShares()[2]) + ")";
+            }
+            out.add(FafMessage.detail(config.displayName(s), text));
+        }
+        if (forecast.endless().isEmpty()) {
+            out.add(FafMessage.detail(config.displayName(WorldState.BLIGHT), num(forecast.blightsPerDay()) + " a day; "
+                    + percent(forecast.famineToBlight()) + " of famines get that far"));
+            HardshipConfig.Hardship h = config.hardship().hardship();
+            if (h.enabled() && h.champion().enabled()) {
+                out.add(FafMessage.detail("Champions", num(forecast.blightsPerDay() * h.champion().chance()) + " a day, at most one per Blight"));
+            }
+        }
+        out.add(FafMessage.info("Long-run averages in active server time, not a prediction. " + (config.balancingFromTargets()
+                ? "Chances are worked out from the targets in balancing.yaml." : "Chances are used as written in balancing.yaml.")));
+        if (!config.settings().evaluationsEnabled()) out.add(FafMessage.warning("Evaluations are off in settings.yaml, so the world does not change"));
+        if (sub.equals("check")) out.add(FafMessage.info("Nothing was applied. /faf reload applies it."));
+    }
+
+    private static String percent(double share) {
+        return Math.round(share * 100) + "%";
     }
 
     private static void debug(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
@@ -373,6 +561,10 @@ public final class FafCommandHandler {
                 if (queued == 0) out.add(FafMessage.warning("No usable endpoint accepts faf_webhook_test"));
                 else out.add(FafMessage.success("faf_webhook_test queued for " + queued + " endpoint(s); see the server log"));
                 out.add(FafMessage.detail("Last delivery", ctx.webhooks().lastResult()));
+            }
+            case "hardship" -> {
+                out.add(FafMessage.header("Hardship"));
+                for (Map.Entry<String, String> e : ctx.hardship().debug()) out.add(FafMessage.detail(e.getKey(), e.getValue()));
             }
             case "" -> showDebug(ctx, out);
             default -> {

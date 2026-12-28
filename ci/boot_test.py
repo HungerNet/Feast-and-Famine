@@ -178,13 +178,13 @@ def commandBlock(server, command):
     return False
 
 
-def prepare(cfg: Path, template: Path):
+def prepare(cfg: Path, template: Path, receiver_port: int):
     """Copies the shipped folder and points its webhook at the local receiver; a short warning delay."""
     shutil.copytree(template, cfg)
     webhooks = cfg / "webhooks.yaml"
     text = webhooks.read_text(encoding="utf-8")
     on = text.replace("enabled: false", "enabled: true", 1) \
-        .replace('"http://127.0.0.1:8000/webhook"', '"http://127.0.0.1:18765/webhook"', 1) \
+        .replace('"http://127.0.0.1:8000/webhook"', f'"http://127.0.0.1:{receiver_port}/webhook"', 1) \
         .replace('token: "CHANGE_ME"', 'token: "cross-secret"', 1)
     check(on != text and "enabled: true" in on, "webhooks.yaml prepared with the local receiver")
     webhooks.write_text(on, encoding="utf-8")
@@ -323,11 +323,19 @@ def playerChecks(server, cfg: Path, port: int, spec: dict):
 
 
 def quickBalancing(cfg: Path, originals: dict):
-    """Every state reconsiders each second (balancing.yaml; chances and splits unchanged)."""
+    """Every state reconsiders each second. Written as exact chances, the form every file had up to 1.0-dev.8."""
     f = cfg / "balancing.yaml"
     originals[f] = f.read_text(encoding="utf-8")
-    text, count = re.subn(r"(?m)^(\s+)evaluation: .*$", r"\1evaluation: 1s", originals[f])
-    check(count == len(STATES), f"balancing.yaml prepared with 1s evaluations ({count} states)")
+    tiers = "  tiers: { tier_2: 31m, tier_3: 1h 12m }\n"
+    worse = {"balance": "plenty", "famine_1": "famine_2", "famine_2": "famine_3", "famine_3": "blight"}
+    text = ""
+    for state in STATES:
+        text += f"{state}:\n  evaluation: 1s\n  change: {{ start: 9.5%, rise: 2.4%, max: 23.8% }}\n"
+        if state in worse:
+            back = "famine_1" if state == "balance" else "balance"
+            text += f"  to: {{ {back}: 50%, {worse[state]}: 50% }}\n"
+        if state in ("plenty", "balance"):
+            text += tiers
     f.write_text(text, encoding="utf-8")
 
 
@@ -345,6 +353,7 @@ def main():
     p.add_argument("--fooddata", default="net.minecraft.world.food.FoodData")
     p.add_argument("--functional", action="store_true", help="FoodData has Mojang names at runtime (Fabric 26.x)")
     p.add_argument("--port", type=int, default=25599)
+    p.add_argument("--receiver-port", type=int, default=18765, help="where the webhooks go (give each parallel run its own)")
     a = p.parse_args()
 
     work = a.workdir.resolve()
@@ -368,11 +377,11 @@ def main():
 
     cfg = work / ("config" if fabric else "plugins") / "FeastAndFamine"
     cfg.parent.mkdir(parents=True, exist_ok=True)
-    prepare(cfg, a.config)
+    prepare(cfg, a.config, a.receiver_port)
 
     receiver = None
     if a.receiver_python:
-        receiver = subprocess.Popen([a.receiver_python, str(a.receiver)], stdout=subprocess.PIPE,
+        receiver = subprocess.Popen([a.receiver_python, str(a.receiver), str(a.receiver_port)], stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         print("receiver:", receiver.stdout.readline().strip(), flush=True)
 
@@ -381,6 +390,10 @@ def main():
     vanilla = work / "vanilla" / "server.jar"
     vanilla.parent.mkdir()
     download(vanillaJarUrl(a.minecraft), vanilla)
+    if fabric:   # its launcher asks launchermeta.mojang.com otherwise
+        seeded = work / ".fabric" / "server" / f"{a.minecraft}-server.jar"
+        seeded.parent.mkdir(parents=True)
+        shutil.copy(vanilla, seeded)
     spec = protocol(vanilla, a.java, work / "vanilla" / "reports")
     print(f"protocol {spec['version']}", flush=True)
 
@@ -433,12 +446,13 @@ def main():
         check(True, "`/faf state set <state> <tier>` moves the tier (the bot posts it): " + tail(line))
         _, out = s.run("faf state query", r"Lasted")
         check(any("Plenty" in l and "Waning" in l for l in out), "the query shows the new tier")
-        ages = re.search(r"tiers: \{ tier_2: ([^,]+), tier_3: ([^}]+?) \}",
-                         (cfg / "balancing.yaml").read_text(encoding="utf-8").split("\nplenty:")[1].split("\n\n")[0])
-        tier3 = re.sub(r"(\d+h) 0m", r"\1", ages.group(2)) if ages else "?"
+        _, balance = s.run("faf balance", r"Long-run averages")
+        ages = next((m for m in (re.search(r"Plenty\W+about .*older at (.+?) and (.+?) \(", l) for l in balance) if m), None)
+        check(ages is not None, "`/faf balance` reports what the balancing adds up to")
+        tier3 = ages.group(2) if ages else "?"
         check(any(re.search(rf"Tier\W+tier_2, tier_3 at {re.escape(tier3)} of age", l) for l in out),
               f"the tier follows age: admin tier_2 makes Plenty as old as tier_2 ({ages.group(1) if ages else '?'}), "
-              f"and tier_3 begins at {tier3} from balancing.yaml")
+              f"and tier_3 begins at {tier3}, as `/faf balance` says")
 
         line, out = s.run("faf state set famine_2", r"World state: Plenty -> Famine II")
         check(any("admin override" in l for l in out), "an off-graph set is allowed and called an admin override")
@@ -498,6 +512,8 @@ def main():
         # Live evaluations on real server ticks: one per second.
         originals = {}
         quickBalancing(cfg, originals)
+        _, out = s.run("faf balance check", r"Nothing was applied")
+        check(any("used as written" in l for l in out), "`/faf balance check` reads the files on disk without applying them")
         s.run("faf reload", r"Configuration reloaded")
         check(True, "a valid reload applies the new evaluation timing")
         time.sleep(15)

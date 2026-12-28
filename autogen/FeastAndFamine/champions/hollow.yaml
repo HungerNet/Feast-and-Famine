@@ -1,0 +1,32 @@
+# Feast & Famine champion. All settings are explained in starved.yaml.
+
+enabled: true
+name: "&5The Hollow"
+mob: "minecraft:enderman"
+color: purple
+weight: 1
+health: 100
+damage: 9
+
+abilities:
+  # Level II, because Famine III and Blight already weaken everyone with level I.
+  on_hit_effect: { effect: "minecraft:weakness", level: 2, duration: 4s }
+  blink_strike: { cooldown: 10s, warning: 0.75s, range: 16 }
+  swap_places: { below-health: 50%, warning: 0.5s }
+
+weapon:
+  name: "&5Voidrender"
+  item: "minecraft:netherite_sword"
+  lore:
+    - "&7Torn from The Hollow."
+    - "&8It cuts a little further than it should."
+  enchantments: { sharpness: 6, sweeping_edge: 5, knockback: 2, unbreaking: 5, mending: 1 }
+  reach: 1
+  chance: 50%
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{champion} &7is looking at you. It does not matter whether you look back."
+  sound: { id: "minecraft:entity.enderman.stare", pitch: 0.5 }
+defeat: "{prefix}{champion} &7is only a silence now. &8({player})"
+leave: "{prefix}{champion} &7is somewhere else."

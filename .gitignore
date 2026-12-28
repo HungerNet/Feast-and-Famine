@@ -15,11 +15,10 @@ bin/
 run/
 *.log
 
-# Python (generator/)
+# Python (ci/)
 __pycache__/
 *.pyc
 .venv/
-generator/.packages/
 
 # Boot test (ci/boot_test.py)
 boot-server/

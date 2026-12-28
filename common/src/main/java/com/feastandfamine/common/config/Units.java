@@ -6,8 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The value grammar shared by the runtime and the generator ({@code generator/fafgen/model.py}
- * implements the same rules). Units are always written out so a file reads unambiguously:
+ * The value grammar of the configuration files. Units are always written out so a file reads unambiguously:
  *
  * <ul>
  *   <li>Durations: one or more {@code <number><unit>} parts, units {@code d h m s}:

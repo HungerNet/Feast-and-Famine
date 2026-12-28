@@ -38,7 +38,7 @@ class FafCommandHandlerTest {
         engine = w.started(1);
         players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
         players.load();
-        ctx = new FafCommandHandler.Context(engine, null, players, "1.0-test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, "1.0-test");
     }
 
     List<FafMessage> run(CommandSender sender, String... args) {
@@ -241,6 +241,29 @@ class FafCommandHandlerTest {
         assertTrue(text(run(CONSOLE, "debug", "webhook")).contains("disabled"));
     }
 
+    @Test
+    void balanceReportsAveragesAndCheckAppliesNothing() throws Exception {
+        assertTrue(text(run(PLAYER, "balance")).contains("You do not have permission"));
+        String active = text(run(CONSOLE, "balance"));
+        assertTrue(active.contains("Balance: about 6s per visit; older at 3s and 6s"), active);
+        assertTrue(active.contains("Blight: never ends on its own"), active);
+        assertTrue(active.contains("used as written"), active);
+
+        java.nio.file.Path file = engine.configDir().resolve("balancing.yaml");
+        java.nio.file.Files.writeString(file, BalanceSolverTest.shipped());
+        String check = text(run(CONSOLE, "balance", "check"));
+        assertTrue(check.contains("Balance: about 2h 59m per visit") || check.contains("Balance: about 3h"), check);
+        assertTrue(check.contains("older at 1h 4m and 2h 33m (33% / 33% / 33%)"), check);
+        assertTrue(check.contains("Blight: 1 a day; 37% of famines get that far"), check);
+        assertTrue(check.contains("Nothing was applied"), check);
+        assertTrue(text(run(CONSOLE, "balance")).contains("used as written"), "the active balancing is unchanged");
+
+        java.nio.file.Files.writeString(file, BalanceSolverTest.shipped().replace("memory: 2 }", "memory: 99 }"));
+        assertTrue(text(run(CONSOLE, "balance", "check")).contains("states.blight.memory"));
+        assertTrue(hasError(run(CONSOLE, "balance", "explode")));
+        assertEquals(List.of("check"), FafCommandHandler.complete(ctx, CONSOLE, "balance", ""));
+    }
+
     // --- numbers, permissions, completion ----------------------------------------------------------
 
     @Test
@@ -248,7 +271,7 @@ class FafCommandHandlerTest {
         TestWorld w = new TestWorld(root.resolve("numbers")).quick();
         w.write("states/balance.yaml", TestWorld.QUICK_BALANCE + "effects: { exhaustion-multiplier: 1.001, nutrition-multiplier: 10, saturation-multiplier: 0.5 }\n");
         engine = w.started(1);
-        ctx = new FafCommandHandler.Context(engine, null, players, "test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, "test");
         String out = text(run(PLAYER, "info"));
         assertTrue(out.contains("Exhaustion: x1\n"), out);
         assertTrue(out.contains("Nutrition: x10\n"), out);
@@ -270,7 +293,7 @@ class FafCommandHandlerTest {
 
     @Test
     void completionOffersOnlyWhatTheSenderMayRun() {
-        assertEquals(List.of("help", "state", "settings", "info"), FafCommandHandler.complete(ctx, PLAYER, ""));
+        assertEquals(List.of("help", "state", "settings", "info", "bounties"), FafCommandHandler.complete(ctx, PLAYER, ""));
         assertEquals(List.of("query"), FafCommandHandler.complete(ctx, PLAYER, "state", ""));
         assertEquals(List.of(), FafCommandHandler.complete(ctx, PLAYER, "state", "set", ""));
         assertEquals(List.of("query", "set", "next"), FafCommandHandler.complete(ctx, OP, "state", ""));
@@ -279,7 +302,7 @@ class FafCommandHandlerTest {
         assertEquals(List.of(), FafCommandHandler.complete(ctx, OP, "state", "set", "blight", ""));
         assertEquals(WorldState.ids(), FafCommandHandler.complete(ctx, OP, "state", "next", "set", ""));
         assertEquals(List.of("true", "false"), FafCommandHandler.complete(ctx, PLAYER, "settings", "bossbar", ""));
-        assertEquals(List.of("evaluate", "webhook"), FafCommandHandler.complete(ctx, CONSOLE, "debug", ""));
+        assertEquals(List.of("evaluate", "webhook", "hardship"), FafCommandHandler.complete(ctx, CONSOLE, "debug", ""));
         assertEquals(List.of(), FafCommandHandler.complete(ctx, PLAYER, "debug", ""));
     }
 }

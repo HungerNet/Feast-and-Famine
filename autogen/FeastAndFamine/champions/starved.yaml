@@ -1,0 +1,67 @@
+# Feast & Famine champion. Every file in this folder is one champion; the file's name is its id.
+# To add your own, copy a file, rename it (lowercase letters, digits and _) and run /faf reload.
+# To remove a shipped one, set enabled: false (a deleted file comes back at the next start).
+#
+# A Blight brings at most one champion; how often is set in hardship.yaml. More files do not mean
+# more champions, only a larger choice.
+#
+#   mob               any mob id this Minecraft version has
+#   color             of its outline and boss bar: red, blue, green, yellow, purple, pink or white
+#   weight            how often this one is chosen, relative to the others
+#   health            for one player; +30% per further player nearby
+#   damage            in melee; ranged-damage: with projectiles (default: the same)
+#   speed             multiplier · knockback-resistance: 0 to 1 · scale: size
+#   totems            Totems of Undying it uses up before it can die (default 1), so one lucky hit
+#                     never ends the fight. They are held in the offhand.
+#   follow-range      blocks from which it hunts players (default 64)
+#   equipment         mainhand, offhand, head, chest, legs, feet. Never dropped.
+#   weapon            its unique item, with a chance (or one per state)
+#
+# Abilities (all settings are optional, except effect):
+#   on_hit_effect     { effect, level, duration }
+#   devour            { food-at-most, heals }                      heals from hitting hungry players
+#   leap              { cooldown, warning, min-range, max-range }
+#   volley            { cooldown, warning, arrows, spread, range }
+#   backstep          { cooldown, range }
+#   blink_strike      { cooldown, warning, range }                 appears behind its target
+#   swap_places       { below-health, warning, range }             once per fight
+#   pull              { cooldown, warning, duration, range, strength, burst, in-water }
+#   dash              { cooldown, warning, range, strength, in-water }
+#   updraft           { cooldown, warning, height, range }         throws players up
+#   curse             { effect, level, duration, cooldown, warning, range }
+#   invisibility      { duration, cooldown }
+#   decoys            { count, swap-every, cooldown }
+#
+# phases: a list of { below: 66%, message, abilities } adds abilities as its health falls
+# (see mirage.yaml). Messages can use {champion}, {weapon} and {player}.
+
+enabled: true
+name: "&cThe Starved"
+mob: "minecraft:zombie"
+color: red
+weight: 1
+health: 80
+damage: 7
+speed: 1.15
+equipment: { head: { item: "minecraft:leather_helmet" } }   # against daylight
+
+abilities:
+  on_hit_effect: { effect: "minecraft:hunger", level: 2, duration: 8s }
+  leap: { cooldown: 8s, warning: 0.5s, min-range: 5, max-range: 12 }
+  devour: { food-at-most: 6, heals: 6 }
+
+weapon:
+  name: "&6Famine's Fang"
+  item: "minecraft:netherite_sword"
+  lore:
+    - "&7Carried by The Starved."
+    - "&8It was never full either."
+  enchantments: { sharpness: 7, looting: 4, unbreaking: 5, mending: 1 }
+  chance: 50%
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{champion} &7has smelled food."
+  sound: { id: "minecraft:entity.zombie_villager.ambient", pitch: 0.5 }
+defeat: "{prefix}{champion} &7hungers no more. &8({player})"
+leave: "{prefix}{champion} &7wanders off."
