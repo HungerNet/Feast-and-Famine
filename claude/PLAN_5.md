@@ -3,6 +3,18 @@
 Status: **approved (revision 2), in progress.** Implementation started on 28 December 2026; the changelog says what is
 done so far.
 
+**Changed by the owner during implementation (this overrides everything below):**
+
+* A champion belongs to a Blight, not to a player: at most one per Blight, with a chance (75%), at the world spawn, with
+  a "get ready" message a configurable time before. The per-player clock, surge-only champions and `appears:` are gone.
+  The Mirage is in the same draw with twice the weight.
+* One Blight a day by default.
+* Every champion has its own color (outline and boss bar) and a Totem of Undying. The limit of a fifth of its health per
+  hit stays as well.
+* `/faf champion query|set|roll` (and `spawn`, `weapon`).
+* Blighted Creatures hunt from 64 blocks away.
+* It is midnight for as long as a Blight lasts, with an eased transition there and to morning afterwards.
+
 **Changed in revision 2**, from the owner's answers: the Mirage is about twice as common; golden apples are set to 10%; a
 fifth champion based on the Breeze (4.2, 4.4); adding mobs and champions needs only a config file (2.1); the
 generator moves into the server (2.2); the bot update is part of this work (1.4); the anvil guard and Weakness II are confirmed.

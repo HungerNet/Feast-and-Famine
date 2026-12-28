@@ -6,6 +6,7 @@ import com.feastandfamine.common.config.ConfigException;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
+import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.StateDefinition;
 import com.feastandfamine.common.config.Tier;
@@ -511,6 +512,10 @@ public final class FafCommandHandler {
         if (forecast.endless().isEmpty()) {
             out.add(FafMessage.detail(config.displayName(WorldState.BLIGHT), num(forecast.blightsPerDay()) + " a day; "
                     + percent(forecast.famineToBlight()) + " of famines get that far"));
+            HardshipConfig.Hardship h = config.hardship().hardship();
+            if (h.enabled() && h.champion().enabled()) {
+                out.add(FafMessage.detail("Champions", num(forecast.blightsPerDay() * h.champion().chance()) + " a day, at most one per Blight"));
+            }
         }
         out.add(FafMessage.info("Long-run averages in active server time, not a prediction. " + (config.balancingFromTargets()
                 ? "Chances are worked out from the targets in balancing.yaml." : "Chances are used as written in balancing.yaml.")));

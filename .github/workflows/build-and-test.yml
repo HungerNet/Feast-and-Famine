@@ -139,12 +139,22 @@ jobs:
             --jar "$(find jar -name 'FeastAndFamine-*.jar' -print -quit)" --java "$JAVA" \
             --workdir boot-server --config autogen/FeastAndFamine "${EXTRA_ARGS[@]}"
 
+      - name: Hardship with a real player
+        run: |
+          JAVA="$JAVA_HOME_25_X64/bin/java"
+          if [[ "${{ matrix.minecraft }}" == 1.21.* ]]; then JAVA="$JAVA_HOME_21_X64/bin/java"; fi
+          python3 ci/hardship_test.py --loader "${{ matrix.server }}" --minecraft "${{ matrix.minecraft }}" \
+            --jar "$(find jar -name 'FeastAndFamine-*.jar' -print -quit)" --java "$JAVA" \
+            --workdir hardship-server --config autogen/FeastAndFamine
+
       - name: Server console
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: console-${{ matrix.server }}-${{ matrix.minecraft }}
-          path: boot-server/console.log
+          path: |
+            boot-server/console.log
+            hardship-server/console.log
 
   publish:
     name: Publish GitHub Release

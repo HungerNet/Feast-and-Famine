@@ -11,10 +11,13 @@ Chances and waits are shortened in a copy of the shipped configuration. Folia ha
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import boot_test as bt
@@ -61,6 +64,28 @@ def configure(cfg: Path):
     (cfg / "champions" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
 
 
+def receiver(path: Path):
+    """Keeps every webhook, one JSON body per line; returns the port and the list of bodies."""
+    bodies = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            bodies.append(body)
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(body) + "\n")
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_port, bodies
+
+
 def daytime(s):
     """The time of day; the command's spelling differs per version."""
     for command in ("time query daytime", "time query day", "time query minecraft:overworld"):
@@ -97,6 +122,9 @@ def main():
     cfg.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(a.config, cfg)
     configure(cfg)
+    port, webhooks = receiver(work / "webhooks.jsonl")
+    edit(cfg / "webhooks.yaml", (r"^(\s*)enabled: false", r"\1enabled: true"), (r"http://127\.0\.0\.1:8000/webhook", f"http://127.0.0.1:{port}/webhook"),
+         ("CHANGE_ME", "test"))
     vanilla = work / "vanilla" / "server.jar"
     vanilla.parent.mkdir()
     download(vanillaJarUrl(a.minecraft), vanilla)
@@ -320,6 +348,20 @@ def main():
         if c:
             c.close()
         s.stop()
+    sent = {}
+    for w in webhooks:
+        sent.setdefault(w["event"], w)
+    wanted = {"faf_champion_warning", "faf_champion_appeared", "faf_surge_started", "faf_surge_ended"}
+    if not folia:
+        wanted |= {"faf_champion_defeated", "faf_bounty_completed"}
+    check(wanted <= set(sent), f"webhooks were sent for everything {sorted(wanted - set(sent))}")
+    # The champion that was rolled first may have been announced as well.
+    gale = next((w for w in webhooks if w["event"] == "faf_champion_warning" and w["champion"]["id"] == "barren_gale"), {})
+    check(gale.get("champion") == {"id": "barren_gale", "name": "The Barren Gale", "color": "yellow"} and 0 < gale.get("seconds_left", 0) <= 4,
+          f"the warning says who comes, and when ({gale.get('champion')}, {gale.get('seconds_left')} s)")
+    if not folia:
+        down = sent.get("faf_champion_defeated", {})
+        check(down.get("players") == ["FafTester"] and down.get("weapon") == "Windfall", f"the defeat names the players and the weapon ({down.get('players')}, {down.get('weapon')})")
     console = (work / "console.log").read_text(encoding="utf-8").splitlines()
     errors = [l for l in console if re.search(r"Exception|/ERROR\]|ERROR\]", l) and "WEBHOOK" not in l.upper()
               and not re.search(r"minecraftservices|authlib|yggdrasil|Yggdrasil", l)]   # CI may not reach Mojang

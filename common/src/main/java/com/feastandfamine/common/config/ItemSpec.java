@@ -16,7 +16,7 @@ import java.util.random.RandomGenerator;
  * @param minLevels    random enchanting as at a table with this many levels; 0 for none
  * @param maxLevels    at most this many levels
  * @param worn         true: some of its durability is used up
- * @param reach        extra attack and interaction reach in blocks
+ * @param reach        extra attack reach in blocks
  * @param marker       identifies one of the mod's unique items ({@code champion:starved}), or ""
  */
 public record ItemSpec(String id, int minCount, int maxCount, String name, List<String> lore, Map<String, Integer> enchantments,

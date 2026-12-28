@@ -18,9 +18,12 @@ common/                          loader-independent core (Java 21) + JUnit tests
                WorldDisplay (who sees which message and boss bar), Announcement, BossbarView
   balance/     BalanceSolver (targets to chances), WorldForecast (long-run averages for /faf balance)
   gameplay/    GameplayModifiers (food multipliers), WorldEffects (drain, potion effects)
+  hardship/    Hardship (coordinator), ChampionPlan, ChampionBrain, Ability / Abilities, Roster, SpawnDirector,
+               LootDirector, FarmDamping, Surges, BountyBoard, NightSky. HardshipPlatform, MobBody and Foe are
+               what each loader implements
   runtime/     FafRuntime: all of the above on a running server; each loader creates one
 fabric/src/main/java             shared Fabric sources: lifecycle/food/join mixins, FabricDisplay,
-                                 FabricEffects, Brigadier registration
+                                 FabricEffects, Brigadier registration, FabricHardship (spawns, damage, loot, anvil)
 fabric/mc1_21_1|mc1_21_11|mc26|mc26_4/
                                  one Fabric runtime per Minecraft era: build script,
                                  fabric.mod.json, FabricCompat (the version seam), extra mixins
@@ -29,7 +32,7 @@ fabric/variant.gradle            what the runtimes' build scripts share
 paper/                           Paper / Purpur / Folia plugin; scheduler/ hides Folia's threads
 autogen/FeastAndFamine/          the shipped config folder: bundled into the jar, copied file
                                  by file only when missing
-ci/                              boot_test.py (real servers) and its helpers
+ci/                              boot_test.py and hardship_test.py (real servers) and their helpers
 .github/workflows/               build-and-test.yml: tests, one build, boot tests, release
 ```
 
@@ -175,8 +178,14 @@ python ci/boot_test.py --loader fabric --minecraft 26.4.1 --functional \
 For 1.21.x, use a JDK 21. On Fabric, also pass `--fooddata net.minecraft.class_1702` and omit
 `--functional`. The game is obfuscated at runtime there, so the helper only checks that the mixin applies.
 
-The test accepts the Minecraft EULA in its throwaway server folder. It runs offline-mode,
-bound to 127.0.0.1, on port 25599 (`--port` changes it). The receiver uses port 18765 and exits after its three
+`ci/hardship_test.py` takes the same `--loader`, `--minecraft`, `--jar`, `--java`, `--workdir` and `--config` and needs no
+helper mod. With a real player it checks the champion of a Blight (set, query, roll, warning, arrival, color, totem,
+damage limit, loot), midnight and morning, Blighted Creatures, surges, unique weapons, golden apples, spawners, a champion
+that is only a file, and a restart while a champion is there. Folia lacks `/data`, `/team` and `/damage`, so less is
+checked there. Not covered by any test: anvils, and how the fights feel.
+
+Both tests accept the Minecraft EULA in their throwaway server folders. They run offline-mode,
+bound to 127.0.0.1, on ports 25599 and 25598 (`--port` changes it). The receiver uses port 18765 and exits after its three
 embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
@@ -188,7 +197,7 @@ description, as in HungerBridge.
 
 * `:common:test`;
 * one build of the universal jar;
-* a boot test of that jar on every server and version in the table in the README.
+* a boot test and a hardship test of that jar on every server and version in the table in the README.
 
 If everything passes on `main` and `run: true`, it publishes a GitHub release `v<version>` with
 the jar and the description. A version that is already released is never replaced, so bump the
