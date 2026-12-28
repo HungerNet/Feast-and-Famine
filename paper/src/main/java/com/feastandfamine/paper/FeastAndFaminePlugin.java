@@ -6,6 +6,7 @@ import com.feastandfamine.common.Logger;
 import com.feastandfamine.common.display.WorldDisplay;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.gameplay.WorldEffects;
+import com.feastandfamine.common.hardship.HardshipPlatform;
 import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.runtime.FafRuntime;
 import com.feastandfamine.paper.scheduler.PlatformScheduler;
@@ -36,7 +37,8 @@ public final class FeastAndFaminePlugin extends JavaPlugin {
         Logger logger = new FafLogger(false, () -> runtime != null && runtime.debug());
         PlatformScheduler scheduler = PlatformScheduler.create(this);
 
-        runtime = new FafRuntime(getDataFolder().toPath(), stateDir(), new Platform(scheduler, logger), logger);
+        PaperHardship hardship = new PaperHardship(this, scheduler, logger);
+        runtime = new FafRuntime(getDataFolder().toPath(), stateDir(), new Platform(scheduler, logger, hardship), logger);
         runtime.start();
 
         PluginCommand command = getCommand(CommandConstants.ROOT);
@@ -46,6 +48,9 @@ public final class FeastAndFaminePlugin extends JavaPlugin {
             command.setTabCompleter(executor);
         }
         getServer().getPluginManager().registerEvents(new FoodListener(scheduler), this);
+        HardshipListener events = new HardshipListener(runtime.hardship(), hardship);
+        getServer().getPluginManager().registerEvents(events, this);
+        if (!hardship.folia()) getServer().getWorlds().forEach(w -> w.getEntities().forEach(events::loaded)); // on Folia none are loaded yet
         getServer().getPluginManager().registerEvents(new Listener() {
             @EventHandler
             public void onJoin(PlayerJoinEvent event) {
@@ -78,8 +83,10 @@ public final class FeastAndFaminePlugin extends JavaPlugin {
 
         private final PlatformScheduler scheduler;
         private final Logger logger;
+        private final PaperHardship hardship;
 
-        Platform(PlatformScheduler scheduler, Logger logger) {
+        Platform(PlatformScheduler scheduler, Logger logger, PaperHardship hardship) {
+            this.hardship = hardship;
             this.scheduler = scheduler;
             this.logger = logger;
         }
@@ -94,5 +101,6 @@ public final class FeastAndFaminePlugin extends JavaPlugin {
         @Override public WorldEffects<?> effects(WorldEngine engine) {
             return new PaperEffects(scheduler, engine, logger);
         }
+        @Override public HardshipPlatform hardship() { return hardship; }
     }
 }
