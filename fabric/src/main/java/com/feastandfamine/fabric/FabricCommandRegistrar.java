@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  * /faf state set &lt;state&gt; [tier]
  * /faf state next [query] | set &lt;state&gt; | roll | clear
  * /faf settings [&lt;setting&gt; [true|false]]
- * /faf info | reload | debug [evaluate|webhook]
+ * /faf info | reload | balance [check] | debug [evaluate|webhook]
  * </pre>
  */
 final class FabricCommandRegistrar {
@@ -72,6 +72,8 @@ final class FabricCommandRegistrar {
 
         root.then(FabricCompat.require(literal("info", runtime, "info"), level(runtime, "info")));
         root.then(FabricCompat.require(literal("reload", runtime, "reload"), level(runtime, "reload")));
+        root.then(FabricCompat.require(literal("balance", runtime, "balance"), level(runtime, "debug"))
+                .then(literal("check", runtime, "balance", "check")));
         root.then(FabricCompat.require(literal("debug", runtime, "debug"), level(runtime, "debug"))
                 .then(literal("evaluate", runtime, "debug", "evaluate"))
                 .then(literal("webhook", runtime, "debug", "webhook")));

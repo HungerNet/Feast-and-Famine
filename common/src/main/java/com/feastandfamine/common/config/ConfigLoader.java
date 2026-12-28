@@ -1,6 +1,8 @@
 package com.feastandfamine.common.config;
 
 import com.feastandfamine.common.Logger;
+import com.feastandfamine.common.balance.BalanceSolver;
+import com.feastandfamine.common.balance.BalanceTargets;
 import com.feastandfamine.common.state.WorldState;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.error.YAMLException;
@@ -28,7 +30,7 @@ import java.util.regex.Pattern;
  *
  * <pre>
  * settings.yaml          how the mod runs
- * balancing.yaml         how the world moves (written by the generator; editable by hand)
+ * balancing.yaml         how the world moves: what it should feel like, or the exact chances
  * states/&lt;state&gt;.yaml   what each state is: name, colour, effects, boss bar, messages, tiers
  * webhooks.yaml          webhook delivery
  * </pre>
@@ -206,10 +208,21 @@ public final class ConfigLoader {
         Map<?, ?> balancingDoc = map(source.document(BALANCING));
         Map<WorldState, Balancing> balancing = new EnumMap<>(WorldState.class);
         YamlNode balancingRoot = new YamlNode(balancingDoc, "", new FilePrefixedList(BALANCING, problems));
-        unknownKeys(balancingRoot, stateIdSet(), prefixed(BALANCING, warnings));
-        for (WorldState state : WorldState.values()) {
-            Balancing b = balancingDoc.isEmpty() ? Balancing.still(state) : balancing(state, balancingRoot, prefixed(BALANCING, warnings));
-            balancing.put(state, b);
+        boolean solved = isTargets(balancingRoot);
+        if (solved) {
+            int before = problems.size();
+            BalanceTargets targets = targets(balancingRoot, prefixed(BALANCING, warnings));
+            if (problems.size() == before) {
+                BalanceSolver.Solution solution = BalanceSolver.solve(targets, settings.warningsEnabled() ? settings.warningDelay() : null);
+                balancing.putAll(solution.balancing());
+                prefixed(BALANCING, warnings).addAll(solution.notes());
+            }
+        } else {
+            unknownKeys(balancingRoot, stateIdSet(), prefixed(BALANCING, warnings));
+            for (WorldState state : WorldState.values()) {
+                Balancing b = balancingDoc.isEmpty() ? Balancing.still(state) : balancing(state, balancingRoot, prefixed(BALANCING, warnings));
+                balancing.put(state, b);
+            }
         }
 
         Map<WorldState, StateDefinition> states = new EnumMap<>(WorldState.class);
@@ -222,7 +235,7 @@ public final class ConfigLoader {
         }
 
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return new FafConfig(settings, balancing, states, webhooks, warnings);
+        return new FafConfig(settings, balancing, solved, states, webhooks, warnings);
     }
 
     private static Map<?, ?> map(Object value) {
@@ -337,9 +350,71 @@ public final class ConfigLoader {
 
     // --- balancing.yaml ------------------------------------------------------------------------
 
+    private static final Set<String> TARGET_KEYS = Set.of("states", "balance-to-plenty", "blights-per-day", "worsen-weight", "tier-time");
+
+    /**
+     * {@code balancing.yaml} has two forms. With {@code states:} (or any other target) the owner says
+     * what the world should feel like and the mod works out the chances. With the states at the top
+     * level (every file up to 1.0-dev.8) the chances are used exactly as written.
+     */
+    private static boolean isTargets(YamlNode root) {
+        for (String key : TARGET_KEYS) if (root.has(key)) return true;
+        return false;
+    }
+
+    private static BalanceTargets targets(YamlNode root, List<String> warnings) {
+        for (WorldState s : WorldState.values()) {
+            if (root.has(s.id())) root.problem(s.id(), "belongs under states: (or remove states: and the other targets to write exact chances)");
+        }
+        for (Object key : root.raw().keySet()) {
+            String k = String.valueOf(key);
+            if (!TARGET_KEYS.contains(k) && !stateIdSet().contains(k)) warnings.add(k + " is not a known setting and is ignored");
+        }
+        YamlNode states = root.child("states");
+        unknownKeys(states, stateIdSet(), warnings);
+        Map<WorldState, BalanceTargets.StateTarget> targets = new EnumMap<>(WorldState.class);
+        for (WorldState s : WorldState.values()) {
+            if (!states.has(s.id())) {
+                states.problem(s.id(), "is missing (every state needs average-duration and evaluation)");
+                continue;
+            }
+            YamlNode node = states.child(s.id());
+            for (String exact : List.of("change", "to", "tiers")) {
+                if (node.has(exact)) node.problem(exact, "is worked out from the targets here; to write it yourself, use the exact form (see the README)");
+            }
+            unknownKeys(node, Set.of("average-duration", "evaluation", "memory", "change", "to", "tiers"), warnings);
+            double average = node.duration("average-duration", -1);
+            if (!node.has("average-duration")) node.problem("average-duration", "is required, for example average-duration: 1h 30m");
+            else if (average >= 0 && average < 60) node.problem("average-duration", "must be at least 1m");
+            Timing evaluation = node.timing("evaluation", MIN_EVALUATION_SECONDS);
+            if (!node.has("evaluation")) node.problem("evaluation", "is required, for example evaluation: { min: 15m, typical: 20m, max: 25m }");
+            if (evaluation == null) evaluation = new Timing(1_200, 1_200, 1_200);
+            targets.put(s, new BalanceTargets.StateTarget(average, evaluation, node.decimal("memory", 2.5, 1, 20)));
+        }
+        double plenty = root.has("balance-to-plenty") ? root.chance("balance-to-plenty") : 0.4;
+        double blights = root.decimal("blights-per-day", 0.5, 0, 1_000);
+
+        YamlNode weights = root.child("worsen-weight");
+        Map<WorldState, Double> worsen = new EnumMap<>(WorldState.class);
+        List<String> famines = List.of("famine_1", "famine_2", "famine_3");
+        for (Object key : weights.raw().keySet()) {
+            String k = String.valueOf(key);
+            if (!famines.contains(k)) weights.problem(k, "is not a famine (" + String.join(", ", famines) + ")");
+        }
+        for (String id : famines) worsen.put(WorldState.parse(id).orElseThrow(), weights.decimal(id, 1, 0, 1_000));
+
+        YamlNode shares = root.child("tier-time");
+        for (Object key : shares.raw().keySet()) {
+            if (!Tier.IDS.contains(String.valueOf(key))) shares.problem(String.valueOf(key), "is not a tier (" + String.join(", ", Tier.IDS) + ")");
+        }
+        double[] tierTime = new double[Tier.COUNT];
+        for (int i = 0; i < Tier.COUNT; i++) tierTime[i] = shares.decimal(Tier.IDS.get(i), 1, 0.01, 1_000);
+        return new BalanceTargets(targets, plenty, blights, worsen, tierTime);
+    }
+
     private static Balancing balancing(WorldState state, YamlNode root, List<String> warnings) {
         if (!root.has(state.id())) {
-            root.problem(state.id(), "is missing (every state needs evaluation and change; run the generator or copy the default)");
+            root.problem(state.id(), "is missing (every state needs evaluation and change; or delete the file and restart for the default)");
             return Balancing.still(state);
         }
         YamlNode node = root.child(state.id());
@@ -417,7 +492,7 @@ public final class ConfigLoader {
         if (!node.has("tiers")) {
             warnings.add(state.id() + ".tiers is missing, so " + state.defaultName() + " grows older after "
                     + Units.describeSeconds(fallback.tier2Seconds()) + " and " + Units.describeSeconds(fallback.tier3Seconds())
-                    + ". Run the generator, or add tiers: { tier_2: <age>, tier_3: <age> }, to give each tier its share of a visit.");
+                    + ". Add tiers: { tier_2: <age>, tier_3: <age> } to give each tier its share of a visit.");
             return fallback;
         }
         if (!(node.get("tiers") instanceof Map<?, ?>)) {

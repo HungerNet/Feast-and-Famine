@@ -1,7 +1,7 @@
 # PLAN 5: Gameplay expansion (danger creates opportunity)
 
-Status: **revision 2, for review. No source code has been changed.** Implementation starts only when this
-plan is approved.
+Status: **approved (revision 2), in progress.** Implementation started on 28 December 2026; the changelog says what is
+done so far.
 
 **Changed in revision 2**, from the owner's answers: the Mirage is about twice as common; golden apples are set to 10%; a
 fifth champion based on the Breeze (4.2, 4.4); adding mobs and champions needs only a config file (2.1); the

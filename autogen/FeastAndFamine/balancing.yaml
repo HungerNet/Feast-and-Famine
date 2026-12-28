@@ -1,59 +1,40 @@
-# Feast & Famine balancing: how long each state lasts and where it goes.
+# Feast & Famine balancing: what the world should feel like.
 #
-# Written by the generator (generator/generate.py) from generator/targets.yaml. Editing it by
-# hand is fine, but the next Generate replaces the whole file: if you use the generator, change
-# targets.yaml instead. generator/analyze.py reports what this file does without changing it.
+# Say how long each state should last and how often Blight should come. The mod works out the
+# chances from that whenever it starts or reloads. To see what your numbers add up to:
+#   /faf balance          the balancing in use
+#   /faf balance check    these files as they are on disk, before you /faf reload
 #
-# Every state has the same three keys:
-#   evaluation   how long the world waits before it reconsiders. A new wait is drawn each time,
-#                between min and max and most often near typical (active server time).
-#   change       the chance that an evaluation changes the state: start at the first evaluation,
-#                plus rise for every evaluation the state has already held, never above max.
-#                This is the state's memory: the longer a state lasts, the likelier it ends.
-#   to           where a change goes (the shares add up to 100%). The split does not depend on
-#                age. Plenty and Blight always return to Balance, so they have none.
-#
-# Balance and Plenty also have tiers: the ages (active time in the state) at which tier_2 and
-# tier_3 begin; tier_1 begins with the state. The generator picks them so each tier gets its share
-# of the time players spend in the state (generator/targets.yaml tier-time, even by default).
-# Tiers are presentation only (names and messages in states/<state>.yaml): they change no chance.
-#
+# All time is ACTIVE server time. Durations have units (90s, 20m, 1h 30m); shares are percentages.
 # Nothing about the future is decided in advance: each evaluation is a fresh draw at that moment.
-#
 # Players never see these numbers.
+#
+# To write the exact chances yourself instead, see "Exact chances" in the README. Files from
+# 1.0-dev.8 and older use that form and keep working as they are.
 
-# Plenty: about 1h 30m per visit
-plenty:
-  evaluation: { min: 15m, typical: 20m, max: 25m }
-  change: { start: 11.4%, rise: 5.2%, max: 34.5% }
-  tiers: { tier_2: 31m, tier_3: 1h 12m }
+# How many times per day (24 h of active time) the world falls into Blight.
+blights-per-day: 0.5
 
-# Balance: about 3h per visit
-balance:
-  evaluation: { min: 15m, typical: 20m, max: 25m }
-  change: { start: 5.4%, rise: 1.2%, max: 16.1% }
-  to: { plenty: 40%, famine_1: 60% }
-  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }
+# Of Balance's changes, the share that go to Plenty. The rest begin a famine.
+balance-to-plenty: 40%
 
-# Famine I: about 1h 30m per visit
-famine_1:
-  evaluation: { min: 10m, typical: 15m, max: 20m }
-  change: { start: 9.5%, rise: 2.4%, max: 23.8% }
-  to: { balance: 43.9%, famine_2: 56.1% }
+states:
+  # average-duration  mean length of one visit, including the warning before it ends
+  # evaluation        how long the world waits before it reconsiders, drawn afresh every time
+  #                   between min and max, most often near typical
+  # memory            how much likelier change is late in a visit than at its start
+  #                   (1 = no memory: every evaluation has the same chance)
+  plenty:   { average-duration: 1h 30m, evaluation: { min: 15m, typical: 20m, max: 25m }, memory: 3 }
+  balance:  { average-duration: 3h,     evaluation: { min: 15m, typical: 20m, max: 25m }, memory: 3 }
+  famine_1: { average-duration: 1h 30m, evaluation: { min: 10m, typical: 15m, max: 20m }, memory: 2.5 }
+  famine_2: { average-duration: 1h,     evaluation: { min: 8m,  typical: 11m, max: 15m }, memory: 2.5 }
+  famine_3: { average-duration: 45m,    evaluation: { min: 5m,  typical: 7m,  max: 10m }, memory: 2.5 }
+  blight:   { average-duration: 1h,     evaluation: { min: 10m, typical: 15m, max: 20m }, memory: 2 }
 
-# Famine II: about 1h per visit
-famine_2:
-  evaluation: { min: 8m, typical: 11m, max: 15m }
-  change: { start: 10.7%, rise: 3.1%, max: 27% }
-  to: { balance: 43.9%, famine_3: 56.1% }
+# Makes some famine stages more (or less) likely to worsen than others. 1 = the same.
+worsen-weight: { famine_1: 1, famine_2: 1, famine_3: 1 }
 
-# Famine III: about 45m per visit
-famine_3:
-  evaluation: { min: 5m, typical: 7m, max: 10m }
-  change: { start: 9.3%, rise: 2.2%, max: 22.9% }
-  to: { balance: 43.9%, blight: 56.1% }
-
-# Blight: about 1h per visit
-blight:
-  evaluation: { min: 10m, typical: 15m, max: 20m }
-  change: { start: 17.2%, rise: 4.4%, max: 34.4% }
+# How the time players spend in Balance or Plenty divides between its three ages (tier_1 to
+# tier_3). 1 / 1 / 1 = even thirds; 2 / 1 / 1 makes the first last half of the time. Tiers only
+# change names and messages (states/<state>.yaml), never a chance.
+tier-time: { tier_1: 1, tier_2: 1, tier_3: 1 }

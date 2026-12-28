@@ -241,6 +241,29 @@ class FafCommandHandlerTest {
         assertTrue(text(run(CONSOLE, "debug", "webhook")).contains("disabled"));
     }
 
+    @Test
+    void balanceReportsAveragesAndCheckAppliesNothing() throws Exception {
+        assertTrue(text(run(PLAYER, "balance")).contains("You do not have permission"));
+        String active = text(run(CONSOLE, "balance"));
+        assertTrue(active.contains("Balance: about 6s per visit; older at 3s and 6s"), active);
+        assertTrue(active.contains("Blight: never ends on its own"), active);
+        assertTrue(active.contains("used as written"), active);
+
+        java.nio.file.Path file = engine.configDir().resolve("balancing.yaml");
+        java.nio.file.Files.writeString(file, BalanceSolverTest.shipped());
+        String check = text(run(CONSOLE, "balance", "check"));
+        assertTrue(check.contains("Balance: about 2h 59m per visit") || check.contains("Balance: about 3h"), check);
+        assertTrue(check.contains("older at 1h 4m and 2h 33m (33% / 33% / 33%)"), check);
+        assertTrue(check.contains("Blight: 0.5 a day; 18% of famines get that far"), check);
+        assertTrue(check.contains("Nothing was applied"), check);
+        assertTrue(text(run(CONSOLE, "balance")).contains("used as written"), "the active balancing is unchanged");
+
+        java.nio.file.Files.writeString(file, BalanceSolverTest.shipped().replace("memory: 2 }", "memory: 99 }"));
+        assertTrue(text(run(CONSOLE, "balance", "check")).contains("states.blight.memory"));
+        assertTrue(hasError(run(CONSOLE, "balance", "explode")));
+        assertEquals(List.of("check"), FafCommandHandler.complete(ctx, CONSOLE, "balance", ""));
+    }
+
     // --- numbers, permissions, completion ----------------------------------------------------------
 
     @Test

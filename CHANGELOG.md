@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+* **Balancing happens inside the mod.** `balancing.yaml` now says what the world should feel like (average
+  durations, Blights a day) and the mod works out the chances at startup and `/faf reload`. The Python
+  generator is gone. Existing files, with exact chances, keep working exactly as they are.
+
+### Added
+* **`/faf balance`** shows what the balancing adds up to: time per state, tier ages and Blights a day.
+  **`/faf balance check`** does the same for the files on disk without applying them. Both use the `debug` permission.
+
 ## 1.0-dev.8
 
 ### Fixed

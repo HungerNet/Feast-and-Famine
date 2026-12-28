@@ -1,7 +1,11 @@
 package com.feastandfamine.common.command;
 
+import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.config.Balancing;
+import com.feastandfamine.common.config.ConfigException;
+import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
+import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.StateDefinition;
 import com.feastandfamine.common.config.Tier;
@@ -47,6 +51,7 @@ public final class FafCommandHandler {
             new Usage("/faf settings <setting> [true|false]", "settings", "your join messages, actionbar and boss bar"),
             new Usage("/faf info", "info", "what the current state does to hunger"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
+            new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
             new Usage("/faf debug [evaluate|webhook]", "debug", "internals; evaluate now; test webhook"));
 
     /** Everything the handler needs from the running mod. */
@@ -75,6 +80,9 @@ public final class FafCommandHandler {
                 }
                 case "reload" -> {
                     if (permitted(ctx, sender, "reload", "Reload", out)) reload(ctx, out);
+                }
+                case "balance" -> {
+                    if (permitted(ctx, sender, "debug", "Balancing", out)) balance(ctx, sender, args, out);
                 }
                 case "debug" -> {
                     if (permitted(ctx, sender, "debug", "Debug", out)) debug(ctx, sender, args, out);
@@ -126,6 +134,7 @@ public final class FafCommandHandler {
                 for (String node : List.of("settings", "info", "reload", "debug")) {
                     if (allowed(ctx.engine(), sender, node)) options.add(node);
                 }
+                if (allowed(ctx.engine(), sender, "debug")) options.add("balance");
             }
             case 2 -> {
                 if (sub.equals("state")) {
@@ -136,6 +145,8 @@ public final class FafCommandHandler {
                     options.addAll(PlayerSetting.keys());
                 } else if (sub.equals("debug") && allowed(ctx.engine(), sender, "debug")) {
                     options.addAll(List.of("evaluate", "webhook"));
+                } else if (sub.equals("balance") && allowed(ctx.engine(), sender, "debug")) {
+                    options.add("check");
                 }
             }
             case 3 -> {
@@ -337,6 +348,60 @@ public final class FafCommandHandler {
         if (result.ok()) out.add(FafMessage.success("Configuration reloaded from " + ctx.engine().configDir().getFileName()));
         else out.add(FafMessage.error("Reload failed; the previous configuration is still active"));
         for (String m : result.messages()) out.add(result.ok() ? FafMessage.warning(m) : FafMessage.error(m));
+    }
+
+    /** {@code /faf balance}: what the active balancing means; {@code check}: the folder on disk, without applying it. */
+    private static void balance(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        String sub = args.length > 1 ? lower(args[1]) : "";
+        FafConfig config = ctx.engine().config();
+        if (sub.equals("check")) {
+            out.add(FafMessage.header("Balancing on disk"));
+            try {
+                config = ConfigLoader.load(ctx.engine().configDir());
+            } catch (ConfigException e) {
+                out.add(FafMessage.error("These files would be refused by /faf reload"));
+                for (String problem : e.problems()) out.add(FafMessage.error(problem));
+                return;
+            }
+            for (String warning : config.warnings()) out.add(FafMessage.warning(warning));
+        } else if (sub.isEmpty()) {
+            out.add(FafMessage.header("Balancing"));
+        } else {
+            out.add(FafMessage.header("Balancing"));
+            out.add(FafMessage.error("Unknown balance command: " + args[1]));
+            usage(ctx, sender, out, "/faf balance");
+            return;
+        }
+        WorldForecast forecast = config.forecast();
+        for (WorldState s : WorldState.values()) {
+            WorldForecast.StateForecast f = forecast.states().get(s);
+            if (forecast.endless().contains(s)) {
+                out.add(FafMessage.detail(config.displayName(s), "never ends on its own"));
+                continue;
+            }
+            String text = "about " + Units.describeSeconds(f.visitSeconds()) + " per visit";
+            if (forecast.endless().isEmpty()) {
+                text += ", " + percent(f.timeShare()) + " of the time, " + num(f.visitsPerDay()) + " visits a day";
+            }
+            if (f.tierShares() != null) {
+                Balancing.TierAges ages = config.balancing(s).tiers();
+                text += "; older at " + Units.describeSeconds(ages.tier2Seconds()) + " and " + Units.describeSeconds(ages.tier3Seconds())
+                        + " (" + percent(f.tierShares()[0]) + " / " + percent(f.tierShares()[1]) + " / " + percent(f.tierShares()[2]) + ")";
+            }
+            out.add(FafMessage.detail(config.displayName(s), text));
+        }
+        if (forecast.endless().isEmpty()) {
+            out.add(FafMessage.detail(config.displayName(WorldState.BLIGHT), num(forecast.blightsPerDay()) + " a day; "
+                    + percent(forecast.famineToBlight()) + " of famines get that far"));
+        }
+        out.add(FafMessage.info("Long-run averages in active server time, not a prediction. " + (config.balancingFromTargets()
+                ? "Chances are worked out from the targets in balancing.yaml." : "Chances are used as written in balancing.yaml.")));
+        if (!config.settings().evaluationsEnabled()) out.add(FafMessage.warning("Evaluations are off in settings.yaml, so the world does not change"));
+        if (sub.equals("check")) out.add(FafMessage.info("Nothing was applied. /faf reload applies it."));
+    }
+
+    private static String percent(double share) {
+        return Math.round(share * 100) + "%";
     }
 
     private static void debug(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {

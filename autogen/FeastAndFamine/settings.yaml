@@ -2,7 +2,7 @@
 #
 # The configuration is a folder:
 #   settings.yaml        this file: how the mod runs
-#   balancing.yaml       how the world moves between states (the generator writes it)
+#   balancing.yaml       how the world moves between states (durations, how often Blight comes)
 #   states/<state>.yaml  what each state is like: name, effects, boss bar, messages, tiers
 #   webhooks.yaml        Discord / HungerNet Bot notifications
 #

@@ -1,5 +1,6 @@
 package com.feastandfamine.common.config;
 
+import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.state.WorldState;
 
 import java.util.Collections;
@@ -16,14 +17,16 @@ public final class FafConfig {
 
     private final Settings settings;
     private final Map<WorldState, Balancing> balancing;
+    private final boolean balancingFromTargets;
     private final Map<WorldState, StateDefinition> states;
     private final WebhookSettings webhooks;
     private final List<String> warnings;
 
-    FafConfig(Settings settings, Map<WorldState, Balancing> balancing, Map<WorldState, StateDefinition> states,
-              WebhookSettings webhooks, List<String> warnings) {
+    FafConfig(Settings settings, Map<WorldState, Balancing> balancing, boolean balancingFromTargets,
+              Map<WorldState, StateDefinition> states, WebhookSettings webhooks, List<String> warnings) {
         this.settings = settings;
         this.balancing = Collections.unmodifiableMap(new EnumMap<>(balancing));
+        this.balancingFromTargets = balancingFromTargets;
         this.states = Collections.unmodifiableMap(new EnumMap<>(states));
         this.webhooks = webhooks;
         this.warnings = List.copyOf(warnings);
@@ -32,6 +35,12 @@ public final class FafConfig {
     public Settings settings() { return settings; }
     /** How {@code state} moves ({@code balancing.yaml}). */
     public Balancing balancing(WorldState state) { return balancing.get(state); }
+    /** True when the chances were worked out from targets, false when they are written in the file. */
+    public boolean balancingFromTargets() { return balancingFromTargets; }
+    /** What the balancing means in the long run (admins only: {@code /faf balance}). */
+    public WorldForecast forecast() {
+        return WorldForecast.of(balancing, settings.warningsEnabled() ? settings.warningDelay() : null);
+    }
     /** What {@code state} is and says ({@code states/<state>.yaml}). */
     public StateDefinition state(WorldState state) { return states.get(state); }
     public String prefix() { return settings.display().prefix(); }

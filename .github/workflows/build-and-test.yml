@@ -17,7 +17,7 @@ env:
 
 jobs:
   test:
-    name: Generator and common tests
+    name: Common tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,15 +29,7 @@ jobs:
             21
             25
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: Generator tests
-        working-directory: generator
-        run: python3 -m unittest discover -s tests -v
 
       - name: Common tests
         run: ./gradlew :common:test -Pfaf.commonOnly --no-daemon --stacktrace $GRADLE_TOOLCHAINS

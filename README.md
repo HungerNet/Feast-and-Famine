@@ -17,8 +17,8 @@ Bot can relay all of this to Discord.
   that has really been decided, and it does not say where the world is going.
 * **Everything is a plain YAML file** in the `FeastAndFamine/` configuration folder. Edit it and
   run `/faf reload`.
-  All the numbers are in one file, `balancing.yaml`, which the generator (`generator/`) can
-  write for you.
+  How the world moves is one file, `balancing.yaml`: say how long states should last and how often
+  Blight should come, and the mod works out the chances.
 
 ## Supported platforms
 
@@ -51,9 +51,14 @@ remove the old jar from `mods/`. The configuration and the saved world carry ove
 **Moving between Fabric and Paper:** the world keeps its state (it is saved inside the world
 folder). Copy the configuration folder to the new place.
 
+**Upgrading from 1.0-dev.8:** nothing to do. Your `balancing.yaml` keeps working exactly as it is. The Python
+generator is gone, because the mod now does its job. To balance with targets instead of exact
+chances, delete `balancing.yaml` and restart, then edit the new file. If you had your own
+`generator/targets.yaml`, its settings go into that file under the same names.
+
 **Upgrading from 1.0-dev.5:** nothing is moved aside. A `balancing.yaml` without `tiers` still
-loads, with a warning, and uses one and two mean waits as the tier ages. Run the generator (or
-add `tiers` by hand) to give each tier its share of the time.
+loads, with a warning, and uses one and two mean waits as the tier ages. Add `tiers` by hand to
+give each tier its share of the time.
 
 **Upgrading from 1.0-dev.4:** the old `states/` and `messages/` folders, which held phases, are
 moved aside as `states.1.0-dev.4/` and `messages.1.0-dev.4/`, and fresh files are written. Copy
@@ -104,18 +109,12 @@ outcome is never stored, because it does not exist until the world evaluates.
 ### Tiers
 
 Balance and Plenty start in `tier_1` and grow older with time. `tier_2` and `tier_3` begin at
-fixed ages, measured in active time in the state, set in `balancing.yaml`:
-
-```yaml
-balance:
-  ...
-  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }
-```
+fixed ages, measured in active time in the state. With the defaults, Balance reaches them after
+1h 4m and 2h 33m; `/faf balance` shows yours.
 
 `tier_3` lasts until the state ends. Many visits end before they get there, which is part of
-what makes a long calm feel worn. The generator picks the ages so each tier holds about a third
-of the time players spend in the state; `tier-time` in `generator/targets.yaml` changes that
-split. A tier change happens on its own clock, so it never reveals when the world evaluated.
+what makes a long calm feel worn. The mod picks the ages so each tier holds about a third
+of the time players spend in the state; `tier-time` in `balancing.yaml` changes that split. A tier change happens on its own clock, so it never reveals when the world evaluated.
 There are always exactly three tiers. They change what players see and hear, never what the
 world does.
 
@@ -135,7 +134,7 @@ Purpur and Folia) is created on first start. Existing files are never overwritte
 | File | Contents |
 |---|---|
 | `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults. |
-| `balancing.yaml` | Every number that decides how the world moves: each state's `evaluation`, `change` and `to`, and the tier ages of Balance and Plenty (`tiers`). Written by the generator. |
+| `balancing.yaml` | How the world moves: how long each state lasts, how often it reconsiders and how often Blight comes. See [Balancing](#balancing). |
 | `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
 | `webhooks.yaml` | Discord / HungerNet Bot notifications. |
 
@@ -196,30 +195,46 @@ Each state's `effects` block in `states/<state>.yaml`:
 Effects apply only to survival and adventure players. The previous state's potion effects are
 removed on a change.
 
-## Balancing: the generator
+## Balancing
 
-`generator/` is part of the project. It reads plain-language targets from
-`generator/targets.yaml`:
+`balancing.yaml` says what the world should feel like, and the mod works out the chances when it
+starts or reloads:
 
-* how long each state should last on average;
-* its evaluation window;
-* its memory, meaning how much likelier a change becomes as it ages;
-* how often Balance should turn to Plenty rather than famine;
-* how many Blights a day;
-* optionally, how the time in Balance and Plenty divides between their tiers (even thirds by
-  default).
+```yaml
+blights-per-day: 0.5
+balance-to-plenty: 40%
+states:
+  famine_1: { average-duration: 1h 30m, evaluation: { min: 10m, typical: 15m, max: 20m }, memory: 2.5 }
+  ...
+```
 
-It solves for those targets and writes `balancing.yaml` whole. If you balance by hand, edit
-`balancing.yaml` directly and don't run Generate, which would replace it.
+| Key | Meaning |
+|---|---|
+| `blights-per-day` | How often the world falls into Blight per 24 hours of active time. |
+| `balance-to-plenty` | Of Balance's changes, the share that go to Plenty. The rest begin a famine. |
+| `states.<state>.average-duration` | Average length of a visit, including the warning before it ends. |
+| `states.<state>.evaluation` | How long the world waits before it reconsiders. |
+| `states.<state>.memory` | How much likelier a change is late in a visit than at its start. 1 = no memory. |
+| `worsen-weight` | Optional: makes some famine stages likelier to worsen than others. |
+| `tier-time` | Optional: how the time in Balance and Plenty divides between their tiers. |
 
-* **Generate**: solve the targets and write `balancing.yaml` (`generator/generate.py`).
-* **Analyze**: report what a configuration folder actually does, without changing it
-  (`generator/analyze.py`). This covers time in each state, when each tier begins, how often it
-  is reached and its share of the time,
-  famine depth and Blights a day.
+To tune it: edit the file, run `/faf balance check` to see what it adds up to, then `/faf reload`.
+A target that cannot be met gives a warning, and the closest possible value is used.
 
-Both run without arguments, from VS Code's Run button or `python generator/generate.py`. Reports go
-to `generator/reports/`. See [generator/README.md](generator/README.md).
+### Exact chances
+
+You can write the chances yourself instead. Put the states at the top level, without `states:`,
+and the mod uses them exactly as written. Files from 1.0-dev.8 and older have this form.
+
+```yaml
+balance:
+  evaluation: { min: 15m, typical: 20m, max: 25m }
+  change: { start: 5.4%, rise: 1.2%, max: 16.1% }   # at the first evaluation, added per hold, never above
+  to: { plenty: 40%, famine_1: 60% }                # where a change goes; Plenty and Blight need none
+  tiers: { tier_2: 1h 4m, tier_3: 2h 33m }          # Balance and Plenty only
+```
+
+Every state must then be listed.
 
 ## Commands
 
@@ -236,6 +251,7 @@ to `generator/reports/`. See [generator/README.md](generator/README.md).
 | `/faf settings [<setting> [true\|false]]` | `settings` | 0 | A player's own preferences: `join-messages`, `actionbar`, `bossbar`. Saved per player. |
 | `/faf info` | `info` | 0 | What the current state does to hunger, and where it can lead. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
+| `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
 | `/faf debug [evaluate\|webhook]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook. |
 
 Levels are set under `permissions:` in `settings.yaml` (0 = everyone, 1–4 = vanilla op levels).

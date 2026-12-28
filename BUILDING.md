@@ -16,6 +16,7 @@ common/                          loader-independent core (Java 21) + JUnit tests
   command/     FafCommandHandler: /faf output as FafMessage lines
   display/     DisplayText (placeholders, & colours), MessagePicker (random, no repeats),
                WorldDisplay (who sees which message and boss bar), Announcement, BossbarView
+  balance/     BalanceSolver (targets to chances), WorldForecast (long-run averages for /faf balance)
   gameplay/    GameplayModifiers (food multipliers), WorldEffects (drain, potion effects)
   runtime/     FafRuntime: all of the above on a running server; each loader creates one
 fabric/src/main/java             shared Fabric sources: lifecycle/food/join mixins, FabricDisplay,
@@ -27,8 +28,7 @@ fabric/fabric.mod.json           the root Fabric mod: no code, nests the runtime
 fabric/variant.gradle            what the runtimes' build scripts share
 paper/                           Paper / Purpur / Folia plugin; scheduler/ hides Folia's threads
 autogen/FeastAndFamine/          the shipped config folder: bundled into the jar, copied file
-                                 by file only when missing; the generator writes into it
-generator/                       the balancing generator (Python): Generate and Analyze modes
+                                 by file only when missing
 ci/                              boot_test.py (real servers) and its helpers
 .github/workflows/               build-and-test.yml: tests, one build, boot tests, release
 ```
@@ -82,8 +82,7 @@ that player's region.
   locations or with `-Porg.gradle.java.installations.paths=<jdk21>,<jdk25>`.
 * Keep the checkout **out of OneDrive**, or build from a copy. OneDrive and an IDE's Java
   language server lock files in `build/`, so Gradle fails with "Unable to delete directory".
-* Python 3.10+ for the generator and the boot test. The generator installs its one dependency,
-  `ruamel.yaml`, into `generator/.packages/` on first run.
+* Python 3.10+ for the boot test (standard library only).
 
 ## Building
 
@@ -106,6 +105,8 @@ that player's region.
   never announced during a pending change or repeated after a restart, warning → delay →
   change, pending changes across restarts, every `/faf state next` path, and no future outcome
   in `state.json`;
+* the balancing maths: 30 target sets give exactly what the Python generator of 1.0-dev.8 gave
+  (`balancing-golden.json`), and the averages match a simulation of the engine's own rule;
 * atomic persistence with `.bak` fallback, corrupt-file handling, 1.0-dev.4 saves carried over
   and saves of 1.0-dev.3 and older set aside;
 * per-player settings;
@@ -118,21 +119,6 @@ To send one real state, tier and warning webhook to any receiver:
 ```bash
 ./gradlew :common:sendTestWebhook -Pfaf.url=http://127.0.0.1:8000/webhook -Pfaf.token=<secret> -Pfaf.id=smp
 ```
-
-### Generator
-
-```bash
-cd generator && python -m unittest discover -s tests
-```
-
-The tests check:
-
-* the duration and chance grammar;
-* the exact model against a seeded simulation;
-* that the targets are met and state memory holds (later evaluations are likelier to change);
-* that `balancing.yaml` is written whole, a second run is a no-op, and the shipped file is what
-  Generate writes;
-* hand-edited balancing, retired targets, infeasible targets and bad inputs.
 
 ## Runtime validation
 
@@ -200,7 +186,7 @@ description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:
 
-* the generator tests and `:common:test`;
+* `:common:test`;
 * one build of the universal jar;
 * a boot test of that jar on every server and version in the table in the README.
 
