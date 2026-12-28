@@ -5,6 +5,7 @@
   "name": "Feast and Famine",
   "description": "A global world-state system: Plenty, Balance, Famine I-III and Blight shape hunger for the whole server.",
   "authors": ["iFamished"],
+  "icon": "icon.png",
   "environment": "server",
   "jars": ${jars},
   "depends": {
