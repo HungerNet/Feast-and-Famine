@@ -10,6 +10,8 @@ import com.feastandfamine.common.runtime.FafRuntime;
 import com.feastandfamine.common.state.WorldState;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
@@ -31,7 +33,10 @@ import java.util.function.Supplier;
  * /faf state set &lt;state&gt; [tier]
  * /faf state next [query] | set &lt;state&gt; | roll | clear
  * /faf settings [&lt;setting&gt; [true|false]]
- * /faf info | reload | balance [check] | debug [evaluate|webhook]
+ * /faf bounties [claim]
+ * /faf champion [query] | set &lt;champion|none&gt; | roll | spawn|weapon &lt;champion&gt; [player]
+ * /faf surge [query|start|stop]
+ * /faf info | reload | balance [check] | debug [evaluate|webhook|hardship]
  * </pre>
  */
 final class FabricCommandRegistrar {
@@ -70,15 +75,49 @@ final class FabricCommandRegistrar {
                                 .executes(ctx -> run(runtime, ctx.getSource(), "settings",
                                         FabricCompat.getWord(ctx, "setting"), FabricCompat.getWord(ctx, "value"))))));
 
+        root.then(FabricCompat.require(literal("bounties", runtime, "bounties"), level(runtime, "bounties"))
+                .then(literal("claim", runtime, "bounties", "claim")));
+        var champion = FabricCompat.require(literal("champion", runtime, "champion", "query"), level(runtime, "champion"));
+        for (String command : FafCommandHandler.CHAMPION_COMMANDS) {
+            var branch = literal(command, runtime, "champion", command);
+            champion.then(switch (command) {
+                case "set" -> branch.then(championId(runtime, command));
+                case "spawn", "weapon" -> branch.then(championId(runtime, command)
+                        .then(Commands.argument("player", FabricCompat.wordArgument())
+                                .suggests(FabricCompat.suggestions(ctx -> playerNames(ctx)))
+                                .executes(ctx -> run(runtime, ctx.getSource(), "champion", command,
+                                        FabricCompat.getWord(ctx, "champion"), FabricCompat.getWord(ctx, "player")))));
+                default -> branch;
+            });
+        }
+        root.then(champion);
+        var surge = FabricCompat.require(literal("surge", runtime, "surge", "query"), level(runtime, "surge"));
+        for (String command : FafCommandHandler.SURGE_COMMANDS) surge.then(literal(command, runtime, "surge", command));
+        root.then(surge);
+
         root.then(FabricCompat.require(literal("info", runtime, "info"), level(runtime, "info")));
         root.then(FabricCompat.require(literal("reload", runtime, "reload"), level(runtime, "reload")));
         root.then(FabricCompat.require(literal("balance", runtime, "balance"), level(runtime, "debug"))
                 .then(literal("check", runtime, "balance", "check")));
         root.then(FabricCompat.require(literal("debug", runtime, "debug"), level(runtime, "debug"))
                 .then(literal("evaluate", runtime, "debug", "evaluate"))
-                .then(literal("webhook", runtime, "debug", "webhook")));
+                .then(literal("webhook", runtime, "debug", "webhook"))
+                .then(literal("hardship", runtime, "debug", "hardship")));
 
         dispatcher.register(root);
+    }
+
+    private static RequiredArgumentBuilder<CommandSourceStack, String> championId(Supplier<FafRuntime> runtime, String command) {
+        return Commands.argument("champion", FabricCompat.wordArgument())
+                .suggests(FabricCompat.suggestions(ctx -> {
+                    FafRuntime faf = runtime.get();
+                    return faf == null ? List.of() : FafCommandHandler.championIds(faf.commandContext(), command);
+                }))
+                .executes(ctx -> run(runtime, ctx.getSource(), "champion", command, FabricCompat.getWord(ctx, "champion")));
+    }
+
+    private static List<String> playerNames(CommandContext<?> ctx) {
+        return ctx.getSource() instanceof CommandSourceStack source ? List.of(source.getServer().getPlayerNames()) : List.of();
     }
 
     /** The operator level {@code settings.yaml} asks for {@code node}, now. */
@@ -150,6 +189,12 @@ final class FabricCommandRegistrar {
             @Override
             public boolean hasPermissionLevel(int level) {
                 return FabricCompat.hasPermissionLevel(source, level);
+            }
+
+            @Override
+            public UUID findPlayer(String name) {
+                ServerPlayer player = source.getServer().getPlayerList().getPlayerByName(name);
+                return player == null ? null : player.getUUID();
             }
 
             @Override

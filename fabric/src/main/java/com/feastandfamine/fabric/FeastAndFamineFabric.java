@@ -7,6 +7,7 @@ import com.feastandfamine.common.display.WorldDisplay;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.gameplay.WorldEffects;
+import com.feastandfamine.common.hardship.HardshipPlatform;
 import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.runtime.FafRuntime;
 import com.mojang.brigadier.CommandDispatcher;
@@ -36,6 +37,7 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
     private static final Logger LOG = new FafLogger(true, FeastAndFamineFabric::debug);
 
     private static volatile FafRuntime runtime;
+    private static volatile FabricHardship hardship;
 
     @Override
     public void onInitializeServer() {
@@ -55,6 +57,7 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
                 .map(c -> c.getMetadata().getVersion().getFriendlyString())
                 .orElse("unknown");
 
+        FabricHardship platform = new FabricHardship(server);
         runtime = new FafRuntime(configDir, stateDir, new FafRuntime.Platform() {
             @Override public String name() { return "fabric"; }
             @Override public String minecraftVersion() { return server.getServerVersion(); }
@@ -66,8 +69,11 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
             @Override public WorldEffects<?> effects(WorldEngine engine) {
                 return new FabricEffects(server, engine, LOG);
             }
+            @Override public HardshipPlatform hardship() { return platform; }
         }, LOG);
         runtime.start();
+        platform.start(runtime.hardship());
+        hardship = platform;
         onServerReload(server);
         runtime.engine().addListener(new EngineListener() {
             @Override
@@ -82,6 +88,13 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
     public static void onServerTick() {
         FafRuntime r = runtime;
         if (r != null) r.tick();
+        FabricHardship h = hardship;
+        if (h != null) h.tick();
+    }
+
+    /** For the mixins; null while the server starts or stops. */
+    public static FabricHardship hardship() {
+        return hardship;
     }
 
     /** Called by the mixin after a player has joined. */
@@ -94,6 +107,7 @@ public final class FeastAndFamineFabric implements DedicatedServerModInitializer
     public static void onServerStopping() {
         FafRuntime r = runtime;
         if (r == null) return;
+        hardship = null;
         r.stop();
         runtime = null;
     }

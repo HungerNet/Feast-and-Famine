@@ -24,19 +24,21 @@ import net.minecraft.world.BossEvent;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** Shows {@link WorldDisplay}'s messages and boss bar with vanilla packets. Server thread only. */
+/** Shows {@link WorldDisplay}'s messages and boss bars with vanilla packets. Server thread only. */
 final class FabricDisplay extends WorldDisplay<ServerPlayer> {
 
     private final MinecraftServer server;
     private final Logger logger;
     private final Set<String> warnedSounds = new HashSet<>();
-    private ServerBossEvent bossbar;
+    private final Map<String, ServerBossEvent> bossbars = new HashMap<>();
 
     FabricDisplay(MinecraftServer server, WorldEngine engine, PlayerSettings players, Logger logger) {
         super(engine, players);
@@ -92,11 +94,11 @@ final class FabricDisplay extends WorldDisplay<ServerPlayer> {
 
     /** {@link ServerBossEvent} itself only sends what changed. */
     @Override
-    protected void showBossbar(BossbarView view, List<ServerPlayer> viewers) {
+    protected void showBossbar(String key, BossbarView view, List<ServerPlayer> viewers) {
         Component name = Component.literal(view.title());
         BossEvent.BossBarColor color = BossEvent.BossBarColor.valueOf(view.color().toUpperCase(Locale.ROOT));
         BossEvent.BossBarOverlay overlay = BossEvent.BossBarOverlay.valueOf(view.overlay().toUpperCase(Locale.ROOT));
-        if (bossbar == null) bossbar = FabricCompat.newBossEvent(name, color, overlay);
+        ServerBossEvent bossbar = bossbars.computeIfAbsent(key, k -> FabricCompat.newBossEvent(name, color, overlay));
         bossbar.setName(name);
         bossbar.setColor(color);
         bossbar.setOverlay(overlay);
@@ -112,7 +114,8 @@ final class FabricDisplay extends WorldDisplay<ServerPlayer> {
     }
 
     @Override
-    protected void hideBossbar() {
+    protected void hideBossbar(String key) {
+        ServerBossEvent bossbar = bossbars.remove(key);
         if (bossbar != null) bossbar.removeAllPlayers();
     }
 }

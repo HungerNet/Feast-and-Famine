@@ -147,6 +147,8 @@ final class PaperBody implements MobBody {
         if (target.equals(mob.getTarget())) return;
         if (mob instanceof PigZombie z) z.setAngry(true);
         mob.setTarget(target);
+        // Some species, such as the breeze, remember their target elsewhere: walk it to where it notices them.
+        if (!target.equals(mob.getTarget())) mob.getPathfinder().moveTo(target);
     }
 
     /** The place at (x, y, z) or up to three blocks above or below where {@code entity} can stand, or null. */
