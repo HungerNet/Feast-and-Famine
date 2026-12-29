@@ -1,6 +1,11 @@
 run: true
-version: 1.0-dev.8
+version: 1.0-dev.9
 description: |
-  - Rich food (golden carrots, steak) gives as much saturation on Paper, Purpur and Folia as on Fabric
-  - A webhook that is retried no longer arrives after newer events
-  - README: datapack functions can't use /faf on Paper, Purpur and Folia
+  Greater danger, greater reward. Famines and Blights are now dangerous, and worth facing. Players need no client mod.
+  - Blighted Creatures: stronger monsters that hunt players from about 64 blocks away
+  - Champions: a Blight can bring one of six to the world spawn, each with its own color, abilities and weapon
+  - Midnight for as long as a Blight lasts, Blight Surges, better loot, bounties, and golden apples in Plenty
+  - Commands: /faf champion, /faf surge, /faf bounties and /faf balance
+  - Balancing happens in the mod. New servers have one Blight a day; an existing balancing.yaml keeps working unchanged
+  - Webhooks for champions, surges and bounties
+  - Upgrading: all of the danger is on by default. `enabled: false` in the new hardship.yaml turns it off
