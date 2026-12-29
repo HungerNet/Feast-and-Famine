@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0-dev.9: greater danger, greater reward
 
 ### Changed
 * **Balancing happens inside the mod.** `balancing.yaml` now says what the world should feel like (average
