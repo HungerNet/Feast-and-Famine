@@ -38,7 +38,7 @@ class FafCommandHandlerTest {
         engine = w.started(1);
         players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
         players.load();
-        ctx = new FafCommandHandler.Context(engine, null, players, null, "1.0-test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, null, "1.0-test");
     }
 
     List<FafMessage> run(CommandSender sender, String... args) {
@@ -271,7 +271,7 @@ class FafCommandHandlerTest {
         TestWorld w = new TestWorld(root.resolve("numbers")).quick();
         w.write("states/balance.yaml", TestWorld.QUICK_BALANCE + "effects: { exhaustion-multiplier: 1.001, nutrition-multiplier: 10, saturation-multiplier: 0.5 }\n");
         engine = w.started(1);
-        ctx = new FafCommandHandler.Context(engine, null, players, null, "test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, null, "test");
         String out = text(run(PLAYER, "info"));
         assertTrue(out.contains("Exhaustion: x1\n"), out);
         assertTrue(out.contains("Nutrition: x10\n"), out);

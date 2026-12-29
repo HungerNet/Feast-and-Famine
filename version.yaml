@@ -1,11 +1,8 @@
 run: true
-version: 1.0-dev.9
+version: 1.0-dev.10
 description: |
-  Greater danger, greater reward. Famines and Blights are now dangerous, and worth facing. Players need no client mod.
-  - Blighted Creatures: stronger monsters that hunt players from about 64 blocks away
-  - Champions: a Blight can bring one of six to the world spawn, each with its own color, abilities and weapon
-  - Midnight for as long as a Blight lasts, Blight Surges, better loot, bounties, and golden apples in Plenty
-  - Commands: /faf champion, /faf surge, /faf bounties and /faf balance
-  - Balancing happens in the mod. New servers have one Blight a day; an existing balancing.yaml keeps working unchanged
-  - Webhooks for champions, surges and bounties
-  - Upgrading: all of the danger is on by default. `enabled: false` in the new hardship.yaml turns it off
+  Timings and drops on the server's website. The link is optional, and nothing is sent until you set it up.
+  - The website shows how long states last, what drops and how the world is doing, always as the server is configured
+  - Set it up with `faf link setup <token>` in the console. `faf link` shows how it's doing
+  - The new link.yaml chooses what is shared. What the world does next is never sent, and neither is anything about players
+  - Upgrading: nothing to do

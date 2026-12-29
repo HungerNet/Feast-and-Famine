@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0-dev.10: timings and drops on the website
+
+### Added
+* **An optional link to the server's website.** It shows the timings and drops this server is configured with, and the
+  state of the world right now, and follows every `/faf reload`. Nothing is sent until you run
+  `faf link setup <token>` in the console. See Website link in the README.
+* **`link.yaml`**, written at the next start, chooses what a linked server shares: `timings`, `drops` and `world`.
+* **`faf link`** (console only): `status`, `setup <token>`, `send` and `remove`.
+
 ## 1.0-dev.9: greater danger, greater reward
 
 ### Changed

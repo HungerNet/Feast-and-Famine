@@ -373,6 +373,11 @@ public final class Hardship implements EngineListener {
         return o;
     }
 
+    /** Names of the champions that are in the world now, for players: a drawn one that has not come is not among them. */
+    public List<String> championsHere() {
+        return roster.champions().stream().map(b -> championName(b.champion().id())).sorted().toList();
+    }
+
     // --- surges --------------------------------------------------------------------------------------
 
     private void surge(Surges.Change change) {
