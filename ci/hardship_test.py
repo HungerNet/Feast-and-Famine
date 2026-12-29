@@ -114,7 +114,7 @@ def main():
     mods.mkdir(parents=True)
     download(serverJarUrl(a.loader, a.minecraft), work / "server.jar")
     (work / "eula.txt").write_text("eula=true\n")
-    (work / "server.properties").write_text(f"server-ip=127.0.0.1\nserver-port={a.port}\nonline-mode=false\nview-distance=5\n"
+    (work / "server.properties").write_text(f"server-ip=127.0.0.1\nserver-port={a.port}\nonline-mode=false\nview-distance=5\nallow-flight=true\n"
                                             "simulation-distance=5\npause-when-empty-seconds=-1\nspawn-protection=0\nlevel-seed=42\n"
                                             "difficulty=normal\nwhite-list=false\nenforce-whitelist=false\nenforce-secure-profile=false\n")
     shutil.copy(a.jar, mods / a.jar.name)
@@ -344,6 +344,9 @@ def main():
         if not folia:   # those called by an admin cannot be removed there
             gone = gone and any(", 0 champion" in l for l in s.run("faf debug hardship", r"Playing")[1])
         check(gone, "a champion leaves with its Blight")
+        # Without the player, the trident and the farewell above are missing too: this says so.
+        why = "" if c.error is None else next((l for l in reversed(s.lines) if "lost connection" in l), "the server gave no reason")
+        check(c.error is None, f"the player stayed connected after the restart ({c.error}) {why}")
     finally:
         if c:
             c.close()

@@ -369,7 +369,7 @@ def main():
     (work / "eula.txt").write_text("eula=true\n")
     (work / "server.properties").write_text(f"server-ip=127.0.0.1\nserver-port={a.port}\nonline-mode=false\n"
                                             "view-distance=4\nsimulation-distance=4\npause-when-empty-seconds=-1\n"
-                                            "enable-command-block=true\nspawn-protection=0\n"
+                                            "enable-command-block=true\nspawn-protection=0\nallow-flight=true\n"
                                             "white-list=false\nenforce-whitelist=false\n")
     shutil.copy(a.jar, mods / a.jar.name)
     if fabric:
