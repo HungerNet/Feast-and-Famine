@@ -369,7 +369,7 @@ def main():
     (work / "eula.txt").write_text("eula=true\n")
     (work / "server.properties").write_text(f"server-ip=127.0.0.1\nserver-port={a.port}\nonline-mode=false\n"
                                             "view-distance=4\nsimulation-distance=4\npause-when-empty-seconds=-1\n"
-                                            "enable-command-block=true\nspawn-protection=0\n"
+                                            "enable-command-block=true\nspawn-protection=0\nallow-flight=true\n"
                                             "white-list=false\nenforce-whitelist=false\n")
     shutil.copy(a.jar, mods / a.jar.name)
     if fabric:
@@ -516,11 +516,13 @@ def main():
         check(any("used as written" in l for l in out), "`/faf balance check` reads the files on disk without applying them")
         s.run("faf reload", r"Configuration reloaded")
         check(True, "a valid reload applies the new evaluation timing")
+        before = len(s.lines)
         time.sleep(15)
         for f, text in originals.items():
             f.write_text(text, encoding="utf-8")
         s.run("faf reload", r"Configuration reloaded")
         time.sleep(4)   # let a change that was already announced finish
+        changes = sum(1 for l in s.lines[before:] if re.search(r"World state: .+ -> ", l))
     finally:
         s.stop()
     check(s.process.returncode == 0, f"server 1 stopped cleanly (exit {s.process.returncode})")
@@ -531,7 +533,10 @@ def main():
                                                        "total_active_ticks", "pending")}, flush=True)
     check(saved["format"] == 3, "state.json is format 3")
     check("phase" not in saved and "tier" not in saved, "the tier is derived from the state's age, not stored")
-    check(saved["evaluation_count"] >= 8, f"evaluations happened on real ticks ({saved['evaluation_count']} after ~15 s at 1 s)")
+    # Nothing is evaluated during the 3 s warning before a change, and how many changes come is chance.
+    evaluated = saved["evaluation_count"]
+    check(evaluated >= 1 and evaluated + 3 * changes >= 10,
+          f"evaluations happened on real ticks ({evaluated} in ~15 s at 1 s, with {changes} changes of 3 s each)")
     check(not any(k in saved for k in ("seed", "rng_seed", "next_state")), "no future outcome is stored")
 
     if receiver:
