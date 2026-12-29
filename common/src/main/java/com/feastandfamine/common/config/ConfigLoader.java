@@ -34,19 +34,21 @@ import java.util.stream.Stream;
  * balancing.yaml         how the world moves: what it should feel like, or the exact chances
  * states/&lt;state&gt;.yaml   what each state is: name, colour, effects, boss bar, messages, tiers
  * webhooks.yaml          webhook delivery
+ * link.yaml              what a linked server shows on its website
  * hardship.yaml, blighted.yaml, champions/&lt;id&gt;.yaml, loot.yaml, bounties.yaml   what hardship makes possible
  * </pre>
  *
  * Loading is all or nothing: every problem in every file is collected (with its file and path)
  * and the whole folder is rejected, so a reload never applies half of a broken configuration.
- * At startup there is nothing to fall back to, so a problem in a hardship file only turns that
- * feature off ({@link #loadAtStartup}).
+ * At startup there is nothing to fall back to, so a problem in a hardship file or {@code link.yaml}
+ * only turns that feature off ({@link #loadAtStartup}).
  */
 public final class ConfigLoader {
 
     public static final String SETTINGS = "settings.yaml";
     public static final String BALANCING = "balancing.yaml";
     public static final String WEBHOOKS = "webhooks.yaml";
+    public static final String LINK = "link.yaml";
     public static final String PLACEHOLDER_TOKEN = "CHANGE_ME";
     /** Files of Feast and Famine 1.0-dev.3 and older that are no longer read. */
     public static final List<String> LEGACY_FILES = List.of("config.yaml", "generated_config.json");
@@ -72,11 +74,12 @@ public final class ConfigLoader {
         return files;
     }
 
-    /** The files that come with the mod: {@link #files()} and the hardship files. */
+    /** The files that come with the mod: {@link #files()}, the hardship files and {@link #LINK}. */
     public static List<String> shippedFiles() {
         List<String> files = files();
         files.addAll(HardshipLoader.FILES);
         for (String id : HardshipLoader.SHIPPED_CHAMPIONS) files.add(HardshipLoader.CHAMPIONS + id + ".yaml");
+        files.add(LINK);
         return files;
     }
 
@@ -149,7 +152,7 @@ public final class ConfigLoader {
 
     /**
      * Reads the folder when there is no earlier configuration to keep. Problems in the hardship
-     * files are added to {@code featureProblems} and turn off only what they concern.
+     * files and {@link #LINK} are added to {@code featureProblems} and turn off only what they concern.
      */
     public static FafConfig loadAtStartup(Path dir, List<String> featureProblems) throws ConfigException {
         return load(dir, featureProblems);
@@ -167,6 +170,7 @@ public final class ConfigLoader {
         int core = names.size();
         names.addAll(HardshipLoader.FILES);
         names.addAll(champions);
+        names.add(LINK);
         Map<String, Object> raw = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
         for (int i = 0; i < names.size(); i++) {
@@ -236,6 +240,7 @@ public final class ConfigLoader {
         List<String> names = files();
         names.addAll(HardshipLoader.FILES);
         names.addAll(champions);
+        names.add(LINK);
         for (String name : names) {
             String text = yamlByFile.get(name);
             if (text == null) {
@@ -298,9 +303,10 @@ public final class ConfigLoader {
 
         HardshipConfig hardship = HardshipLoader.load(file -> map(source.document(file)), championFiles, warnings,
                 featureProblems == null ? problems : featureProblems);
+        LinkSettings link = link(node(source, LINK, featureProblems == null ? problems : featureProblems), warnings);
 
         if (!problems.isEmpty()) throw new ConfigException("config", problems);
-        return new FafConfig(settings, balancing, solved, states, webhooks, hardship, warnings);
+        return new FafConfig(settings, balancing, solved, states, webhooks, hardship, link, warnings);
     }
 
     private static Map<?, ?> map(Object value) {
@@ -756,6 +762,22 @@ public final class ConfigLoader {
         if (enabled && serverId.isEmpty()) warnings.add(WEBHOOKS + ": server-id is empty; receivers cannot tell servers apart");
         if (enabled && endpoints.isEmpty()) warnings.add(WEBHOOKS + ": webhooks are enabled but no endpoint is usable");
         return new WebhookSettings(enabled, serverId, timeout, attempts, retryDelay, List.copyOf(endpoints));
+    }
+
+    // --- link.yaml -----------------------------------------------------------------------------
+
+    private static LinkSettings link(YamlNode node, List<String> warnings) {
+        List<String> w = prefixed(LINK, warnings);
+        unknownKeys(node, Set.of("share", "api-url"), w);
+        YamlNode share = node.child("share");
+        unknownKeys(share, Set.of("timings", "drops", "creatures", "world"), w);
+        URI address = LinkSettings.address(node.string("api-url", LinkSettings.DEFAULT_API_URL));
+        if (address == null) {
+            node.problem("api-url", "must be a web address that starts with https:// (the server's token is sent to it)");
+            address = LinkSettings.DEFAULT.apiUrl();
+        }
+        return new LinkSettings(address, share.bool("timings", true), share.bool("drops", true), share.bool("creatures", true),
+                share.bool("world", true));
     }
 
     // --- helpers -------------------------------------------------------------------------------

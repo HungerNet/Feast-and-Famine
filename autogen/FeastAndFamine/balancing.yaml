@@ -7,7 +7,7 @@
 #
 # All time is ACTIVE server time. Durations have units (90s, 20m, 1h 30m); shares are percentages.
 # Nothing about the future is decided in advance: each evaluation is a fresh draw at that moment.
-# Players never see these numbers.
+# Players never see these numbers in the game. A linked server's website shows the durations (link.yaml).
 #
 # To write the exact chances yourself instead, see "Exact chances" in the README. Files from
 # 1.0-dev.8 and older use that form and keep working as they are.

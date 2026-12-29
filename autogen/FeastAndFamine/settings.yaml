@@ -5,6 +5,7 @@
 #   balancing.yaml       how the world moves between states (durations, how often Blight comes)
 #   states/<state>.yaml  what each state is like: name, effects, boss bar, messages, tiers
 #   webhooks.yaml        Discord / HungerNet Bot notifications
+#   link.yaml            the optional link to a website
 #
 # Edit any file and run /faf reload. A reload is all or nothing: if any file has a problem,
 # nothing changes and every problem is listed (with its file and key).

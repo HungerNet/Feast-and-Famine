@@ -1,0 +1,28 @@
+# Feast & Famine: the optional link to a website (hungersmp.com through HungerNet).
+#
+# Nothing is sent until this server is linked:
+#   1. On admin.hungernet.dev, open Hunger SMP > Feast & Famine and create a token.
+#   2. In this server's console, run: faf link setup <token>
+# "faf link" shows whether it works, and "faf link remove" ends it. The token is kept in the file
+# link-token next to this one; keep that file to yourself.
+#
+# A linked server sends what it is configured to do when it starts, after every /faf reload and
+# once a minute, so the website always shows the values that are in use. It only makes outgoing
+# requests: no port has to be open.
+#
+# Never sent: the chance of a change, where a change leads, when the world evaluates next, which
+# champion a Blight has drawn, and anything about players.
+
+share:
+  # How long states last, how often the world reconsiders, tier ages, and when champions and
+  # surges can come (balancing.yaml, settings.yaml and hardship.yaml).
+  timings: true
+  # What can drop and how often, champion weapons and bounties (loot.yaml, champions/, bounties.yaml).
+  drops: true
+  # How strong Blighted Creatures and champions are, their traits, abilities and phases (blighted.yaml, champions/).
+  creatures: true
+  # The state right now with its tier and age, whether a change was announced, a running surge and
+  # a champion that is in the world: what players are told in the game.
+  world: true
+
+api-url: "https://api.hungernet.dev/api/v1"

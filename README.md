@@ -8,8 +8,8 @@ wearing on. The world tells players what it is like, but never what comes next. 
 Bot can relay all of this to Discord.
 
 * **Nothing is decided in advance.** Every so often the world *evaluates*. It decides there
-  and then whether to stay or change, and if it changes, to what. Players never see chances,
-  timers or counters.
+  and then whether to stay or change, and if it changes, to what. In the game, players never
+  see chances, timers or counters.
 * **The longer a state lasts, the likelier a change.** Every state follows one rule: each
   evaluation it holds raises the chance that the next one ends it.
 * **Changes are announced honestly.** When the world decides to change, players are warned
@@ -21,6 +21,8 @@ Bot can relay all of this to Discord.
   Blight should come, and the mod works out the chances.
 * **Greater danger, greater reward.** Famines bring [Blighted Creatures](#hardship), and a Blight brings endless
   night, surges and perhaps a champion with a weapon of its own. Plenty has golden apples.
+* **A page of its own, if you want one.** An optional [link](#website-link) shows the server's timings and drops on its
+  website, always as they are configured.
 
 ## Supported platforms
 
@@ -146,6 +148,7 @@ Purpur and Folia) is created on first start. Existing files are never overwritte
 | `loot.yaml` | What kills are worth, and golden apples in Plenty. |
 | `bounties.yaml` | Goals for players, and their rewards. |
 | `webhooks.yaml` | Discord / HungerNet Bot notifications. |
+| `link.yaml` | What a linked server shows on its website. See [Website link](#website-link). |
 
 Every file explains its own keys in comments; `states/balance.yaml` has the full reference.
 Durations always need units (`90s`, `20m`, `1h 30m`), and chances are percentages (`6%`,
@@ -320,6 +323,7 @@ Good to know:
 | `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
 | `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
+| `/faf link [status\|setup <token>\|send\|remove]` | console only | – | The [website link](#website-link). `send` sends everything now. |
 | `/faf debug [evaluate\|webhook\|hardship]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook; `hardship` shows spawn and loot rates, what is loaded and the sky. |
 
 Levels are set under `permissions:` in `settings.yaml` (0 = everyone, 1–4 = vanilla op levels).
@@ -348,8 +352,34 @@ the evaluations held, the timing, when the next tier begins and a pending change
 | `<world>/feastandfamine/hardship.json` | This Blight's champion and the surge. |
 | `<world>/feastandfamine/bounties.json` | Bounty progress and rewards that wait to be claimed. |
 
+| `<configuration folder>/link-token` | The [website link](#website-link)'s token. Only there while the server is linked. Keep it to yourself. |
+
 If `state.json` is unreadable, the mod uses `state.json.bak`. If both are unreadable, it moves
 the broken file aside as `state.json.corrupt-<time>`, logs an error and starts fresh.
+
+## Website link
+
+Optional, and off until you set it up. A linked server tells HungerNet its timings, drops, Blighted Creatures and champions, and what the world is like
+right now. Its website shows them, for example <https://hungersmp.com/feast-and-famine>.
+
+1. On admin.hungernet.dev, open **Hunger SMP → Feast & Famine** and create a token. It is shown once.
+2. In the server console, run `faf link setup <token>`.
+
+The mod sends everything when it starts, right after a change or `/faf reload`, and once a minute, so the website never
+shows values that are no longer in use. It only makes outgoing requests, so no port has to be open. If the website
+can't be reached, the server doesn't notice, and the console says so once. `faf link remove` ends the link.
+
+`link.yaml` chooses what is shared, each `true` or `false`:
+
+| Key | Shares |
+|---|---|
+| `share.timings` | How long states last on average, how often the world reconsiders, tier ages, warnings, and when champions and surges can come. |
+| `share.drops` | Drop rates per state, what can drop, champions and their weapons, bounties and golden apples. |
+| `share.creatures` | How strong Blighted Creatures and champions are, their traits, abilities and phases. |
+| `share.world` | The state, tier and age right now, whether a change was announced, a surge, and champions in the world. |
+
+Never sent: the chance of a change, where a change leads, when the world evaluates next, how likely a surge is, a
+champion that was drawn but not announced, and anything about players.
 
 ## Webhooks
 

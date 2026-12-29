@@ -37,6 +37,7 @@ import java.util.function.Supplier;
  * /faf champion [query] | set &lt;champion|none&gt; | roll | spawn|weapon &lt;champion&gt; [player]
  * /faf surge [query|start|stop]
  * /faf info | reload | balance [check] | debug [evaluate|webhook|hardship]
+ * /faf link [status] | setup &lt;token&gt; | send | remove
  * </pre>
  */
 final class FabricCommandRegistrar {
@@ -103,6 +104,15 @@ final class FabricCommandRegistrar {
                 .then(literal("evaluate", runtime, "debug", "evaluate"))
                 .then(literal("webhook", runtime, "debug", "webhook"))
                 .then(literal("hardship", runtime, "debug", "hardship")));
+
+        // The handler answers the console only; players without operator level 4 do not even see it.
+        var link = FabricCompat.require(literal("link", runtime, "link", "status"), () -> OWNER_LEVEL);
+        for (String command : FafCommandHandler.LINK_COMMANDS) {
+            var branch = literal(command, runtime, "link", command);
+            link.then(!command.equals("setup") ? branch : branch.then(Commands.argument("token", FabricCompat.wordArgument())
+                    .executes(ctx -> run(runtime, ctx.getSource(), "link", command, FabricCompat.getWord(ctx, "token")))));
+        }
+        root.then(link);
 
         dispatcher.register(root);
     }

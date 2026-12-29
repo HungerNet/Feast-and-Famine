@@ -54,7 +54,8 @@ public final class Hardship implements EngineListener {
     }
 
     private static final double NEAR_CHAMPION = 64;
-    private static final double HEALTH_PER_PLAYER = 0.3;
+    /** Share of its health a champion gets for each further player near the spawn. */
+    public static final double HEALTH_PER_PLAYER = 0.3;
     private static final int RETRY_TICKS = 600;
     private static final String SURGE_BAR = "surge";
 
@@ -371,6 +372,11 @@ public final class Hardship implements EngineListener {
         o.addProperty("name", championName(c.id()));
         o.addProperty("color", c.color().bossbar());
         return o;
+    }
+
+    /** Names of the champions that are in the world now, for players: a drawn one that has not come is not among them. */
+    public List<String> championsHere() {
+        return roster.champions().stream().map(b -> championName(b.champion().id())).sorted().toList();
     }
 
     // --- surges --------------------------------------------------------------------------------------
