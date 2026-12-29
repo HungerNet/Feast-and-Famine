@@ -58,7 +58,7 @@ The layout is HungerBridge's. The root task `universalJar` (part of `build`) ass
 |---|---|---|---|
 | `mc1_21_1` | 1.21.1 | 1.21.1 | `ResourceLocation`, `hasPermission(int)`, `Player.heal` in `FoodData.tick` |
 | `mc1_21_11` | 1.21.11 | 1.21.11 | `Identifier`, `PermissionSet`, `ServerPlayer.heal` |
-| `mc26` | 26.1.2 – 26.3 | 26.1.2 | as 1.21.11, plus `ServerBossEvent(UUID, …)`; Minecraft is not obfuscated |
+| `mc26` | 26.1.2 – 26.3 | 26.1.2 | as 1.21.11, plus `ServerBossEvent(UUID, …)`; `PlayerTeam.setColor` changed in 26.2; Minecraft is not obfuscated |
 | `mc26_4` | 26.4.x | 26.4 | commands can only be added while Minecraft builds its tree (`CommandsMixin`); Minecraft's own argument, suggestion and permission types; `healNaturally` |
 
 On Paper, `PlatformScheduler` decides where code runs. On Paper and Purpur that is the main thread.

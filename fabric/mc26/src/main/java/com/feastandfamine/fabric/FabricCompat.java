@@ -43,6 +43,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.scores.PlayerTeam;
 
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -202,7 +203,21 @@ public final class FabricCompat {
         server.overworld().dimensionType().defaultClock().ifPresent(clock -> server.clockManager().setTotalTicks(clock, total));
     }
 
+    /**
+     * 26.1.2 takes a {@code ChatFormatting}, 26.2 and later an {@code Optional<TeamColor>}, a class that
+     * 26.1.2 does not have. Outlines stay white if a version should have neither.
+     */
     static void teamColor(PlayerTeam team, String color) {
-        team.setColor(ChatFormatting.valueOf(color.toUpperCase(Locale.ROOT)));
+        String name = color.toUpperCase(Locale.ROOT);
+        try {
+            for (Method m : PlayerTeam.class.getMethods()) {
+                if (!m.getName().equals("setColor") || m.getParameterCount() != 1) continue;
+                if (m.getParameterTypes()[0] == ChatFormatting.class) m.invoke(team, ChatFormatting.valueOf(name));
+                else m.invoke(team, Optional.of(Class.forName("net.minecraft.world.scores.TeamColor").getField(name).get(null)));
+                return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // white
+        }
     }
 }
