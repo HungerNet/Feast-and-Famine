@@ -153,6 +153,20 @@ class LinkTest {
         assertEquals(6, drops.getAsJsonArray("champions").size());
         assertTrue(drops.getAsJsonArray("bounties").size() > 0);
 
+        JsonObject creatures = body.getAsJsonObject("creatures");
+        JsonObject witch = byId(creatures.getAsJsonObject("blighted").getAsJsonArray("mobs"), "minecraft:witch");
+        assertEquals(1.5, witch.get("health").getAsDouble());
+        assertEquals(1.4, witch.get("damage").getAsDouble(), "the common value");
+        assertEquals("[\"swift\",\"bulwark\"]", witch.get("traits").toString());
+        JsonObject mirage = byId(creatures.getAsJsonArray("champions"), "mirage");
+        assertEquals("minecraft:illusioner", mirage.get("mob").getAsString());
+        assertEquals(250, mirage.get("health").getAsDouble());
+        JsonObject phase = mirage.getAsJsonArray("phases").get(1).getAsJsonObject();
+        assertEquals(0.66, phase.get("below").getAsDouble());
+        JsonObject decoys = phase.getAsJsonArray("abilities").get(0).getAsJsonObject();
+        assertEquals("decoys", decoys.get("type").getAsString());
+        assertEquals(12, decoys.getAsJsonObject("settings").get("swap_every").getAsDouble(), "seconds");
+
         JsonObject state = body.getAsJsonObject("world");
         assertEquals("balance", state.get("state").getAsString());
         assertFalse(state.get("change_coming").getAsBoolean());
@@ -193,13 +207,14 @@ class LinkTest {
         assertTrue(received.get(2).body().getAsJsonObject("world").get("surge").getAsBoolean());
 
         world.write("loot.yaml", "golden-apples: { enabled: true, chance: 25%, leaves: [\"minecraft:oak_leaves\"] }\n")
-                .write(ConfigLoader.LINK, address() + "share: { timings: false }\n");
+                .write(ConfigLoader.LINK, address() + "share: { timings: false, creatures: false }\n");
         assertTrue(engine.reload().ok());
         ticks(1);
         await("the reload", () -> received.size() == 4);
         JsonObject body = received.get(3).body();
         assertEquals(0.25, body.getAsJsonObject("drops").get("golden_apple_chance").getAsDouble());
         assertTrue(body.get("timings").isJsonNull());
+        assertTrue(body.get("creatures").isJsonNull());
     }
 
     @Test

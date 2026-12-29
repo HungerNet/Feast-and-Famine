@@ -11,6 +11,7 @@ import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.config.Timing;
 import com.feastandfamine.common.display.DisplayText;
 import com.feastandfamine.common.engine.WorldEngine;
+import com.feastandfamine.common.hardship.Hardship;
 import com.feastandfamine.common.state.WorldState;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -18,6 +19,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -55,6 +57,7 @@ public final class LinkSnapshot {
         o.add("states", states);
         o.add("timings", share.timings() ? timings(config) : JsonNull.INSTANCE);
         o.add("drops", share.drops() ? drops(config) : JsonNull.INSTANCE);
+        o.add("creatures", share.creatures() ? creatures(config.hardship()) : JsonNull.INSTANCE);
         o.add("world", share.world() ? world(engine, server) : JsonNull.INSTANCE);
         return o;
     }
@@ -185,6 +188,87 @@ public final class LinkSnapshot {
         }
         o.add("farming", orNull(farming));
         return o;
+    }
+
+    // --- creatures -----------------------------------------------------------------------------
+
+    /** How strong the mod's mobs are. The numbers of {@code blighted} are multipliers of the species' own. */
+    private static JsonObject creatures(HardshipConfig hardship) {
+        JsonObject o = new JsonObject();
+        HardshipConfig.Blighted b = hardship.blighted();
+        JsonObject blighted = null;
+        if (hardship.hardship().enabled() && b.enabled() && !b.mobs().isEmpty()) {
+            blighted = new JsonObject();
+            blighted.add("scale", number(b.scale()));
+            blighted.add("follow_range", number(b.followRange()));
+            JsonArray mobs = new JsonArray();
+            b.mobs().forEach((id, m) -> {
+                JsonObject mob = new JsonObject();
+                mob.addProperty("id", id);
+                mob.add("health", number(m.health()));
+                mob.add("damage", number(m.damage()));
+                mob.add("speed", number(m.speed()));
+                JsonArray traits = new JsonArray();
+                for (HardshipConfig.Trait t : m.traits()) traits.add(t.name().toLowerCase(Locale.ROOT));
+                mob.add("traits", traits);
+                mobs.add(mob);
+            });
+            blighted.add("mobs", mobs);
+        }
+        o.add("blighted", orNull(blighted));
+
+        JsonArray champions = new JsonArray();
+        if (hardship.hardship().enabled()) {
+            for (HardshipConfig.Champion c : hardship.champions().values()) {
+                if (!c.enabled()) continue;
+                JsonObject champion = new JsonObject();
+                champion.addProperty("id", c.id());
+                champion.addProperty("name", plain(c.name()));
+                champion.addProperty("color", c.color().bossbar());
+                champion.addProperty("mob", c.mob());
+                champion.add("health", number(c.health()));
+                champion.add("health_per_player", number(Hardship.HEALTH_PER_PLAYER));
+                champion.add("damage", number(c.damage()));
+                champion.add("ranged_damage", number(c.rangedDamage()));
+                champion.add("speed", number(c.speed()));
+                champion.add("knockback_resistance", number(c.knockbackResistance()));
+                champion.add("scale", number(c.scale()));
+                champion.add("follow_range", number(c.followRange()));
+                champion.addProperty("totems", c.totems());
+                champion.add("abilities", abilities(c.abilities()));
+                JsonArray phases = new JsonArray();
+                for (HardshipConfig.Phase p : c.phases()) {
+                    JsonObject phase = new JsonObject();
+                    phase.add("below", number(p.below()));
+                    phase.add("abilities", abilities(p.abilities()));
+                    phases.add(phase);
+                }
+                champion.add("phases", phases);
+                champions.add(champion);
+            }
+        }
+        o.add("champions", champions);
+        return o;
+    }
+
+    /** Each with its settings: durations in seconds, chances from 0 to 1. */
+    private static JsonArray abilities(List<HardshipConfig.AbilityConfig> abilities) {
+        JsonArray out = new JsonArray();
+        for (HardshipConfig.AbilityConfig a : abilities) {
+            JsonObject settings = new JsonObject();
+            for (String key : a.type().params().keySet()) {
+                Object value = a.settings().get(key);
+                String name = key.replace('-', '_');
+                if (value instanceof Number n) settings.add(name, number(n.doubleValue()));
+                else if (value instanceof Boolean flag) settings.addProperty(name, flag);
+                else if (value != null) settings.addProperty(name, value.toString());
+            }
+            JsonObject ability = new JsonObject();
+            ability.addProperty("type", a.type().id());
+            ability.add("settings", settings);
+            out.add(ability);
+        }
+        return out;
     }
 
     private static JsonArray pool(List<HardshipConfig.PoolEntry> entries) {

@@ -19,6 +19,8 @@ share:
   timings: true
   # What can drop and how often, champion weapons and bounties (loot.yaml, champions/, bounties.yaml).
   drops: true
+  # How strong Blighted Creatures and champions are, their traits, abilities and phases (blighted.yaml, champions/).
+  creatures: true
   # The state right now with its tier and age, whether a change was announced, a running surge and
   # a champion that is in the world: what players are told in the game.
   world: true

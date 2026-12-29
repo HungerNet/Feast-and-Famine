@@ -359,7 +359,7 @@ the broken file aside as `state.json.corrupt-<time>`, logs an error and starts f
 
 ## Website link
 
-Optional, and off until you set it up. A linked server tells HungerNet its timings and drops, and what the world is like
+Optional, and off until you set it up. A linked server tells HungerNet its timings, drops, Blighted Creatures and champions, and what the world is like
 right now. Its website shows them, for example <https://hungersmp.com/feast-and-famine>.
 
 1. On admin.hungernet.dev, open **Hunger SMP → Feast & Famine** and create a token. It is shown once.
@@ -375,6 +375,7 @@ can't be reached, the server doesn't notice, and the console says so once. `faf 
 |---|---|
 | `share.timings` | How long states last on average, how often the world reconsiders, tier ages, warnings, and when champions and surges can come. |
 | `share.drops` | Drop rates per state, what can drop, champions and their weapons, bounties and golden apples. |
+| `share.creatures` | How strong Blighted Creatures and champions are, their traits, abilities and phases. |
 | `share.world` | The state, tier and age right now, whether a change was announced, a surge, and champions in the world. |
 
 Never sent: the chance of a change, where a change leads, when the world evaluates next, how likely a surge is, a

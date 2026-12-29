@@ -608,6 +608,7 @@ public final class FafCommandHandler {
         List<String> shared = new ArrayList<>();
         if (share.timings()) shared.add("timings");
         if (share.drops()) shared.add("drops");
+        if (share.creatures()) shared.add("creatures");
         if (share.world()) shared.add("world");
         out.add(FafMessage.detail("Shares", (shared.isEmpty() ? "nothing" : String.join(", ", shared)) + " (link.yaml)"));
         out.add(FafMessage.detail("Address", share.apiUrl().toString()));

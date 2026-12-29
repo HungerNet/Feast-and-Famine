@@ -770,13 +770,14 @@ public final class ConfigLoader {
         List<String> w = prefixed(LINK, warnings);
         unknownKeys(node, Set.of("share", "api-url"), w);
         YamlNode share = node.child("share");
-        unknownKeys(share, Set.of("timings", "drops", "world"), w);
+        unknownKeys(share, Set.of("timings", "drops", "creatures", "world"), w);
         URI address = LinkSettings.address(node.string("api-url", LinkSettings.DEFAULT_API_URL));
         if (address == null) {
             node.problem("api-url", "must be a web address that starts with https:// (the server's token is sent to it)");
             address = LinkSettings.DEFAULT.apiUrl();
         }
-        return new LinkSettings(address, share.bool("timings", true), share.bool("drops", true), share.bool("world", true));
+        return new LinkSettings(address, share.bool("timings", true), share.bool("drops", true), share.bool("creatures", true),
+                share.bool("world", true));
     }
 
     // --- helpers -------------------------------------------------------------------------------

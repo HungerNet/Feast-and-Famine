@@ -11,12 +11,13 @@ import java.util.Set;
  * @param apiUrl  where it is sent, without a slash at the end
  * @param timings how long states last, and when champions and surges can come
  * @param drops   loot, champion weapons and bounties
+ * @param creatures how strong Blighted Creatures and champions are, and what they can do
  * @param world   the state right now, its tier and age, a surge and a champion
  */
-public record LinkSettings(URI apiUrl, boolean timings, boolean drops, boolean world) {
+public record LinkSettings(URI apiUrl, boolean timings, boolean drops, boolean creatures, boolean world) {
 
     public static final String DEFAULT_API_URL = "https://api.hungernet.dev/api/v1";
-    public static final LinkSettings DEFAULT = new LinkSettings(URI.create(DEFAULT_API_URL), true, true, true);
+    public static final LinkSettings DEFAULT = new LinkSettings(URI.create(DEFAULT_API_URL), true, true, true, true);
 
     private static final Set<String> LOCAL = Set.of("localhost", "127.0.0.1", "[::1]");
 
