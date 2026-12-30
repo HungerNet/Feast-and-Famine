@@ -45,6 +45,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.scores.PlayerTeam;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -155,17 +157,58 @@ public final class FabricCompat {
         return tag.value();
     }
 
+    // 26.3 has other names for these than 26.1 and 26.2, and this runtime is for all of them.
+    private static final Method IS_INVULNERABLE = method("isPermanentlyInvulnerable", "isInvulnerable");
+    private static final Method SET_INVULNERABLE = method("setPermanentlyInvulnerable", "setInvulnerable", boolean.class);
+    private static final Field HURT_PAUSE = hurtPause();
+
+    private static Method method(String name, String before, Class<?>... parameters) {
+        try {
+            return Entity.class.getMethod(name, parameters);
+        } catch (NoSuchMethodException e) {
+            try {
+                return Entity.class.getMethod(before, parameters);
+            } catch (NoSuchMethodException none) {
+                throw new IllegalStateException(none);
+            }
+        }
+    }
+
+    private static Field hurtPause() {
+        try {
+            return LivingEntity.class.getField("damageCooldownTime");
+        } catch (NoSuchFieldException e) {
+            try {
+                return Entity.class.getField("invulnerableTime");
+            } catch (NoSuchFieldException none) {
+                throw new IllegalStateException(none);
+            }
+        }
+    }
+
     static boolean invulnerable(Entity entity) {
-        return entity.isInvulnerable();
+        try {
+            return (boolean) IS_INVULNERABLE.invoke(entity);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static void setInvulnerable(Entity entity, boolean on) {
-        entity.setInvulnerable(on);
+        try {
+            SET_INVULNERABLE.invoke(entity, on);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** The next hit counts in full, however recent the last one was. */
-    static void endHurtPause(Entity entity) {
-        entity.invulnerableTime = 0;
+    static void endHurtPause(LivingEntity entity) {
+        try {
+            HURT_PAUSE.setInt(entity, 0);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static AttributeModifier reach(double blocks) {
