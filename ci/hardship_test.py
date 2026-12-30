@@ -186,7 +186,7 @@ def weapons(s, c, data, minecraft):
     s.send("setblock 0 201 2 minecraft:air")
     s.send(f"tp {c.name} -30.5 201 0.5")
     time.sleep(8)
-    for x, z, who in ((0.5, 0.5, "husk"), (7.5, 0.5, "husk"), (9, 0.5, "villager"), (14.5, 0.5, "husk")):
+    for x, z, who in ((0.5, 0.5, "husk"), (7.5, 0.5, "husk"), (9, 0.5, "villager"), (14.5, 0.5, "creeper")):
         s.run(f"summon minecraft:{who} {x} 201 {z} {{NoAI:1b,Tags:[\"x{int(x)}\"]}}", r"Summoned")
     owner = struct.unpack(">4i", uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{c.name}".encode()).digest(), version=3).bytes)
     mark = c.mark()
@@ -205,6 +205,7 @@ def weapons(s, c, data, minecraft):
     check(4 <= first <= 11, f"the trident and its lightning both hurt whom it hits ({first})")
     check(14 <= second < 20 and 14 <= third < 20, f"in a thunderstorm it goes on, from one to the next ({second}, {third})")
     check(villager == 20, f"but not to villagers ({villager})")
+    check("powered: 1b" in data("@e[tag=x14,limit=1]"), "and it charges creepers")
     fire = [data(f"@e[tag={t},limit=1]", "Fire") for t in ("x0", "x7", "x14")]
     check(all(re.match(r"-?\d+s?", f) and int(f.split("s")[0]) <= 0 for f in fire), f"nobody burns ({fire})")
     _, flames = s.run("execute if blocks -8 201 -8 24 203 8 -8 205 -8 all", r"Test passed|Test failed", 10)
