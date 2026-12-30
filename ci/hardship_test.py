@@ -104,9 +104,10 @@ def weapons(s, c, data, minecraft):
     """What the unique weapons do, on a glass platform (nothing spawns on it) in the sky."""
     s.run("faf state set balance", r"World state: Plenty -> Balance")
     s.send("weather clear")
-    s.send(f"clear {c.name}")
+    home = " ".join(re.findall(r"(-?[\d.]+)d", data(c.name, "Pos")))
     s.send(f"tp {c.name} 0.5 201 0.5")
     time.sleep(3)
+    s.send(f"clear {c.name}")   # not sooner: saplings lie around where the leaves were
     for command in ("fill -40 200 -10 40 200 10 minecraft:glass", "setblock 0 201 2 minecraft:anvil", "setblock 2 201 0 minecraft:enchanting_table"):
         s.run(command, r"filled|Changed the block")
     s.send(f"xp add {c.name} 200 levels")
@@ -212,7 +213,9 @@ def weapons(s, c, data, minecraft):
     s.send("weather clear")
     s.send(f"clear {c.name}")
     give("tidebreaker")   # looked for again after the restart
-    s.send(f"tp {c.name} 0.5 201 -5.5")
+    # Back down: the next champion must neither come to the platform nor be too far away for its boss bar.
+    s.send(f"tp {c.name} {home}")
+    s.run("fill -40 200 -10 40 200 10 minecraft:air", r"filled")
     time.sleep(1)
     s.run("faf state set plenty", r"World state: Balance -> Plenty")
 
