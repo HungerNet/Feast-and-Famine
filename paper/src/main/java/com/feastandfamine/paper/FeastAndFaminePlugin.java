@@ -39,6 +39,7 @@ public final class FeastAndFaminePlugin extends JavaPlugin {
 
         PaperHardship hardship = new PaperHardship(this, scheduler, logger);
         runtime = new FafRuntime(getDataFolder().toPath(), stateDir(), new Platform(scheduler, logger, hardship), logger);
+        hardship.start(runtime.hardship());
         runtime.start();
 
         PluginCommand command = getCommand(CommandConstants.ROOT);

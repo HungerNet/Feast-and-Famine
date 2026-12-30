@@ -21,6 +21,7 @@ import com.feastandfamine.common.config.HardshipConfig.PoolEntry;
 import com.feastandfamine.common.config.HardshipConfig.Rates;
 import com.feastandfamine.common.config.HardshipConfig.Surge;
 import com.feastandfamine.common.config.HardshipConfig.Trait;
+import com.feastandfamine.common.config.HardshipConfig.Lightning;
 import com.feastandfamine.common.config.HardshipConfig.Weapon;
 import com.feastandfamine.common.state.WorldState;
 
@@ -79,9 +80,15 @@ final class HardshipLoader {
     static HardshipConfig load(Function<String, Map<?, ?>> source, List<String> championFiles, List<String> warnings, List<String> problems) {
         HardshipLoader loader = new HardshipLoader(source, warnings, problems);
         Map<String, Champion> champions = new LinkedHashMap<>();
+        Map<String, String> weapons = new LinkedHashMap<>();
         for (String file : championFiles) {
             Champion c = loader.read(file, null, (node, w) -> champion(championId(file), node, w));
-            if (c != null) champions.put(c.id(), c);
+            if (c == null) continue;
+            for (Weapon weapon : c.weapons()) {
+                String other = weapons.putIfAbsent(weapon.id(), file);
+                if (other != null) problems.add(file + ": weapons." + weapon.id() + " is also in " + other + "; every weapon needs its own id");
+            }
+            champions.put(c.id(), c);
         }
         Map<String, Champion> all = Collections.unmodifiableMap(champions);
         return new HardshipConfig(loader.read(HARDSHIP, Hardship.OFF, HardshipLoader::hardship),
@@ -190,7 +197,7 @@ final class HardshipLoader {
 
     private static Champion champion(String id, YamlNode root, List<String> w) {
         ConfigLoader.unknownKeys(root, Set.of("enabled", "name", "mob", "color", "weight", "health", "damage", "ranged-damage", "speed",
-                "knockback-resistance", "scale", "follow-range", "totems", "abilities", "phases", "equipment", "weapon", "bossbar", "arrival", "defeat", "leave"), w);
+                "knockback-resistance", "scale", "follow-range", "totems", "abilities", "phases", "equipment", "weapons", "weapon-chance", "bossbar", "arrival", "defeat", "leave"), w);
         if (!root.has("mob")) root.problem("mob", "is required, for example mob: \"minecraft:zombie\"");
         if (!root.has("health")) root.problem("health", "is required, for example health: 80");
         Color color = parse(Color.class, root.choice("color", "red", ConfigLoader.BOSSBAR_COLORS));
@@ -217,19 +224,32 @@ final class HardshipLoader {
                     : plain(id(e.string(slot, "minecraft:air"))));
         }
 
-        Weapon weapon = null;
-        if (root.has("weapon")) {
-            YamlNode n = root.child("weapon");
-            weapon = new Weapon(item(n, w, Set.of("chance"), "champion:" + id), chances(n, "chance"));
-        }
+        List<Weapon> weapons = new ArrayList<>();
+        YamlNode ws = root.child("weapons");
+        for (Object key : ws.raw().keySet()) weapons.add(weapon(ws, String.valueOf(key), w));
         YamlNode b = root.child("bossbar");
         ConfigLoader.unknownKeys(b, Set.of("range"), w);
         return new Champion(id, root.bool("enabled", true), root.string("name", id), id(root.string("mob", "minecraft:zombie")), color,
                 root.decimal("weight", 1, 0, 1_000), root.decimal("health", 80, 1, 1_024), damage, root.decimal("ranged-damage", damage, 0, 1_000),
                 root.decimal("speed", 1, 0.1, 5), root.decimal("knockback-resistance", 0.5, 0, 1), root.decimal("scale", 1, 0.1, 5),
-                root.decimal("follow-range", 64, 1, 128), root.integer("totems", 1, 0, 100), abilities(root.child("abilities")), List.copyOf(phases), Collections.unmodifiableMap(equipment), weapon,
+                root.decimal("follow-range", 64, 1, 128), root.integer("totems", 1, 0, 100), abilities(root.child("abilities")), List.copyOf(phases), Collections.unmodifiableMap(equipment),
+                List.copyOf(weapons), chances(root, "weapon-chance"),
                 b.decimal("range", 64, 0, 256),
                 message(root, "arrival"), message(root, "defeat"), message(root, "leave"));
+    }
+
+    private static Weapon weapon(YamlNode weapons, String id, List<String> w) {
+        if (!CHAMPION_ID.matcher(id).matches()) weapons.problem(id, "must only have lowercase letters, digits and _");
+        YamlNode n = weapons.child(id);
+        ItemSpec item = item(n, w, Set.of("weight", "locked", "merge", "lightning"), Weapon.marker(id));
+        Lightning lightning = null;
+        if (n.has("lightning")) {
+            YamlNode l = n.child("lightning");
+            ConfigLoader.unknownKeys(l, Set.of("cooldown", "creepers"), w);
+            lightning = new Lightning(l.duration("cooldown", 3.0), l.decimal("creepers", 32, 0, 64));
+            if (!item.id().equals("minecraft:trident")) n.problem("lightning", "only works on a minecraft:trident");
+        }
+        return new Weapon(id, item, n.decimal("weight", 1, 0, 1_000), n.bool("locked", false), levels(n.child("merge")), lightning);
     }
 
     private static List<AbilityConfig> abilities(YamlNode node) {
@@ -353,12 +373,15 @@ final class HardshipLoader {
         if (!n.has("item")) n.problem("item", "is required, for example item: \"minecraft:diamond\"");
         int[] count = range(n, "count", 1, 64 * 36);
         int[] levels = range(n, "enchant-with-levels", 0, 100);
-        Map<String, Integer> enchantments = new LinkedHashMap<>();
-        YamlNode e = n.child("enchantments");
-        // Minecraft has names for levels up to X.
-        for (Object key : e.raw().keySet()) enchantments.put(id(String.valueOf(key)), e.integer(String.valueOf(key), 1, 1, 10));
         return new ItemSpec(id(n.string("item", "minecraft:air")), count[0], count[1], n.string("name", ""), n.strings("lore"),
-                enchantments, levels[0], levels[1], n.bool("worn", false), n.decimal("reach", 0, 0, 16), marker);
+                levels(n.child("enchantments")), levels[0], levels[1], n.bool("worn", false), n.decimal("reach", 0, 0, 16), marker);
+    }
+
+    /** Levels by enchantment. Minecraft has names for them up to X. */
+    private static Map<String, Integer> levels(YamlNode e) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Object key : e.raw().keySet()) out.put(id(String.valueOf(key)), e.integer(String.valueOf(key), 1, 1, 10));
+        return Collections.unmodifiableMap(out);
     }
 
     private static ItemSpec plain(String id) {

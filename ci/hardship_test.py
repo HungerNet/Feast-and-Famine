@@ -1,6 +1,7 @@
 """Hardship on a real server with a real player: the champion of a Blight (set, query, roll, warning,
 arrival at the world spawn, color, totem, loot), midnight, Blighted Creatures, surges, golden
-apples, unique weapons, a champion that exists only as a file, and a restart in the middle of a fight.
+apples, unique weapons (in an anvil, at an enchanting table, thrown in a thunderstorm, and what creepers
+think of them), a champion that exists only as a file, and a restart in the middle of a fight.
 
     python ci/hardship_test.py --loader paper --minecraft 26.4.1 --jar <faf jar> \\
         --java <jdk25>/bin/java --workdir hardship-server --config autogen/FeastAndFamine
@@ -11,12 +12,15 @@ Chances and waits are shortened in a copy of the shipped configuration. Folia ha
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
+import struct
 import sys
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -59,7 +63,7 @@ def configure(cfg: Path):
          (r"^  transition: 20s", "  transition: 4s"),
          (r"^  blight: \{.*\}", "  blight: { blighted: 100%, illusioners: 0% }"),
          (r"^  chance-per-minute: 6%", "  chance-per-minute: 0%"))
-    edit(cfg / "champions" / "barren_gale.yaml", (r"^  chance: 50%", "  chance: 100%"))
+    edit(cfg / "champions" / "barren_gale.yaml", (r"^weapon-chance: 50%", "weapon-chance: 100%"))
     edit(cfg / "loot.yaml", (r"^(\s*)chance: 10%", r"\1chance: 100%"))
     (cfg / "champions" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
 
@@ -94,6 +98,120 @@ def daytime(s):
         if m:
             return int(m.group(1)) % 24000
     return None
+
+
+def weapons(s, c, data, minecraft):
+    """What the unique weapons do, on a glass platform (nothing spawns on it) in the sky."""
+    s.run("faf state set balance", r"World state: Plenty -> Balance")
+    s.send("weather clear")
+    s.send(f"clear {c.name}")
+    s.send(f"tp {c.name} 0.5 201 0.5")
+    time.sleep(3)
+    for command in ("fill -40 200 -10 40 200 10 minecraft:glass", "setblock 0 201 2 minecraft:anvil", "setblock 2 201 0 minecraft:enchanting_table"):
+        s.run(command, r"filled|Changed the block")
+    s.send(f"xp add {c.name} 200 levels")
+
+    def give(weapon):
+        s.run(f"faf champion weapon {weapon} {c.name}", r"receives")
+
+    def bag():
+        return data(c.name, "Inventory")
+
+    def anvil():
+        """Puts the first two items of the hotbar into the anvil and takes what comes out."""
+        window = c.openBlock(0, 201, 2)
+        check(window is not None, "the anvil opens")
+        for slot in (30, 31, 2):
+            c.shiftClick(window or 0, slot)
+        c.closeWindow(window or 0)
+        time.sleep(0.5)
+        return bag()
+
+    # --- anvils
+    give("shatterglass"), give("shatterglass")
+    inv = anvil()
+    check(re.search(r"multishot\"?: 4", inv) is not None and inv.count("weapon:shatterglass") == 1, f"two Shatterglasses make one with Multishot IV: {inv[:300]}")
+    s.send(f"clear {c.name}")
+    s.run(f"give {c.name} minecraft:enchanted_book[stored_enchantments={{{'levels:{' if minecraft == '1.21.1' else ''}\"minecraft:mending\":1{'}' if minecraft == '1.21.1' else ''}}}]", r"Gave")
+    give("voidrender")
+    window = c.openBlock(0, 201, 2)
+    for slot in (31, 30, 2):
+        c.shiftClick(window or 0, slot)
+    c.closeWindow(window or 0)
+    time.sleep(0.5)
+    inv = bag()
+    check("weapon:voidrender" in inv and "enchanted_book" in inv and inv.count("mending") == 1, "Voidrender takes no Mending")
+
+    # --- enchanting tables: a plain sword, and one that is marked as a locked weapon
+    def offers(marker):
+        s.send(f"clear {c.name}")
+        s.run(f"give {c.name} minecraft:netherite_sword{marker}", r"Gave")
+        window, mark = c.openBlock(2, 201, 0), c.mark()
+        c.shiftClick(window or 0, 29)
+        time.sleep(0.5)
+        costs = [int.from_bytes(p[-2:], "big") for _, p in c.since(mark, "container_set_data") if int.from_bytes(p[-4:-2], "big") < 3]
+        c.closeWindow(window or 0)
+        return any(costs)
+    check(offers(""), "an enchanting table has offers for a plain sword")
+    check(not offers('[custom_data={PublicBukkitValues:{"feastandfamine:item":"weapon:voidrender"}}]'), "and none for a locked weapon")
+
+    # --- creepers
+    def comes():
+        s.send("summon minecraft:creeper 25.5 201 0.5 {Fuse:200,PersistenceRequired:1b}")
+        closer = False
+        for _ in range(16):
+            time.sleep(0.5)
+            if any("passed" in l for l in s.run("execute positioned 0.5 201 0.5 if entity @e[type=minecraft:creeper,distance=..12]", r"Test passed|Test failed", 10)[1]):
+                closer = True
+                break
+        s.send("kill @e[type=minecraft:creeper]")
+        return closer
+    s.send(f"clear {c.name}")
+    s.send("setblock 2 201 0 minecraft:air")
+    give("stormcaller")
+    time.sleep(1)
+    check(not comes(), "creepers do not care about Channeling II")
+    give("stormcaller")
+    inv = anvil()
+    check(re.search(r"channeling\"?: 3", inv) is not None and "loyalty" in inv, "two Stormcallers make one with Channeling III")
+    # What is taken out of an anvil goes to the last slot of the hotbar; the first one is in the hand.
+    s.run(f"item replace entity {c.name} hotbar.0 from entity {c.name} hotbar.8", r"Replaced")
+    s.send(f"item replace entity {c.name} hotbar.8 with minecraft:air")
+    time.sleep(1)
+    check(comes(), "creepers notice whoever holds Channeling III from afar")
+
+    # --- lightning: on a husk, and from there to another and past a villager
+    s.send("weather thunder")
+    s.send("setblock 0 201 2 minecraft:air")
+    s.send(f"tp {c.name} -30.5 201 0.5")
+    time.sleep(8)
+    for x, z, who in ((0.5, 0.5, "husk"), (7.5, 0.5, "husk"), (9, 0.5, "villager"), (14.5, 0.5, "husk")):
+        s.run(f"summon minecraft:{who} {x} 201 {z} {{NoAI:1b,Tags:[\"x{int(x)}\"]}}", r"Summoned")
+    owner = struct.unpack(">4i", uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{c.name}".encode()).digest(), version=3).bytes)
+    mark = c.mark()
+    s.run(f"summon minecraft:trident 0.5 206 0.5 {{NoGravity:1b,Owner:[I;{','.join(map(str, owner))}]}}", r"Summoned")
+    s.run(f"data modify entity @e[type=minecraft:trident,limit=1] item set from entity {c.name} Inventory[0]", r"Modified")
+    s.run("data merge entity @e[type=minecraft:trident,limit=1] {NoGravity:0b,Motion:[0.0,-1.0,0.0]}", r"Modified")
+    time.sleep(4)
+
+    def health(tag):
+        m = re.search(r"([\d.]+)f", data(f"@e[tag={tag},limit=1]", "Health"))
+        return float(m.group(1)) if m else 0
+    first, second, villager, third = (health(t) for t in ("x0", "x7", "x9", "x14"))
+    check(4 <= first <= 11, f"the trident and its lightning both hurt whom it hits ({first})")
+    check(14 <= second < 20 and 14 <= third < 20, f"in a thunderstorm it goes on, from one to the next ({second}, {third})")
+    check(villager == 20, f"but not to villagers ({villager})")
+    fire = [data(f"@e[tag={t},limit=1]", "Fire") for t in ("x0", "x7", "x14")]
+    check(all(re.match(r"-?\d+s?", f) and int(f.split("s")[0]) <= 0 for f in fire), f"nobody burns ({fire})")
+    _, flames = s.run("execute if blocks -8 201 -8 24 203 8 -8 205 -8 all", r"Test passed|Test failed", 10)
+    check(any("passed" in l for l in flames), "and nothing does")
+    s.send("kill @e[type=!minecraft:player]")
+    s.send("weather clear")
+    s.send(f"clear {c.name}")
+    give("tidebreaker")   # looked for again after the restart
+    s.send(f"tp {c.name} 0.5 201 -5.5")
+    time.sleep(1)
+    s.run("faf state set plenty", r"World state: Balance -> Plenty")
 
 
 def main():
@@ -166,9 +284,9 @@ def main():
         s.run("faf champion set starved", r"there is none")
         check(True, "a champion can only be set during a Blight")
         s.run("faf state set blight", r"World state: Balance -> Blight")
-        check("no champion" in query(), "a Blight can come without a champion")
+        check("no Scourge" in query(), "a Blight can come without a champion")
         s.run("faf champion roll", r"will appear at the world spawn in")
-        s.run("faf champion set nobody", r"There is no champion nobody")
+        s.run("faf champion set nobody", r"There is no Scourge nobody")
         line, _ = s.run("faf champion set barren_gale", r"will appear at the world spawn in")
         check("Barren Gale" in line, "`/faf champion set`: " + bt.tail(line))
         check("Barren Gale" in query(), "`/faf champion query` names it")
@@ -179,7 +297,7 @@ def main():
         time.sleep(1)
         here = query()
         check("is here" in here, "`/faf champion query` tells where it is: " + bt.tail(here)[-90:])
-        s.run("faf champion roll", r"already had its champion")
+        s.run("faf champion roll", r"already had its Scourge")
         check(True, "there is only one champion per Blight")
         gale = "@e[tag=faf.champion.barren_gale,limit=1]"
         if not folia:
@@ -218,11 +336,11 @@ def main():
             check(re.search(r"wind_burst\"?: 5", inv + ground) is not None, "it drops a mace with Wind Burst V")
 
         # --- weapons
-        s.run(f"faf champion weapon drowned_king {c.name}", r"receives")
+        s.run(f"faf champion weapon tidebreaker {c.name}", r"receives")
         time.sleep(1)
         if not folia:
             inv = data(c.name, "Inventory")
-            check(re.search(r"riptide\"?: 5", inv) is not None and "champion:drowned_king" in inv, "`/faf champion weapon` gives a trident with Riptide V")
+            check(re.search(r"riptide\"?: 5", inv) is not None and "weapon:tidebreaker" in inv, "`/faf champion weapon` gives a trident with Riptide V")
 
         # --- midnight
         _, out = s.run("faf debug hardship", r"Playing")
@@ -234,7 +352,7 @@ def main():
         # --- Blighted Creatures
         def blighted():
             _, out = s.run("faf debug hardship", r"Playing")
-            m = next((m for m in (re.search(r"(\d+) Blighted, \d+ champion", l) for l in out) if m), None)
+            m = next((m for m in (re.search(r"(\d+) Blighted, \d+ Scourge", l) for l in out) if m), None)
             return int(m.group(1)) if m else 0
         deadline = time.monotonic() + 90
         while blighted() == 0 and time.monotonic() < deadline:
@@ -300,6 +418,7 @@ def main():
             while not husks("") and time.monotonic() < deadline:
                 time.sleep(1)
             check(husks(",tag=faf.artificial") and not husks(",tag=!faf.artificial"), "mobs from spawners are marked as worth nothing extra")
+            weapons(s, c, data, a.minecraft)
         mark = c.mark()
         c.command("faf bounties")
         check(c.waitFor("system_chat", b"Three", 5, mark) is not None or c.waitFor("system_chat", b"/", 1, mark) is not None, "a player can look at their bounties")
@@ -328,7 +447,7 @@ def main():
         time.sleep(4)
         here = query()
         check("Starved" in here and "is here" in here, "after a restart the same champion is still here: " + bt.tail(here)[-90:])
-        s.run("faf champion roll", r"already had its champion")
+        s.run("faf champion roll", r"already had its Scourge")
         check(c.waitFor("boss_event", b"Starved", 10) is not None, "its boss bar returns")
         if not folia:
             check(re.search(r"riptide\"?: 5", data(c.name, "Inventory")) is not None, "the trident still has Riptide V")
@@ -342,7 +461,7 @@ def main():
         time.sleep(1)
         gone = c.waitFor("system_chat", b"Starved", 1, mark) is not None
         if not folia:   # those called by an admin cannot be removed there
-            gone = gone and any(", 0 champion" in l for l in s.run("faf debug hardship", r"Playing")[1])
+            gone = gone and any(", 0 Scourge" in l for l in s.run("faf debug hardship", r"Playing")[1])
         check(gone, "a champion leaves with its Blight")
         # Without the player, the trident and the farewell above are missing too: this says so.
         why = "" if c.error is None else next((l for l in reversed(s.lines) if "lost connection" in l), "the server gave no reason")

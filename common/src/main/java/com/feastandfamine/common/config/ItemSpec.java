@@ -17,7 +17,7 @@ import java.util.random.RandomGenerator;
  * @param maxLevels    at most this many levels
  * @param worn         true: some of its durability is used up
  * @param reach        extra attack reach in blocks
- * @param marker       identifies one of the mod's unique items ({@code champion:starved}), or ""
+ * @param marker       identifies one of the mod's unique items ({@code weapon:stormcaller}), or ""
  */
 public record ItemSpec(String id, int minCount, int maxCount, String name, List<String> lore, Map<String, Integer> enchantments,
                        int minLevels, int maxLevels, boolean worn, double reach, String marker) {

@@ -28,6 +28,8 @@ class FakeHardship implements HardshipPlatform {
     @Override public long time() { return time; }
     @Override public void time(long total, boolean now) { time = total; }
     @Override public double tickMillis() { return 10; }
+    int lured;
+    @Override public void lure() { lured++; }
 
     @Override
     public void give(UUID player, List<ItemSpec> items, Consumer<List<Integer>> undelivered) {
@@ -77,7 +79,7 @@ class FakeHardship implements HardshipPlatform {
         final String mob;
         final MobProfile profile;
         double x, y = 64, z, health;
-        boolean removed, totem;
+        boolean removed, totem, blind;
         int arrows;
         final List<Foe> foes = new ArrayList<>();
         final List<Body> copies = new ArrayList<>();
@@ -113,7 +115,7 @@ class FakeHardship implements HardshipPlatform {
         @Override public List<Foe> foes(double range) {
             return foes.stream().filter(f -> Math.hypot(f.x() - x, f.z() - z) <= range).toList();
         }
-        @Override public boolean sees(Foe foe) { return true; }
+        @Override public boolean sees(Foe foe) { return !blind; }
         Foe attacked;
         @Override public void attack(Foe foe) { attacked = foe; }
         @Override public boolean hasTarget() { return attacked != null; }

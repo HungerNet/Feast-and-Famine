@@ -89,9 +89,10 @@ final class PaperItems {
         return item;
     }
 
-    static boolean unique(ItemStack item) {
-        return item != null && item.getType() != Material.AIR && item.hasItemMeta()
-                && item.getItemMeta().getPersistentDataContainer().has(MARKER, PersistentDataType.STRING);
+    /** Which unique item it is, or null. */
+    static String marker(ItemStack item) {
+        return item == null || item.getType() == Material.AIR || !item.hasItemMeta() ? null
+                : item.getItemMeta().getPersistentDataContainer().get(MARKER, PersistentDataType.STRING);
     }
 
     /** Item names are italic unless they say otherwise. */

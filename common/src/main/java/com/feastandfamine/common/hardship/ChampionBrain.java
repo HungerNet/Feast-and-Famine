@@ -31,7 +31,7 @@ final class ChampionBrain {
         void say(ChampionBrain brain, MessageVariant message, boolean everyone);
         /** Shows its health to players nearby; null hides it. */
         void bossbar(ChampionBrain brain, BossbarView view);
-        void defeated(ChampionBrain brain, WorldState state, Map<UUID, String> contributors, List<ItemSpec> loot, boolean weapon);
+        void defeated(ChampionBrain brain, WorldState state, Map<UUID, String> contributors, List<ItemSpec> loot, ItemSpec weapon);
         void gone(ChampionBrain brain);
     }
 
@@ -333,15 +333,12 @@ final class ChampionBrain {
             if (e.getValue() >= max * CREDIT) credit.put(e.getKey(), names.get(e.getKey()));
         }
         List<ItemSpec> loot = List.of();
-        boolean weapon = false;
+        ItemSpec weapon = null;
         HardshipView view = events.view();
         if (!credit.isEmpty()) {
             loot = new ArrayList<>(LootDirector.champion(view, state, random));
-            double chance = champion.weapon() == null ? 0 : champion.weapon().chance(state);
-            if (byPlayers >= max * WEAPON_CREDIT && random.nextDouble() < chance) {
-                weapon = true;
-                loot.add(champion.weapon().item().roll(random));
-            }
+            if (byPlayers >= max * WEAPON_CREDIT && random.nextDouble() < champion.weaponChance(state)) weapon = LootDirector.weapon(champion, random);
+            if (weapon != null) loot.add(weapon.roll(random));
         }
         finish();
         events.defeated(this, state, credit, loot, weapon);

@@ -21,6 +21,22 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
         return Optional.ofNullable(champions.get(id));
     }
 
+    /** The weapon with this id, whichever champion leaves it, or null. */
+    public Weapon weapon(String id) {
+        for (Champion c : champions.values()) for (Weapon w : c.weapons()) if (w.id().equals(id)) return w;
+        return null;
+    }
+
+    /** The weapon an item is marked as, or null. */
+    public Weapon marked(String marker) {
+        return marker != null && marker.startsWith("weapon:") ? weapon(marker.substring("weapon:".length())) : null;
+    }
+
+    /** Every champion's weapons. */
+    public List<String> weaponIds() {
+        return champions.values().stream().flatMap(c -> c.weapons().stream()).map(Weapon::id).toList();
+    }
+
     // --- hardship.yaml -------------------------------------------------------------------------
 
     /** @param worlds dimension ids in which anything dangerous may appear */
@@ -111,13 +127,16 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
      * @param abilities     always available
      * @param phases        ordered by {@code below}, highest first; the lowest reached one adds its abilities
      * @param equipment     by slot: {@code mainhand offhand head chest legs feet}
+     * @param weapons       it leaves one of them at most
      */
     public record Champion(String id, boolean enabled, String name, String mob, Color color, double weight, double health,
                            double damage, double rangedDamage, double speed, double knockbackResistance, double scale,
-                           double followRange, int totems, List<AbilityConfig> abilities, List<Phase> phases, Map<String, ItemSpec> equipment, Weapon weapon,
+                           double followRange, int totems, List<AbilityConfig> abilities, List<Phase> phases, Map<String, ItemSpec> equipment,
+                           List<Weapon> weapons, Map<WorldState, Double> weaponChance,
                            double bossbarRange, MessageVariant arrival, MessageVariant defeat, MessageVariant leave) {
 
-        public ItemSpec weaponItem() { return weapon == null ? null : weapon.item(); }
+        /** That it leaves one of its weapons. */
+        public double weaponChance(WorldState state) { return weapons.isEmpty() ? 0 : weaponChance.getOrDefault(state, 0.0); }
     }
 
     /** @param settings one value for each of the type's parameters */
@@ -132,9 +151,24 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
     /** @param below share of health at which the phase begins */
     public record Phase(double below, MessageVariant message, List<AbilityConfig> abilities) {}
 
-    public record Weapon(ItemSpec item, Map<WorldState, Double> chance) {
-        public double chance(WorldState state) { return chance.getOrDefault(state, 0.0); }
+    /**
+     * A champion's unique item.
+     *
+     * @param weight    how often it is the one that is left, relative to the champion's others
+     * @param locked    it takes no enchantments besides its own
+     * @param merge     two of them in an anvil raise these enchantments by a level, up to the given one
+     * @param lightning what a trident calls where it lands, or null
+     */
+    public record Weapon(String id, ItemSpec item, double weight, boolean locked, Map<String, Integer> merge, Lightning lightning) {
+        /** What the item is marked with. */
+        public static String marker(String id) { return "weapon:" + id; }
     }
+
+    /**
+     * @param cooldownSeconds between two strikes of the same player
+     * @param creepers        blocks from which creepers notice whoever holds one that chains on (Channeling III)
+     */
+    public record Lightning(double cooldownSeconds, double creepers) {}
 
     // --- loot.yaml -----------------------------------------------------------------------------
 

@@ -9,9 +9,12 @@ import com.feastandfamine.common.hardship.MobBody;
 import com.feastandfamine.common.hardship.MobProfile;
 import com.feastandfamine.common.hardship.SpawnDirector;
 import com.feastandfamine.common.hardship.Tags;
+import com.feastandfamine.common.hardship.WeaponAnvil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,6 +27,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -36,6 +41,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
@@ -58,6 +66,7 @@ public final class FabricHardship implements HardshipPlatform {
             EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
     private static final class Task {
+        /** It stops when this one is gone; null: nothing. */
         final Mob mob;
         final int ticks;
         final BooleanSupplier run;
@@ -94,7 +103,7 @@ public final class FabricHardship implements HardshipPlatform {
     void tick() {
         tasks.addAll(added);
         added.clear();
-        tasks.removeIf(t -> t.mob.isRemoved() || --t.left <= 0 && !again(t));
+        tasks.removeIf(t -> t.mob != null && t.mob.isRemoved() || --t.left <= 0 && !again(t));
     }
 
     private static boolean again(Task t) {
@@ -103,6 +112,13 @@ public final class FabricHardship implements HardshipPlatform {
     }
 
     void every(Mob mob, int ticks, BooleanSupplier task) { added.add(new Task(mob, ticks, task)); }
+
+    void later(int ticks, Runnable task) {
+        added.add(new Task(null, ticks, () -> {
+            task.run();
+            return false;
+        }));
+    }
 
     @Override
     public void runGlobal(Runnable task) {
@@ -345,13 +361,93 @@ public final class FabricHardship implements HardshipPlatform {
         return out;
     }
 
-    /** An anvil would cut a unique weapon's enchantments down to Minecraft's usual maximum. */
-    public static void anvil(AbstractContainerMenu menu) {
-        ItemStack left = menu.getSlot(0).getItem(), result = menu.getSlot(2).getItem();
-        if (result.isEmpty() || !FabricItems.unique(left)) return;
-        for (Holder<Enchantment> e : left.getEnchantments().keySet()) {
-            int before = left.getEnchantments().getLevel(e), now = result.getEnchantments().getLevel(e);
-            if (now > 0 && now < before) result.enchant(e, before);
+    // --- weapons -------------------------------------------------------------------------------------
+
+    private static HardshipConfig.Weapon weapon(ItemStack item) {
+        FabricHardship h = FeastAndFamineFabric.hardship();
+        return h == null || h.hardship == null || item.isEmpty() ? null : h.hardship.weapon(FabricItems.marker(item));
+    }
+
+    public static boolean locked(ItemStack item) {
+        HardshipConfig.Weapon w = weapon(item);
+        return w != null && w.locked();
+    }
+
+    public static boolean callsLightning(ItemStack item) {
+        HardshipConfig.Weapon w = weapon(item);
+        return w != null && w.lightning() != null;
+    }
+
+    private int channeling(ItemStack item) {
+        return FabricItems.enchantment(server, "minecraft:channeling").map(e -> EnchantmentHelper.getItemEnchantmentLevel(e, item)).orElse(0);
+    }
+
+    /** A projectile has hit something, or, as Minecraft tells it on every tick of its flight, nothing. */
+    public void landed(Projectile projectile, HitResult hit) {
+        if (hit.getType() == HitResult.Type.MISS || hardship == null || !(projectile.level() instanceof ServerLevel level) || !(projectile.getOwner() instanceof ServerPlayer thrower)
+                || !EntityType.getKey(projectile.getType()).toString().equals("minecraft:trident")) return;
+        ItemStack item = projectile.getWeaponItem();
+        HardshipConfig.Weapon w = item == null ? null : weapon(item);
+        if (w == null || w.lightning() == null) return;
+        Entity struck = hit instanceof EntityHitResult e ? e.getEntity() : null;
+        Vec3 at = struck != null ? struck.position()
+                : hit instanceof BlockHitResult b ? Vec3.atBottomCenterOf(b.getBlockPos().relative(b.getDirection())) : hit.getLocation();
+        hardship.storm().landed(new FabricStorm(this, level, thrower, projectile), thrower.getUUID(), w.lightning(), channeling(item), at.x, at.y, at.z,
+                struck == null ? null : struck.getUUID());
+    }
+
+    private double lures(ServerPlayer p) {
+        ItemStack main = p.getMainHandItem(), off = p.getOffhandItem();
+        return Math.max(hardship.lures(FabricItems.marker(main), channeling(main)), hardship.lures(FabricItems.marker(off), channeling(off)));
+    }
+
+    @Override
+    public void lure() {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            double range = playing(p) ? lures(p) : 0;
+            if (range <= 0) continue;
+            for (Creeper c : p.level().getEntitiesOfClass(Creeper.class, p.getBoundingBox().inflate(range),
+                    c -> c.isAlive() && c.getTarget() == null && c.distanceTo(p) <= range && c.hasLineOfSight(p))) {
+                c.setTarget(p);
+                every(c, 20, () -> {
+                    if (c.getTarget() != p) return false;
+                    if (lures(p) >= c.distanceTo(p)) return true;
+                    if (c.distanceTo(p) > c.getAttributeValue(Attributes.FOLLOW_RANGE)) c.setTarget(null);
+                    return false;
+                });
+            }
         }
+    }
+
+    private WeaponAnvil.Slot slot(ItemStack item) {
+        if (item.isEmpty()) return null;
+        Map<String, Integer> enchantments = new HashMap<>();
+        for (Holder<Enchantment> e : item.getEnchantments().keySet()) enchantments.put(e.getRegisteredName(), item.getEnchantments().getLevel(e));
+        return new WeaponAnvil.Slot(FabricItems.marker(item), enchantments, item.getDamageValue(), item.getMaxDamage());
+    }
+
+    /** @return what it costs, or 0 for what Minecraft asks for */
+    public static int anvil(AbstractContainerMenu menu, String name) {
+        FabricHardship h = FeastAndFamineFabric.hardship();
+        ItemStack left = menu.getSlot(0).getItem(), right = menu.getSlot(1).getItem(), vanilla = menu.getSlot(2).getItem();
+        if (h == null || left.isEmpty() || FabricItems.marker(left) == null) return 0;
+        WeaponAnvil.Result r = WeaponAnvil.combine(weapon(left), h.slot(left), h.slot(right), h.slot(vanilla));
+        if (r == null) return 0;
+        ItemStack out = r == WeaponAnvil.Result.NOTHING ? ItemStack.EMPTY : r.cost() > 0 ? left.copy() : vanilla;
+        if (!out.isEmpty()) {
+            EnchantmentHelper.updateEnchantments(out, all -> {
+                all.removeIf(e -> true);
+                r.enchantments().forEach((id, level) -> FabricItems.enchantment(h.server, id).ifPresent(e -> all.set(e, level)));
+            });
+            out.setDamageValue(r.damage());
+            if (r.cost() > 0) {
+                // Combining stays possible however often it was done.
+                out.set(DataComponents.REPAIR_COST, Math.max(left.getOrDefault(DataComponents.REPAIR_COST, 0), right.getOrDefault(DataComponents.REPAIR_COST, 0)));
+                if (name != null && !name.isBlank() && !name.equals(left.getHoverName().getString())) out.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+            }
+        }
+        menu.getSlot(2).set(out);
+        menu.broadcastChanges();
+        return r.cost();
     }
 }

@@ -8,6 +8,7 @@ import com.feastandfamine.common.config.HardshipConfig.Bounty;
 import com.feastandfamine.common.config.HardshipConfig.Champion;
 import com.feastandfamine.common.config.HardshipConfig.Phase;
 import com.feastandfamine.common.config.HardshipConfig.PoolEntry;
+import com.feastandfamine.common.config.HardshipConfig.Weapon;
 import com.feastandfamine.common.config.HardshipConfig.Trait;
 import com.feastandfamine.common.config.ItemSpec;
 import com.feastandfamine.common.config.MessageVariant;
@@ -74,6 +75,7 @@ public final class Hardship implements EngineListener {
     private final Roster roster;
     private final SpawnDirector spawns;
     private final LootDirector loot;
+    private final Stormcaller storm = new Stormcaller(System::currentTimeMillis);
     private final Surges surges = new Surges();
     private final ChampionPlan plan = new ChampionPlan();
     private final NightSky night;
@@ -125,6 +127,7 @@ public final class Hardship implements EngineListener {
         if (tick % 20 != 0) return;
         players.second(platform.players());
         roster.prune();
+        if (config.champions().values().stream().flatMap(c -> c.weapons().stream()).anyMatch(w -> w.lightning() != null && w.lightning().creepers() > 0)) platform.lure();
         surge(surges.second(config.hardship().surge(), config.hardship().enabled(), engine.currentState(), active(), engine.stateAgeTicks(),
                 engine.pending().isPresent(), random));
         if (surges.running()) surgeBar();
@@ -176,7 +179,7 @@ public final class Hardship implements EngineListener {
             String where = "champions/" + champion.id() + ".yaml";
             check(out, where, Kind.MOB, champion.mob());
             for (ItemSpec i : champion.equipment().values()) check(out, where, i);
-            if (champion.weapon() != null) check(out, where, champion.weapon().item());
+            for (Weapon weapon : champion.weapons()) check(out, where, weapon.item());
             List<AbilityConfig> abilities = new ArrayList<>(champion.abilities());
             for (Phase p : champion.phases()) abilities.addAll(p.abilities());
             for (AbilityConfig a : abilities) if (a.settings().containsKey("effect")) check(out, where, Kind.EFFECT, a.text("effect"));
@@ -277,9 +280,9 @@ public final class Hardship implements EngineListener {
     public List<String> championStatus() {
         List<String> out = new ArrayList<>();
         if (!blight()) {
-            out.add("There is no Blight, so there is no champion.");
+            out.add("There is no Blight, so there is no Scourge.");
         } else if (plan.visit != visit() || plan.champion == null) {
-            out.add("This Blight has no champion.");
+            out.add("This Blight has no Scourge.");
         } else {
             String name = championName(plan.champion);
             if (!plan.came) {
@@ -309,10 +312,10 @@ public final class Hardship implements EngineListener {
         if (id.equals("none")) {
             plan.begin(visit(), null, 0);
             save();
-            return Result.ok("This Blight will have no champion.");
+            return Result.ok("This Blight will have no Scourge.");
         }
         Champion c = config().champions().get(id);
-        if (c == null) return Result.no("There is no champion " + id + " (" + String.join(", ", championIds()) + ").");
+        if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
         if (!platform.known(Kind.MOB, c.mob())) return Result.no("This Minecraft version has no " + c.mob() + ".");
         if (!c.enabled()) return Result.no(championName(id) + " is turned off in champions/" + id + ".yaml.");
         return decide(c);
@@ -322,14 +325,14 @@ public final class Hardship implements EngineListener {
         Result refused = cannotChange();
         if (refused != null) return refused;
         Champion c = pick();
-        return c == null ? Result.no("No champion is enabled in champions/.") : decide(c);
+        return c == null ? Result.no("No Scourge is enabled in champions/.") : decide(c);
     }
 
     private Result cannotChange() {
         if (!config().hardship().enabled()) return Result.no("Hardship is turned off in hardship.yaml.");
-        if (engine.currentState() != WorldState.BLIGHT) return Result.no("Champions only come with a Blight, and there is none. /faf champion spawn calls one at any time.");
+        if (engine.currentState() != WorldState.BLIGHT) return Result.no("Scourges only come with a Blight, and there is none. /faf champion spawn calls one at any time.");
         if (plan.visit == visit() && (plan.came || plan.placing)) {
-            return Result.no("This Blight already had its champion: " + championName(plan.champion) + ". /faf champion spawn calls another one.");
+            return Result.no("This Blight already had its Scourge: " + championName(plan.champion) + ". /faf champion spawn calls another one.");
         }
         return null;
     }
@@ -346,7 +349,7 @@ public final class Hardship implements EngineListener {
     /** Calls one at once near a player (null: at the world spawn). It stays in any state, until it is defeated. */
     public Result summon(String id, UUID near) {
         Champion c = config().champions().get(id);
-        if (c == null) return Result.no("There is no champion " + id + " (" + String.join(", ", championIds()) + ").");
+        if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
         if (!platform.known(Kind.MOB, c.mob())) return Result.no("This Minecraft version has no " + c.mob() + ".");
         platform.place(near, c.mob(), SpawnDirector.championProfile(c, 1, Tags.SUMMONED), near == null ? 0 : 4, 12, body -> {
             if (body == null) logger.warn("The champion " + id + " could not be called: there is no room, or another plugin or the peaceful difficulty prevents it");
@@ -356,12 +359,26 @@ public final class Hardship implements EngineListener {
     }
 
     public Result giveWeapon(String id, UUID to, String name) {
-        Champion c = config().champions().get(id);
-        if (c == null || c.weapon() == null) return Result.no("There is no champion " + id + " with a weapon.");
-        platform.give(to, List.of(c.weapon().item().roll(random)), left -> {
-            if (!left.isEmpty()) logger.warn("The weapon of " + id + " did not fit into " + name + "'s inventory");
+        Weapon weapon = config().weapon(id);
+        if (weapon == null) return Result.no("There is no weapon " + id + " (" + String.join(", ", weaponIds()) + ").");
+        platform.give(to, List.of(weapon.item().roll(random)), left -> {
+            if (!left.isEmpty()) logger.warn("The weapon " + id + " did not fit into " + name + "'s inventory");
         });
-        return Result.ok(name + " receives " + DisplayText.strip(DisplayText.colorize(c.weapon().item().name())) + ".");
+        return Result.ok(name + " receives " + DisplayText.strip(DisplayText.colorize(weapon.item().name())) + ".");
+    }
+
+    public List<String> weaponIds() { return config().weaponIds(); }
+
+    /** The weapon an item is marked as, or null. Safe on any thread. */
+    public Weapon weapon(String marker) { return marker == null ? null : view.config().marked(marker); }
+
+    /** Lightning where such tridents land. */
+    public Stormcaller storm() { return storm; }
+
+    /** From how far creepers notice someone who holds this; 0: as usual. Safe on any thread. */
+    public double lures(String marker, int channeling) {
+        Weapon w = weapon(marker);
+        return w == null || w.lightning() == null || channeling < Stormcaller.CHAINS_ON ? 0 : w.lightning().creepers();
     }
 
     public List<String> championIds() { return List.copyOf(config().champions().keySet()); }
@@ -546,7 +563,7 @@ public final class Hardship implements EngineListener {
         }
 
         @Override
-        public void defeated(ChampionBrain brain, WorldState state, Map<UUID, String> contributors, List<ItemSpec> loot, boolean weapon) {
+        public void defeated(ChampionBrain brain, WorldState state, Map<UUID, String> contributors, List<ItemSpec> loot, ItemSpec weapon) {
             Champion c = brain.champion();
             platform.runGlobal(() -> {
                 if (!brain.summoned() && brain.visit() == plan.visit) {
@@ -554,14 +571,14 @@ public final class Hardship implements EngineListener {
                     save();
                 }
                 Map<String, String> values = Map.of("champion", c.name() + "&r", "player", ChampionBrain.names(contributors),
-                        "weapon", weapon ? c.weapon().item().name() + "&r" : "");
+                        "weapon", weapon == null ? "" : weapon.name() + "&r");
                 display.announce(c.defeat(), values, null);
                 webhooks.hardship("faf_champion_defeated", c.defeat(), values, o -> {
                     o.add("champion", describe(c));
                     com.google.gson.JsonArray names = new com.google.gson.JsonArray();
                     contributors.values().forEach(names::add);
                     o.add("players", names);
-                    o.addProperty("weapon", weapon ? DisplayText.strip(DisplayText.colorize(c.weapon().item().name())) : null);
+                    o.addProperty("weapon", weapon == null ? null : DisplayText.strip(DisplayText.colorize(weapon.name())));
                 });
                 for (UUID id : contributors.keySet()) credit(id, false, c.id());
             });
@@ -582,7 +599,7 @@ public final class Hardship implements EngineListener {
         List<String> out = new ArrayList<>();
         if (v.rates().blighted() > 0 && v.config().blighted().enabled()) out.add("Blighted Creatures");
         if (v.rates().illusioners() > 0) out.add("Illusioners");
-        if (blight() && v.config().hardship().champion().enabled()) out.add("a champion");
+        if (blight() && v.config().hardship().champion().enabled()) out.add("a Scourge");
         if (blight() && v.config().hardship().night().enabled()) out.add("endless night");
         if (v.rareDrops() > 1 || v.bonusDrops() > 0) out.add("better loot");
         if (v.goldenApples() > 0) out.add("golden apples among the leaves");
@@ -595,7 +612,7 @@ public final class Hardship implements EngineListener {
         out.add(Map.entry("Hardship", v.config().hardship().enabled() ? "on, number " + hardship : "off"));
         out.add(Map.entry("Spawns", percent(v.rates().blighted()) + " Blighted, " + percent(v.rates().illusioners()) + " Illusioners, " + percent(v.companions()) + " companions"));
         out.add(Map.entry("Loot", "rare drops x" + v.rareDrops() + ", bonus " + percent(v.bonusDrops()) + ", golden apples " + percent(v.goldenApples())));
-        out.add(Map.entry("Loaded", roster.blighted() + " Blighted, " + roster.champions().size() + " champion(s)"));
+        out.add(Map.entry("Loaded", roster.blighted() + " Blighted, " + roster.champions().size() + " Scourge(s)"));
         out.add(Map.entry("Champion", String.join(" ", championStatus())));
         out.add(Map.entry("Surge", surgeStatus()));
         out.add(Map.entry("Sky", night.describe()));
