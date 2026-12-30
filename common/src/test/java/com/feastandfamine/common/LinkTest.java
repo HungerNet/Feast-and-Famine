@@ -149,7 +149,13 @@ class LinkTest {
         JsonObject starved = byId(drops.getAsJsonArray("champions"), "starved");
         assertEquals("The Starved", starved.get("name").getAsString(), "no color codes");
         assertEquals(0.5, starved.get("weapon_chance").getAsDouble());
-        assertEquals("Famine's Fang", starved.getAsJsonObject("weapon").get("name").getAsString());
+        assertEquals("Famine's Fang", starved.getAsJsonArray("weapons").get(0).getAsJsonObject().get("name").getAsString());
+        com.google.gson.JsonArray tridents = byId(drops.getAsJsonArray("champions"), "drowned_king").getAsJsonArray("weapons");
+        assertEquals(2, tridents.size());
+        JsonObject storm = tridents.get(1).getAsJsonObject();
+        assertTrue(storm.get("lightning").getAsBoolean());
+        assertEquals(3, storm.getAsJsonObject("merges").get("minecraft:channeling").getAsInt());
+        assertFalse(storm.get("locked").getAsBoolean());
         assertEquals(6, drops.getAsJsonArray("champions").size());
         assertTrue(drops.getAsJsonArray("bounties").size() > 0);
 

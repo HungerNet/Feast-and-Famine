@@ -1,8 +1,10 @@
 run: true
-version: 1.0-dev.10
+version: 1.0-dev.11
 description: |
-  Timings and drops on the server's website. The link is optional, and nothing is sent until you set it up.
-  - The website shows how long states last, what drops, how strong champions and Blighted Creatures are and how the world is doing, always as the server is configured
-  - Set it up with `faf link setup <token>` in the console. `faf link` shows how it's doing
-  - The new link.yaml chooses what is shared. What the world does next is never sent, and neither is anything about players
-  - Upgrading: nothing to do
+  Champions are now called Scourges, and their weapons are new.
+  - Stormcaller, the Drowned King's second trident, calls lightning wherever it lands in rain and thunderstorms
+  - Shatterglass, a crossbow with Multishot III, replaces the Mirage Bow. Combine two for more, up to Multishot X
+  - All the other weapons are rebalanced, and Voidrender lost its extra reach
+  - The Mirage can no longer hide inside walls
+  - A Scourge can have several weapons: `weapons` in champions/
+  - Upgrading: delete the files in champions/ so that the new ones are written. The website link needs the website's update too

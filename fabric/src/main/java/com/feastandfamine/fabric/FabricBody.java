@@ -30,7 +30,9 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -140,6 +142,11 @@ final class FabricBody implements MobBody {
         if (mob.getTarget() != target) mob.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
     }
 
+    /** Whether no block is between two places. */
+    static boolean clear(ServerLevel level, Vec3 from, Vec3 to, Entity by) {
+        return level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, by)).getType() == HitResult.Type.MISS;
+    }
+
     static boolean solid(ServerLevel level, BlockPos pos) { return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty(); }
 
     /** The place at (x, y, z) or up to three blocks above or below where {@code entity} can stand, or null. */
@@ -201,10 +208,11 @@ final class FabricBody implements MobBody {
 
     @Override
     public MobBody copy(MobProfile profile) {
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 24; i++) {
             double angle = Math.random() * Math.PI * 2, r = 2 + Math.random() * 3;
             Vec3 at = standing(mob, x() + Math.cos(angle) * r, y(), z() + Math.sin(angle) * r);
-            if (at != null) return platform.spawn(level(), at, mob.getType(), profile);
+            // One it cannot see would be out of everyone's reach, and it could end up there itself.
+            if (at != null && clear(level(), mob.getEyePosition(), at.add(0, mob.getEyeHeight(), 0), mob)) return platform.spawn(level(), at, mob.getType(), profile);
         }
         return null;
     }

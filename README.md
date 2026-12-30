@@ -20,7 +20,7 @@ Bot can relay all of this to Discord.
   How the world moves is one file, `balancing.yaml`: say how long states should last and how often
   Blight should come, and the mod works out the chances.
 * **Greater danger, greater reward.** Famines bring [Blighted Creatures](#hardship), and a Blight brings endless
-  night, surges and perhaps a champion with a weapon of its own. Plenty has golden apples.
+  night, surges and perhaps a Scourge with a weapon of its own. Plenty has golden apples.
 * **A page of its own, if you want one.** An optional [link](#website-link) shows the server's timings and drops on its
   website, always as they are configured.
 
@@ -142,9 +142,9 @@ Purpur and Folia) is created on first start. Existing files are never overwritte
 | `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults. |
 | `balancing.yaml` | How the world moves: how long each state lasts, how often it reconsiders and how often Blight comes. See [Balancing](#balancing). |
 | `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
-| `hardship.yaml` | How dangerous each state is; the champion of a Blight, its night and its surges. See [Hardship](#hardship). |
+| `hardship.yaml` | How dangerous each state is; the Scourge of a Blight, its night and its surges. See [Hardship](#hardship). |
 | `blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
-| `champions/<id>.yaml` | One file per champion: its mob, abilities, weapon and messages. |
+| `champions/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
 | `loot.yaml` | What kills are worth, and golden apples in Plenty. |
 | `bounties.yaml` | Goals for players, and their rewards. |
 | `webhooks.yaml` | Discord / HungerNet Bot notifications. |
@@ -264,41 +264,61 @@ long a state lasts or where it leads. Everything is vanilla mobs, items and soun
   players from 64 blocks away and hunt them.
 * **Endless night.** When a Blight comes, the sky glides to midnight and stays there. When it passes, the sky glides
   on to morning. This moves the main world's real time.
-* **One champion at most per Blight**, with a 75% chance. It appears at the world spawn a few minutes in, and everyone
+* **One Scourge at most per Blight**, with a 75% chance. It appears at the world spawn a few minutes in, and everyone
   is told two minutes before (`warning`). It leaves with the Blight, but finishes a fight it is in (3 minutes at most).
 * **Blight Surges** are short, unpredictable outbursts with more monsters and better loot.
 * **Bounties**: `/faf bounties`. Rewards go straight to the player.
 * **Golden apples**: in Plenty, 10% of the apples that fall from oak and dark oak leaves are golden.
 
-| Champion | Is a | Color | Leaves (50%) |
+| Scourge | Is a | Color | Leaves (50%) |
 |---|---|---|---|
-| The Starved | zombie | red | Famine's Fang, a sword with Sharpness VII and Looting IV |
-| The Withered Archer | skeleton | white | Bow of Decay, with Power VII and Infinity with Mending |
-| The Hollow | enderman | purple | Voidrender, a sword with one block more reach |
-| The Drowned King | drowned | blue | Tidebreaker, a trident with Riptide V |
-| The Barren Gale | breeze | yellow | Windfall, a mace with Wind Burst V |
-| The Mirage | illusioner | pink | Mirage Bow, with Multishot (twice as likely to come as each of the others) |
+| The Starved | zombie | red | Famine's Fang |
+| The Withered Archer | skeleton | white | Bow of Decay |
+| The Hollow | enderman | purple | Voidrender |
+| The Drowned King | drowned | blue | Tidebreaker or Stormcaller |
+| The Barren Gale | breeze | yellow | Windfall |
+| The Mirage (twice as likely to come as each of the others) | illusioner | pink | Shatterglass |
 
-The color is that of its outline and boss bar. A champion holds a Totem of Undying and loses at most a fifth of its
+The color is that of its outline and boss bar. A Scourge holds a Totem of Undying and loses at most a fifth of its
 health to one hit, so it cannot be killed at once. It gets 30% more health per further player near the spawn when it
 appears. Everyone who dealt at least a tenth of its health gets credit for bounties.
+
+**Their weapons:**
+
+| Weapon | Is | Enchantments |
+|---|---|---|
+| Famine's Fang | iron sword | Sharpness VI, Looting V, Unbreaking V |
+| Bow of Decay | bow | Power V, Punch III, Infinity, Unbreaking V |
+| Voidrender | netherite sword | Sharpness VII, Sweeping Edge III, and no others |
+| Tidebreaker | trident | Riptide V, Unbreaking V, Mending |
+| Stormcaller | trident | Channeling II, Loyalty V, Unbreaking V, Mending |
+| Windfall | mace | Wind Burst V, Unbreaking V, Mending. Players choose Density or Breach. |
+| Shatterglass | crossbow | Multishot III, Piercing IV, Unbreaking V, and no others |
+
+* **Stormcaller** calls lightning wherever it lands in rain and thunderstorms, under the open sky, once every 3 seconds.
+  It starts no fires and never hurts whoever threw it. In a thunderstorm, sparks jump to two more monsters or players.
+* **Two Stormcallers** in an anvil make one with Channeling III: in a thunderstorm, real bolts go on from target to
+  target, five at most. They spare pets, villagers and items.
+* **Two Shatterglasses** in an anvil make one with one more level of Multishot, up to X.
+* Voidrender and Shatterglass take no other enchantments, neither in an anvil nor at an enchanting table. They can be
+  repaired and renamed.
 
 **Farms earn nothing extra.** Mobs from spawners, trial spawners and spawn eggs never drop more, and neither do mobs no
 player fought. After 25 kills in the same area within 10 minutes the extra fades out. Vanilla drops are never reduced.
 
-**Adding your own.** A champion is a file: copy one in `champions/`, change its mob, name and abilities, and
-`/faf reload`. `champions/starved.yaml` explains every setting. A Blighted mob is a line in `blighted.yaml`. If the
+**Adding your own.** Commands and files call a Scourge a champion. Each is a file: copy one in `champions/`, change its
+mob, name and abilities, and `/faf reload`. It can have any number of `weapons`, and leaves one of them. `champions/starved.yaml` explains every setting. A Blighted mob is a line in `blighted.yaml`. If the
 Minecraft version does not have a mob, item or enchantment you name, the console says so and it is left out.
 
 Good to know:
 
-* On peaceful difficulty there are no champions. If there is no room at the world spawn, the console says so and the
+* On peaceful difficulty there are no Scourges. If there is no room at the world spawn, the console says so and the
   mod tries again every 30 seconds.
-* A champion whose chunk is not loaded waits there, and has its full health when somebody comes.
+* A Scourge whose chunk is not loaded waits there, and has its full health when somebody comes.
 * Slimes, magma cubes and silverfish give nothing extra, because they multiply when killed.
 * Outlines get their color from scoreboard teams named `faf_<color>`. Players on a scoreboard of another plugin see
   them in white.
-* An anvil does not lower the enchantments of a champion's weapon.
+* An anvil does not lower the enchantments of a Scourge's weapon.
 
 ## Commands
 
@@ -315,11 +335,11 @@ Good to know:
 | `/faf settings [<setting> [true\|false]]` | `settings` | 0 | A player's own preferences: `join-messages`, `actionbar`, `bossbar`. Saved per player. |
 | `/faf info` | `info` | 0 | What the current state does to hunger, and where it can lead. |
 | `/faf bounties [claim]` | `bounties` | 0 | A player's bounties. `claim`: rewards that did not fit into the inventory. |
-| `/faf champion [query]` | `champion` | 3 | This Blight's champion: who, when, and where it is. |
-| `/faf champion set <champion\|none>` | `champion` | 3 | Chooses this Blight's champion. Players still get the whole warning. |
-| `/faf champion roll` | `champion` | 3 | Draws this Blight's champion again. It always picks one. |
+| `/faf champion [query]` | `champion` | 3 | This Blight's Scourge: who, when, and where it is. |
+| `/faf champion set <champion\|none>` | `champion` | 3 | Chooses this Blight's Scourge. Players still get the whole warning. |
+| `/faf champion roll` | `champion` | 3 | Draws this Blight's Scourge again. It always picks one. |
 | `/faf champion spawn <champion> [player]` | `champion` | 3 | Calls one now, in any state, at the world spawn or near a player. It stays until it is defeated. |
-| `/faf champion weapon <champion> [player]` | `champion` | 3 | Gives its weapon. |
+| `/faf champion weapon <weapon> [player]` | `champion` | 3 | Gives one of their weapons. |
 | `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
 | `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
@@ -349,7 +369,7 @@ the evaluations held, the timing, when the next tier begins and a pending change
 | `config/FeastAndFamine/` or `plugins/FeastAndFamine/` | The configuration (see above). |
 | `<world>/feastandfamine/state.json` | The saved world: state, age, evaluations held and any pending change. The tier is not stored: it follows from the age. Written atomically; the previous copy is kept as `state.json.bak`. |
 | `<world>/feastandfamine/players.json` | Players' `/faf settings` choices. |
-| `<world>/feastandfamine/hardship.json` | This Blight's champion and the surge. |
+| `<world>/feastandfamine/hardship.json` | This Blight's Scourge and the surge. |
 | `<world>/feastandfamine/bounties.json` | Bounty progress and rewards that wait to be claimed. |
 
 | `<configuration folder>/link-token` | The [website link](#website-link)'s token. Only there while the server is linked. Keep it to yourself. |
@@ -359,7 +379,7 @@ the broken file aside as `state.json.corrupt-<time>`, logs an error and starts f
 
 ## Website link
 
-Optional, and off until you set it up. A linked server tells HungerNet its timings, drops, Blighted Creatures and champions, and what the world is like
+Optional, and off until you set it up. A linked server tells HungerNet its timings, drops, Blighted Creatures and Scourges, and what the world is like
 right now. Its website shows them, for example <https://hungersmp.com/feast-and-famine>.
 
 1. On admin.hungernet.dev, open **Hunger SMP → Feast & Famine** and create a token. It is shown once.
@@ -373,13 +393,13 @@ can't be reached, the server doesn't notice, and the console says so once. `faf 
 
 | Key | Shares |
 |---|---|
-| `share.timings` | How long states last on average, how often the world reconsiders, tier ages, warnings, and when champions and surges can come. |
-| `share.drops` | Drop rates per state, what can drop, champions and their weapons, bounties and golden apples. |
-| `share.creatures` | How strong Blighted Creatures and champions are, their traits, abilities and phases. |
-| `share.world` | The state, tier and age right now, whether a change was announced, a surge, and champions in the world. |
+| `share.timings` | How long states last on average, how often the world reconsiders, tier ages, warnings, and when Scourges and surges can come. |
+| `share.drops` | Drop rates per state, what can drop, Scourges and their weapons, bounties and golden apples. |
+| `share.creatures` | How strong Blighted Creatures and Scourges are, their traits, abilities and phases. |
+| `share.world` | The state, tier and age right now, whether a change was announced, a surge, and Scourges in the world. |
 
 Never sent: the chance of a change, where a change leads, when the world evaluates next, how likely a surge is, a
-champion that was drawn but not announced, and anything about players.
+Scourge that was drawn but not announced, and anything about players.
 
 ## Webhooks
 
@@ -394,7 +414,7 @@ some events with `events: [...]`.
 | `faf_state_changed` | The world entered a new state. |
 | `faf_tier_changed` | Balance or Plenty reached the age of its next tier (`tier_1` → `tier_2` → `tier_3`; at most two per visit, none while a change is pending), or an admin set a tier. |
 | `faf_transition_warning` | A change has been decided and comes soon. |
-| `faf_champion_warning` | A Blight's champion comes soon. Adds `champion` (`id`, `name`, `color`) and `seconds_left`. |
+| `faf_champion_warning` | A Blight's Scourge comes soon. Adds `champion` (`id`, `name`, `color`) and `seconds_left`. |
 | `faf_champion_appeared` | It is at the world spawn. Adds `champion`. |
 | `faf_champion_defeated` | Adds `champion`, `players` (who defeated it) and `weapon` (its name if it was left, else `null`). |
 | `faf_surge_started`, `faf_surge_ended` | A Blight Surge. |

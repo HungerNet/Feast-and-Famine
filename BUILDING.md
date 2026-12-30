@@ -20,8 +20,8 @@ common/                          loader-independent core (Java 21) + JUnit tests
   balance/     BalanceSolver (targets to chances), WorldForecast (long-run averages for /faf balance)
   gameplay/    GameplayModifiers (food multipliers), WorldEffects (drain, potion effects)
   hardship/    Hardship (coordinator), ChampionPlan, ChampionBrain, Ability / Abilities, Roster, SpawnDirector,
-               LootDirector, FarmDamping, Surges, BountyBoard, NightSky. HardshipPlatform, MobBody and Foe are
-               what each loader implements
+               LootDirector, WeaponAnvil, Stormcaller, FarmDamping, Surges, BountyBoard, NightSky.
+               HardshipPlatform, MobBody, Foe and Stormcaller.Storm are what each loader implements
   runtime/     FafRuntime: all of the above on a running server; each loader creates one
 fabric/src/main/java             shared Fabric sources: lifecycle/food/join mixins, FabricDisplay,
                                  FabricEffects, Brigadier registration, FabricHardship (spawns, damage, loot, anvil)
@@ -191,7 +191,7 @@ embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: 1.0-dev.10`), a `run` flag and a release
+`version.yaml` holds the version (`version: 1.0-dev.11`), a `run` flag and a release
 description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:

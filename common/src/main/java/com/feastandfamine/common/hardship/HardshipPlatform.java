@@ -36,6 +36,9 @@ public interface HardshipPlatform {
      */
     void place(UUID player, String mob, MobProfile profile, double min, double max, Consumer<MobBody> result);
 
+    /** Once a second: creepers go for whoever holds a trident that {@link Hardship#lures} them. */
+    void lure();
+
     /** The world spawn, as {x, y, z}, and its dimension. */
     record Place(String world, double x, double y, double z) {}
     Place spawn();

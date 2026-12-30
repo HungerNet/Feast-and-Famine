@@ -64,11 +64,11 @@ public final class FafCommandHandler {
             new Usage("/faf settings <setting> [true|false]", "settings", "your join messages, actionbar and boss bar"),
             new Usage("/faf info", "info", "what the current state does to hunger"),
             new Usage("/faf bounties [claim]", "bounties", "your bounties; claim: rewards that did not fit"),
-            new Usage("/faf champion [query]", "champion", "this Blight's champion: who, when and where"),
-            new Usage("/faf champion set <champion|none>", "champion", "choose this Blight's champion"),
-            new Usage("/faf champion roll", "champion", "draw this Blight's champion again"),
+            new Usage("/faf champion [query]", "champion", "this Blight's Scourge: who, when and where"),
+            new Usage("/faf champion set <champion|none>", "champion", "choose this Blight's Scourge"),
+            new Usage("/faf champion roll", "champion", "draw this Blight's Scourge again"),
             new Usage("/faf champion spawn <champion> [player]", "champion", "call one now, in any state"),
-            new Usage("/faf champion weapon <champion> [player]", "champion", "give its weapon"),
+            new Usage("/faf champion weapon <weapon> [player]", "champion", "give a Scourge's weapon"),
             new Usage("/faf surge [query|start|stop]", "surge", "the Blight Surge"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
             new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
@@ -220,7 +220,8 @@ public final class FafCommandHandler {
     /** What can follow {@code /faf champion <command>}. */
     public static List<String> championIds(Context ctx, String command) {
         if (ctx.hardship() == null) return List.of();
-        List<String> out = new ArrayList<>(command.equals("set") || command.equals("spawn") || command.equals("weapon") ? ctx.hardship().championIds() : List.of());
+        List<String> out = new ArrayList<>(command.equals("set") || command.equals("spawn") ? ctx.hardship().championIds()
+                : command.equals("weapon") ? ctx.hardship().weaponIds() : List.of());
         if (command.equals("set")) out.add("none");
         return out;
     }
@@ -409,11 +410,11 @@ public final class FafCommandHandler {
 
     private static void champion(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
         Hardship h = ctx.hardship();
-        out.add(FafMessage.header("Champion"));
+        out.add(FafMessage.header("Scourge"));
         String sub = args.length > 1 ? lower(args[1]) : "query";
         if (List.of("set", "spawn", "weapon").contains(sub) && args.length < 3) {
-            out.add(FafMessage.error("Missing <champion>"));
-            out.add(FafMessage.info("Champions: " + String.join(", ", championIds(ctx, sub))));
+            out.add(FafMessage.error(sub.equals("weapon") ? "Missing <weapon>" : "Missing <champion>"));
+            out.add(FafMessage.info((sub.equals("weapon") ? "Weapons: " : "Scourges: ") + String.join(", ", championIds(ctx, sub))));
             return;
         }
         switch (sub) {
@@ -537,7 +538,7 @@ public final class FafCommandHandler {
                     + percent(forecast.famineToBlight()) + " of famines get that far"));
             HardshipConfig.Hardship h = config.hardship().hardship();
             if (h.enabled() && h.champion().enabled()) {
-                out.add(FafMessage.detail("Champions", num(forecast.blightsPerDay() * h.champion().chance()) + " a day, at most one per Blight"));
+                out.add(FafMessage.detail("Scourges", num(forecast.blightsPerDay() * h.champion().chance()) + " a day, at most one per Blight"));
             }
         }
         out.add(FafMessage.info("Long-run averages in active server time, not a prediction. " + (config.balancingFromTargets()

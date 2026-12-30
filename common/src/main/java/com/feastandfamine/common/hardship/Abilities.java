@@ -328,6 +328,10 @@ final class Abilities {
 
         @Override
         boolean run(ChampionBrain brain, Foe target, int ticks) {
+            // The game draws its images around it, through walls. Its ash shows where it really is.
+            MobBody b = brain.body();
+            b.particles("minecraft:ash", b.x(), b.y() + 1, b.z(), 24, 0.3);
+            b.particles("minecraft:white_ash", b.x(), b.y() + 1, b.z(), 12, 0.3);
             return ticks < config.ticks("duration");
         }
     }
@@ -358,8 +362,11 @@ final class Abilities {
             copies.removeIf(MobBody::gone);
             if (copies.isEmpty()) return false;
             if (ticks >= nextSwap) {
+                // Never into a place from which it cannot fight.
+                List<MobBody> open = target == null ? List.of() : copies.stream().filter(c -> c.sees(target)).toList();
+                if (open.isEmpty()) return true;
                 nextSwap = ticks + config.ticks("swap-every");
-                brain.swapWith(copies.get(brain.random().nextInt(copies.size())));
+                brain.swapWith(open.get(brain.random().nextInt(open.size())));
             }
             return true;
         }

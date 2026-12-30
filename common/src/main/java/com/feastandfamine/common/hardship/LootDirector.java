@@ -1,5 +1,6 @@
 package com.feastandfamine.common.hardship;
 
+import com.feastandfamine.common.config.HardshipConfig.Champion;
 import com.feastandfamine.common.config.HardshipConfig.PoolEntry;
 import com.feastandfamine.common.config.ItemSpec;
 import com.feastandfamine.common.state.WorldState;
@@ -100,6 +101,11 @@ public final class LootDirector {
             if (found != null) out.add(found);
         }
         return out;
+    }
+
+    /** One of a champion's weapons, by weight. */
+    public static ItemSpec weapon(Champion champion, RandomGenerator r) {
+        return pick(champion.weapons().stream().map(w -> new PoolEntry(w.weight(), WorldState.FAMINE_1, w.item())).toList(), WorldState.BLIGHT, r);
     }
 
     /** One entry by weight from those that {@code state} can drop; null when there are none. */

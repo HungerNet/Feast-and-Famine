@@ -30,7 +30,7 @@ bounties:
       - { item: "minecraft:golden_apple" }
   named_prey:
     name: "Named Prey"
-    description: "Defeat a champion"
+    description: "Defeat a Scourge"
     objective: kill_champions
     count: 1
     rewards:
@@ -47,7 +47,7 @@ bounties:
       - { item: "minecraft:experience_bottle", count: 16 }
   three_crowns:
     name: "Three Crowns"
-    description: "Defeat 3 different champions"
+    description: "Defeat 3 different Scourges"
     objective: kill_different_champions
     count: 3
     states: [blight]
