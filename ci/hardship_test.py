@@ -193,7 +193,9 @@ def weapons(s, c, data, minecraft):
     s.run(f"data modify entity @e[type=minecraft:trident,limit=1] item set from entity {c.name} Inventory[0]", r"Modified")
     # Paper 1.21.11 takes a trident's damage from its data, where the command leaves 2.
     s.run("data merge entity @e[type=minecraft:trident,limit=1] {damage:8.0d,NoGravity:0b,Motion:[0.0,-1.0,0.0]}", r"Modified")
-    time.sleep(4)
+    time.sleep(2.5)
+    s.send("weather clear")   # lightning of the storm itself would burn
+    time.sleep(0.5)
 
     def health(tag):
         m = re.search(r"([\d.]+)f", data(f"@e[tag={tag},limit=1]", "Health"))
