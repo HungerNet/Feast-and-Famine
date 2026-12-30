@@ -153,9 +153,11 @@ public final class LinkSnapshot {
                 champion.addProperty("name", plain(c.name()));
                 champion.addProperty("color", c.color().bossbar());
                 champion.add("weight", number(c.weight()));
-                champion.add("weapon", c.weapon() == null ? JsonNull.INSTANCE : item(c.weapon().item()));
+                JsonArray weapons = new JsonArray();
+                for (HardshipConfig.Weapon w : c.weapons()) weapons.add(weapon(w));
+                champion.add("weapons", weapons);
                 // A Blight is where a champion comes on its own; other states only matter to /faf champion spawn.
-                champion.add("weapon_chance", number(c.weapon() == null ? 0 : c.weapon().chance(WorldState.BLIGHT)));
+                champion.add("weapon_chance", number(c.weaponChance(WorldState.BLIGHT)));
                 champions.add(champion);
             }
         }
@@ -284,6 +286,21 @@ public final class LinkSnapshot {
         return out;
     }
 
+    private static JsonObject weapon(HardshipConfig.Weapon w) {
+        JsonObject o = item(w.item());
+        o.add("weight", number(w.weight()));
+        o.addProperty("locked", w.locked());
+        o.add("merges", levels(w.merge()));
+        o.addProperty("lightning", w.lightning() != null);
+        return o;
+    }
+
+    private static JsonObject levels(Map<String, Integer> enchantments) {
+        JsonObject o = new JsonObject();
+        for (Map.Entry<String, Integer> e : new java.util.TreeMap<>(enchantments).entrySet()) o.addProperty(e.getKey(), e.getValue());
+        return o;
+    }
+
     private static JsonObject item(ItemSpec i) {
         JsonObject o = new JsonObject();
         o.addProperty("id", i.id());
@@ -291,9 +308,7 @@ public final class LinkSnapshot {
         o.addProperty("max", i.maxCount());
         String name = plain(i.name());
         o.addProperty("name", name.isEmpty() ? null : name);
-        JsonObject enchantments = new JsonObject();
-        for (Map.Entry<String, Integer> e : new java.util.TreeMap<>(i.enchantments()).entrySet()) enchantments.addProperty(e.getKey(), e.getValue());
-        o.add("enchantments", enchantments);
+        o.add("enchantments", levels(i.enchantments()));
         o.addProperty("min_levels", i.minLevels());
         o.addProperty("max_levels", i.maxLevels());
         o.addProperty("worn", i.worn());

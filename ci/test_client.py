@@ -176,6 +176,25 @@ class Client:
         self.sequence += 1
         self.send("use_item", varint(0) + varint(self.sequence) + struct.pack(">ff", 0.0, 0.0))
 
+    def openBlock(self, x: int, y: int, z: int):
+        """Right-clicks a block; the id of the window it opens, or None."""
+        mark = self.mark()
+        self.sequence += 1
+        position = (x & 0x3FFFFFF) << 38 | (z & 0x3FFFFFF) << 12 | y & 0xFFF
+        border = b"\0" if self.spec["version"] >= 768 else b""   # since 1.21.2
+        self.send("use_item_on", varint(0) + struct.pack(">Q", position) + varint(1) + struct.pack(">fff", 0.5, 1.0, 0.5) + b"\0" + border + varint(self.sequence))
+        opened = self.waitFor("open_screen", mark=mark, timeout=5)
+        return None if opened is None else readVarint(opened)[0]
+
+    def shiftClick(self, window: int, slot: int) -> None:
+        """Without saying what it expects to happen, so the server sends the outcome."""
+        self.send("container_click", varint(window) + varint(0) + struct.pack(">hb", slot, 0) + varint(1) + varint(0) + b"\0")
+        time.sleep(0.4)
+
+    def closeWindow(self, window: int) -> None:
+        self.send("container_close", varint(window))
+        time.sleep(0.2)
+
     def mark(self) -> int:
         return len(self.packets)
 

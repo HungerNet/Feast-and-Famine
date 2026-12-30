@@ -292,6 +292,44 @@ class HardshipTest {
         assertTrue(body.copies.stream().allMatch(b -> b.removed));
     }
 
+    @Test
+    void theMirageOnlyTradesPlacesWithACopyThatCanFight() throws Exception {
+        start(QUICK, 1);
+        blight();
+        hardship.setChampion("mirage");
+        ticks(11 * 20);
+        Body body = fake.placed.get(0);
+        steve.x = 6;
+        body.foes.add(steve);
+        for (int i = 0; i < 30 && body.copies.isEmpty(); i++) {
+            hardship.playerHurt(body.id, body.mob, body.profile.tags(), false, steve, 1);
+            body.health = body.maxHealth() * 0.5;
+            ticks(20);
+        }
+        for (Body copy : body.copies) {
+            copy.x = 3;
+            copy.blind = true; // behind a wall
+        }
+        body.x = 0;
+        ticks(15 * 20);
+        assertEquals(0, body.x);
+        body.copies.get(1).blind = false;
+        body.copies.get(1).x = 4;
+        ticks(20);
+        assertEquals(4, body.x);
+    }
+
+    @Test
+    void theDrownedKingLeavesEitherTrident() throws Exception {
+        start(QUICK, 1);
+        java.util.Map<String, Integer> left = new java.util.TreeMap<>();
+        var king = engine.config().hardship().champions().get("drowned_king");
+        java.util.Random r = new java.util.Random(4);
+        for (int i = 0; i < 10_000; i++) left.merge(LootDirector.weapon(king, r).marker(), 1, Integer::sum);
+        assertEquals(java.util.Set.of("weapon:stormcaller", "weapon:tidebreaker"), left.keySet());
+        assertEquals(5_000, left.get("weapon:stormcaller"), 200);
+    }
+
     // --- the sky -----------------------------------------------------------------------------------
 
     @Test

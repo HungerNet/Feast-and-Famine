@@ -6,6 +6,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceKey;
@@ -90,8 +91,10 @@ final class FabricItems {
         if (item.getMaxDamage() > 0) item.setDamageValue((int) (item.getMaxDamage() * ThreadLocalRandom.current().nextDouble(min, max)));
     }
 
-    static boolean unique(ItemStack item) {
+    /** Which unique item it is, or null. */
+    static String marker(ItemStack item) {
         CustomData data = item.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.copyTag().get(DATA) instanceof CompoundTag values && values.contains(MARKER);
+        return data != null && data.copyTag().get(DATA) instanceof CompoundTag values && values.get(MARKER) instanceof StringTag marker
+                ? FabricCompat.text(marker) : null;
     }
 }

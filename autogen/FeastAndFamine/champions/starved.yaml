@@ -1,4 +1,5 @@
-# Feast & Famine champion. Every file in this folder is one champion; the file's name is its id.
+# Feast & Famine Scourge. Players call them Scourges; files and commands say champion. Every file in
+# this folder is one of them; the file's name is its id.
 # To add your own, copy a file, rename it (lowercase letters, digits and _) and run /faf reload.
 # To remove a shipped one, set enabled: false (a deleted file comes back at the next start).
 #
@@ -15,7 +16,18 @@
 #                     never ends the fight. They are held in the offhand.
 #   follow-range      blocks from which it hunts players (default 64)
 #   equipment         mainhand, offhand, head, chest, legs, feet. Never dropped.
-#   weapon            its unique item, with a chance (or one per state)
+#   weapon-chance     that it leaves one of its weapons (or a chance per state)
+#   weapons           its unique items by id. To give it another one, add another entry.
+#
+# Each weapon has the settings of an item (see loot.yaml) and:
+#   weight            how often this is the one it leaves, relative to its others (default 1)
+#   locked            true: takes no enchantments but its own. It can still be repaired.
+#   merge             { multishot: 10 }: two of this weapon in an anvil raise that enchantment by one
+#                     level, up to this one
+#   lightning         { cooldown, creepers }, for a trident with Channeling: in rain and thunderstorms it
+#                     calls lightning wherever it lands under the open sky. In a thunderstorm that goes on
+#                     to two more with Channeling II, and from one to the next, as real bolts, with III.
+#                     creepers: how many blocks away they notice whoever holds one with III (0: as usual)
 #
 # Abilities (all settings are optional, except effect):
 #   on_hit_effect     { effect, level, duration }
@@ -50,14 +62,15 @@ abilities:
   leap: { cooldown: 8s, warning: 0.5s, min-range: 5, max-range: 12 }
   devour: { food-at-most: 6, heals: 6 }
 
-weapon:
-  name: "&6Famine's Fang"
-  item: "minecraft:netherite_sword"
-  lore:
-    - "&7Carried by The Starved."
-    - "&8It was never full either."
-  enchantments: { sharpness: 7, looting: 4, unbreaking: 5, mending: 1 }
-  chance: 50%
+weapon-chance: 50%
+weapons:
+  famines_fang:
+    name: "&6Famine's Fang"
+    item: "minecraft:iron_sword"
+    lore:
+      - "&7Carried by The Starved."
+      - "&8It was never full either."
+    enchantments: { sharpness: 6, looting: 5, unbreaking: 5 }
 
 bossbar: { range: 64 }
 arrival:

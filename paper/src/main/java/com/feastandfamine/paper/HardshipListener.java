@@ -1,11 +1,15 @@
 package com.feastandfamine.paper;
 
 import com.feastandfamine.common.config.HardshipConfig.Champion;
+import com.feastandfamine.common.config.HardshipConfig.Weapon;
 import com.feastandfamine.common.hardship.Foe;
 import com.feastandfamine.common.hardship.Hardship;
 import com.feastandfamine.common.hardship.LootDirector;
 import com.feastandfamine.common.hardship.SpawnDirector;
 import com.feastandfamine.common.hardship.Tags;
+import com.feastandfamine.common.hardship.WeaponAnvil;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -19,6 +23,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Trident;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -28,14 +33,21 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.enchantment.PrepareItemEnchantEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.weather.LightningStrikeEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.Repairable;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -50,9 +62,13 @@ final class HardshipListener implements Listener {
     /** Leaves that are decaying on this thread right now: their drops are spawned immediately after. */
     private record Decay(World world, int x, int y, int z, Material leaves, long time) {}
 
+    /** One of the mod's tridents that has just landed on this thread. */
+    private record Landing(Location at, long time) {}
+
     private final Hardship hardship;
     private final PaperHardship platform;
     private final ThreadLocal<Decay> decay = new ThreadLocal<>();
+    private final ThreadLocal<Landing> landing = new ThreadLocal<>();
 
     HardshipListener(Hardship hardship, PaperHardship platform) {
         this.hardship = hardship;
@@ -163,7 +179,7 @@ final class HardshipListener implements Listener {
             if (item.isEmpty() || chance <= 0 || chance >= 1 || random.nextDouble() >= (chance + 0.01 * looting) * drops.equipmentFactor()) continue;
             ItemStack copy = item.clone();
             int durability = copy.getType().getMaxDurability();
-            if (durability > 0) copy.editMeta(org.bukkit.inventory.meta.Damageable.class, m -> m.setDamage((int) (durability * random.nextDouble(0.2, 0.95))));
+            if (durability > 0) copy.editMeta(Damageable.class, m -> m.setDamage((int) (durability * random.nextDouble(0.2, 0.95))));
             event.getDrops().add(copy);
         }
     }
@@ -198,21 +214,79 @@ final class HardshipListener implements Listener {
         item.setItemStack(ItemStack.of(Material.GOLDEN_APPLE, stack.getAmount()));
     }
 
-    // --- anvils --------------------------------------------------------------------------------------
+    // --- weapons -------------------------------------------------------------------------------------
 
-    /** An anvil would cut a unique weapon's enchantments down to Minecraft's usual maximum. */
+    private static WeaponAnvil.Slot slot(ItemStack item) {
+        if (item == null || item.isEmpty()) return null;
+        Map<String, Integer> enchantments = new HashMap<>();
+        item.getEnchantments().forEach((e, level) -> enchantments.put(e.getKey().toString(), level));
+        return new WeaponAnvil.Slot(PaperItems.marker(item), enchantments, item.getItemMeta() instanceof Damageable d ? d.getDamage() : 0,
+                item.getType().getMaxDurability());
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onAnvil(PrepareAnvilEvent event) {
-        ItemStack left = event.getInventory().getFirstItem(), result = event.getResult();
-        if (result == null || !PaperItems.unique(left)) return;
-        boolean changed = false;
-        ItemStack kept = result.clone();
-        for (Map.Entry<Enchantment, Integer> e : left.getEnchantments().entrySet()) {
-            int now = kept.getEnchantmentLevel(e.getKey());
-            if (now <= 0 || now >= e.getValue()) continue;
-            kept.addUnsafeEnchantment(e.getKey(), e.getValue());
-            changed = true;
+        ItemStack left = event.getInventory().getFirstItem(), right = event.getInventory().getSecondItem(), vanilla = event.getResult();
+        String marker = PaperItems.marker(left);
+        if (marker == null) return;
+        WeaponAnvil.Result r = WeaponAnvil.combine(hardship.weapon(marker), slot(left), slot(right), slot(vanilla));
+        if (r == null) return;
+        if (r == WeaponAnvil.Result.NOTHING) {
+            event.setResult(null);
+            return;
         }
-        if (changed) event.setResult(kept);
+        ItemStack out = r.cost() > 0 ? left.clone() : vanilla.clone();
+        out.removeEnchantments();
+        r.enchantments().forEach((id, level) -> {
+            Enchantment e = PaperItems.enchantment(id);
+            if (e != null) out.addUnsafeEnchantment(e, level);
+        });
+        ItemMeta meta = out.getItemMeta();
+        if (meta instanceof Damageable d) d.setDamage(r.damage());
+        if (r.cost() > 0) {
+            // Combining stays possible however often it was done.
+            if (meta instanceof Repairable m) m.setRepairCost(Math.max(work(left), work(right)));
+            String name = event.getView().getRenameText();
+            if (name != null && !name.isBlank() && !name.equals(PlainTextComponentSerializer.plainText().serialize(left.effectiveName()))) {
+                meta.displayName(Component.text(name));
+            }
+        }
+        out.setItemMeta(meta);
+        event.setResult(out);
+        if (r.cost() > 0) event.getView().setRepairCost(r.cost());
+    }
+
+    private static int work(ItemStack item) { return item.getItemMeta() instanceof Repairable r ? r.getRepairCost() : 0; }
+
+    /** An enchanting table does nothing for a locked weapon, not even after a grindstone. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onTable(PrepareItemEnchantEvent event) {
+        Weapon w = hardship.weapon(PaperItems.marker(event.getItem()));
+        if (w != null && w.locked()) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onTrident(ProjectileHitEvent event) {
+        if (!(event.getEntity() instanceof Trident trident) || !(trident.getShooter() instanceof Player thrower)) return;
+        ItemStack item = trident.getItemStack();
+        Weapon w = hardship.weapon(PaperItems.marker(item));
+        if (w == null || w.lightning() == null) return;
+        Entity struck = event.getHitEntity();
+        Location at = struck != null ? struck.getLocation() : event.getHitBlock() == null ? trident.getLocation()
+                : (event.getHitBlockFace() == null ? event.getHitBlock() : event.getHitBlock().getRelative(event.getHitBlockFace())).getLocation().add(0.5, 0, 0.5);
+        landing.set(new Landing(at, at.getWorld().getGameTime()));
+        // The trident itself hurts whom it hit only after this event.
+        PaperStorm storm = new PaperStorm(platform.plugin(), at.getWorld(), thrower, trident);
+        storm.later(1, at.getX(), at.getY(), at.getZ(), () -> hardship.storm().landed(storm, thrower.getUniqueId(), w.lightning(),
+                item.getEnchantmentLevel(Enchantment.CHANNELING), at.getX(), at.getY(), at.getZ(), struck == null ? null : struck.getUniqueId()));
+    }
+
+    /** Those tridents call their own lightning, not also the one of Channeling, which burns. */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onLightning(LightningStrikeEvent event) {
+        Landing l = landing.get();
+        if (l == null || event.getCause() != LightningStrikeEvent.Cause.TRIDENT && event.getCause() != LightningStrikeEvent.Cause.ENCHANTMENT) return;
+        Location at = event.getLightning().getLocation();
+        if (at.getWorld().equals(l.at().getWorld()) && at.getWorld().getGameTime() == l.time() && at.distance(l.at()) < 6) event.setCancelled(true);
     }
 }

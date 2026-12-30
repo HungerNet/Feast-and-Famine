@@ -45,7 +45,7 @@ public interface MobBody {
     /** Players nearby hear it. */
     void sound(String id, double volume, double pitch);
     void particles(String id, double x, double y, double z, int count, double spread);
-    /** Another of its species next to it, or null if there is no room. */
+    /** Another of its species close by, where it can see; null if there is no room. */
     MobBody copy(MobProfile profile);
     void drop(List<ItemSpec> items);
     /** Whether it holds a Totem of Undying. */

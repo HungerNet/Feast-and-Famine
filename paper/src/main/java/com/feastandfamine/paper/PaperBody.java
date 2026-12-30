@@ -210,10 +210,11 @@ final class PaperBody implements MobBody {
 
     @Override
     public MobBody copy(MobProfile profile) {
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 24; i++) {
             double angle = Math.random() * Math.PI * 2, r = 2 + Math.random() * 3;
             Location at = standing(mob, x() + Math.cos(angle) * r, y(), z() + Math.sin(angle) * r);
-            if (at != null) return platform.spawn(at, mob.getType(), profile);
+            // One it cannot see would be out of everyone's reach, and it could end up there itself.
+            if (at != null && mob.hasLineOfSight(at.clone().add(0, mob.getEyeHeight(), 0))) return platform.spawn(at, mob.getType(), profile);
         }
         return null;
     }

@@ -9,12 +9,15 @@
     "EntityManagerMixin",
     "EntityTypeMixin",
     "FoodDataMixin",
+    "ItemStackMixin",
     "LivingEntityMixin",
     "MinecraftServerMixin",
     "MobAccessor",
     "NaturalSpawnerMixin",
     "PlayerListMixin",
     "PlayerMixin",
+    "ProjectileMixin",
+    "SummonEntityEffectMixin",
     "TrialSpawnerMixin"
   ],
   "injectors": {

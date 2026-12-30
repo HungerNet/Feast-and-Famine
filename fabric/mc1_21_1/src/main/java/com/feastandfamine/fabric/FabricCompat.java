@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -113,6 +114,23 @@ public final class FabricCompat {
     static <T> ResourceKey<T> key(ResourceKey<? extends Registry<T>> registry, String id) {
         ResourceLocation key = ResourceLocation.tryParse(id);
         return key == null ? null : ResourceKey.create(registry, key);
+    }
+
+    static String text(StringTag tag) {
+        return tag.getAsString();
+    }
+
+    static boolean invulnerable(Entity entity) {
+        return entity.isInvulnerable();
+    }
+
+    static void setInvulnerable(Entity entity, boolean on) {
+        entity.setInvulnerable(on);
+    }
+
+    /** The next hit counts in full, however recent the last one was. */
+    static void endHurtPause(Entity entity) {
+        entity.invulnerableTime = 0;
     }
 
     static AttributeModifier reach(double blocks) {

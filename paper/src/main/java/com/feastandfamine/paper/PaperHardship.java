@@ -2,6 +2,7 @@ package com.feastandfamine.paper;
 
 import com.feastandfamine.common.Logger;
 import com.feastandfamine.common.config.ItemSpec;
+import com.feastandfamine.common.hardship.Hardship;
 import com.feastandfamine.common.hardship.HardshipPlatform;
 import com.feastandfamine.common.hardship.MobBody;
 import com.feastandfamine.common.hardship.MobProfile;
@@ -18,6 +19,9 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Creeper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Mob;
@@ -41,6 +45,7 @@ final class PaperHardship implements HardshipPlatform {
     private final Plugin plugin;
     private final PlatformScheduler scheduler;
     private final OutlineColors outlines;
+    private Hardship hardship;
 
     PaperHardship(Plugin plugin, PlatformScheduler scheduler, Logger logger) {
         this.plugin = plugin;
@@ -48,6 +53,7 @@ final class PaperHardship implements HardshipPlatform {
         this.outlines = new OutlineColors(folia(), logger);
     }
 
+    void start(Hardship hardship) { this.hardship = hardship; }
     Plugin plugin() { return plugin; }
     boolean folia() { return scheduler.platformName().equals("folia"); }
     OutlineColors outlines() { return outlines; }
@@ -179,6 +185,35 @@ final class PaperHardship implements HardshipPlatform {
         if (!e.isValid()) return null;
         if (profile.glow() != null) outlines.color(e, profile.glow());
         return new PaperBody(this, (Mob) e);
+    }
+
+    // --- creepers ------------------------------------------------------------------------------------
+
+    private double lures(Player p) {
+        ItemStack main = p.getInventory().getItemInMainHand(), off = p.getInventory().getItemInOffHand();
+        return Math.max(hardship.lures(PaperItems.marker(main), main.getEnchantmentLevel(Enchantment.CHANNELING)),
+                hardship.lures(PaperItems.marker(off), off.getEnchantmentLevel(Enchantment.CHANNELING)));
+    }
+
+    @Override
+    public void lure() {
+        for (Player online : Bukkit.getOnlinePlayers()) scheduler.runFor(online, () -> lure(online));
+    }
+
+    private void lure(Player p) {
+        double range = p.isDead() || p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE ? 0 : lures(p);
+        if (range <= 0) return;
+        for (Creeper c : p.getWorld().getNearbyEntitiesByType(Creeper.class, p.getLocation(), range)) {
+            if (!Bukkit.isOwnedByCurrentRegion(c) || c.getTarget() != null || c.getLocation().distance(p.getLocation()) > range || !c.hasLineOfSight(p)) continue;
+            c.setTarget(p);
+            new PaperBody(this, c).every(20, () -> {
+                if (!Bukkit.isOwnedByCurrentRegion(p) || !p.equals(c.getTarget())) return false;
+                double distance = c.getWorld().equals(p.getWorld()) ? c.getLocation().distance(p.getLocation()) : Double.MAX_VALUE;
+                if (lures(p) >= distance) return true;
+                if (distance > c.getAttribute(Attribute.FOLLOW_RANGE).getValue()) c.setTarget(null);
+                return false;
+            });
+        }
     }
 
     // --- world ---------------------------------------------------------------------------------------

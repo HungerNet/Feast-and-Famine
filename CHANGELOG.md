@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0-dev.11: Scourges and their weapons
+
+### Changed
+* **Champions are called Scourges** in every message. Commands, files, settings and webhooks still say `champion`.
+* **Every weapon is new or rebalanced**:
+  * Famine's Fang is an iron sword with Sharpness VI, Looting V and Unbreaking V.
+  * Bow of Decay has Power V (was VII) and no Mending, like any bow with Infinity.
+  * Voidrender has Sharpness VII and Sweeping Edge III. It lost its extra reach and takes no other enchantments.
+  * Tidebreaker has no Impaling, and Windfall no Density: players choose what to add.
+  * Shatterglass, a crossbow with Multishot III and Piercing IV, replaces the Mirage Bow. It takes no other enchantments, but
+    two of them in an anvil make one with one more level of Multishot, up to X.
+* **`weapons` and `weapon-chance` replace `weapon`** in `champions/`. A Scourge can have any number of weapons and leaves
+  one of them. `starved.yaml` explains them, with the new `weight`, `locked`, `merge` and `lightning`.
+* **`/faf champion weapon`** takes the weapon's id: `/faf champion weapon stormcaller`.
+* The website link sends `weapons` instead of `weapon`. The website needs the matching version of HungerNet/Platform.
+
+### Added
+* **Stormcaller**, the Drowned King's second weapon: a trident that calls lightning wherever it lands in rain and
+  thunderstorms. It starts no fires and spares whoever threw it. In a thunderstorm it goes on to others. Two of them in an
+  anvil make one with Channeling III, whose bolts go on from target to target.
+
+### Fixed
+* **The Mirage could stand inside walls** where nobody could hit it. Its copies now only appear where it can see, and it only
+  trades places with a copy that sees who it fights. It is invisible for 6 seconds at a time instead of 12, and sheds more
+  ash meanwhile, so the real one can be found among its images.
+
+### Upgrading
+* Existing files in `champions/` are never overwritten. Delete them, and the new ones are written at the next start;
+  otherwise the console says which settings it does not know. Weapons players already have stay as they are.
+
 ## 1.0-dev.10: timings and drops on the website
 
 ### Added
