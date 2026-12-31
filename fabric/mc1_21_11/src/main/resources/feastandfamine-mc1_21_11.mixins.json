@@ -12,6 +12,7 @@
     "ItemStackMixin",
     "LivingEntityMixin",
     "MinecraftServerMixin",
+    "MirrorSpellMixin",
     "NaturalSpawnerMixin",
     "PlayerListMixin",
     "PlayerMixin",

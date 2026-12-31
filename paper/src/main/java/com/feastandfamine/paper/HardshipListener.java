@@ -1,5 +1,7 @@
 package com.feastandfamine.paper;
 
+import com.destroystokyo.paper.entity.ai.VanillaGoal;
+import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
 import com.feastandfamine.common.config.HardshipConfig.Champion;
 import com.feastandfamine.common.config.HardshipConfig.Weapon;
 import com.feastandfamine.common.hardship.Foe;
@@ -18,6 +20,7 @@ import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Enemy;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Illusioner;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
@@ -98,6 +101,14 @@ final class HardshipListener implements Listener {
                 if (d.extra()) at.getWorld().spawn(at, mob.getType().getEntityClass(), CreatureSpawnEvent.SpawnReason.CUSTOM);
             }
             default -> { }
+        }
+    }
+
+    /** Players see images of an invisible Illusioner, also inside walls, and not where it is. So it stays visible. */
+    @EventHandler
+    public void onIllusioner(EntityAddToWorldEvent event) {
+        if (event.getEntity() instanceof Illusioner illusioner && hardship.view().config().hardship().enabled()) {
+            Bukkit.getMobGoals().removeGoal(illusioner, VanillaGoal.ILLUSIONER_MIRROR_SPELL);
         }
     }
 

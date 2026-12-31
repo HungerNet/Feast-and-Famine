@@ -21,6 +21,7 @@ import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Illusioner;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.PigZombie;
 import org.bukkit.entity.Player;
@@ -190,6 +191,8 @@ final class PaperBody implements MobBody {
 
     @Override
     public void invisible(int ticks) {
+        // Players would see images of it instead, also inside walls.
+        if (mob instanceof Illusioner) return;
         mob.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, ticks, 0, false, false));
         if (!mob.isGlowing()) return;
         mob.setGlowing(false);

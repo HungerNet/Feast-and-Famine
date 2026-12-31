@@ -41,7 +41,7 @@
 #   dash              { cooldown, warning, range, strength, in-water }
 #   updraft           { cooldown, warning, height, range }         throws players up
 #   curse             { effect, level, duration, cooldown, warning, range }
-#   invisibility      { duration, cooldown }
+#   invisibility      { duration, cooldown }                         not for an illusioner
 #   decoys            { count, swap-every, cooldown }
 #
 # phases: a list of { below: 66%, message, abilities } adds abilities as its health falls

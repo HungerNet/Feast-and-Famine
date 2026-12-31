@@ -184,6 +184,8 @@ final class FabricBody implements MobBody {
 
     @Override
     public void invisible(int ticks) {
+        // Players would see images of it instead, also inside walls.
+        if (EntityType.getKey(mob.getType()).toString().equals("minecraft:illusioner")) return;
         mob.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, ticks, 0, false, false));
         if (!mob.hasGlowingTag()) return;
         mob.setGlowingTag(false);

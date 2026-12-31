@@ -221,6 +221,28 @@ def weapons(s, c, data, minecraft):
     s.run("faf state set plenty", r"World state: Balance -> Plenty")
 
 
+def illusioners(s, c, folia):
+    """The Mirage and an ordinary Illusioner fight a player. Neither may turn invisible: the game would draw images of it, in walls too."""
+    s.run(f"faf champion spawn mirage {c.name}", r"Calling")
+    if folia:   # nothing there can look at a mob
+        time.sleep(5)
+        return
+    s.run(f"execute at {c.name} run summon minecraft:illusioner ~5 ~1 ~ {{Tags:[\"plain\"],PersistenceRequired:1b}}", r"Summoned")
+    test = lambda selector: any("passed" in l for l in s.run(f"execute if entity @e[type=minecraft:illusioner,{selector}]", r"Test passed|Test failed", 10)[1])
+    mirage = "tag=faf.champion.mirage"
+    seen, dark, copies = 0, 0, False
+    for _ in range(12):   # Minecraft's own spell takes a second, lasts a minute and is the first thing one does
+        time.sleep(0.5)
+        seen += test('nbt={active_effects:[{id:"minecraft:invisibility"}]}')
+        dark += test(mirage) and not test(mirage + ",nbt={Glowing:1b}")
+        copies = copies or test("tag=faf.decoy")
+    check(test("tag=plain") and test(mirage), "the Mirage and an Illusioner are here")
+    check(seen == 0, f"neither turns invisible ({seen} of 12 times)")
+    check(dark == 0, f"the Mirage always glows ({dark} of 12 times not)")
+    check(copies, "it makes copies from the start")
+    s.send("kill @e[type=minecraft:illusioner]")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--loader", required=True, choices=["fabric", "paper", "purpur", "folia"])
@@ -381,6 +403,8 @@ def main():
         s.run("faf surge query", r"running for another")
         s.run("faf surge stop", r"The surge is over")
         check(True, "`/faf surge start|query|stop`")
+
+        illusioners(s, c, folia)
 
         # --- every champion fights for a while, one of them known only from a file
         s.run("faf champion spawn file_only", r"Calling The File")

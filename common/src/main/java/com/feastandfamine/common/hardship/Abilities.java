@@ -328,7 +328,7 @@ final class Abilities {
 
         @Override
         boolean run(ChampionBrain brain, Foe target, int ticks) {
-            // The game draws its images around it, through walls. Its ash shows where it really is.
+            // Its ash shows where it is.
             MobBody b = brain.body();
             b.particles("minecraft:ash", b.x(), b.y() + 1, b.z(), 24, 0.3);
             b.particles("minecraft:white_ash", b.x(), b.y() + 1, b.z(), 12, 0.3);

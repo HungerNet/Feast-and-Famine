@@ -191,7 +191,7 @@ embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: 1.0-dev.11`), a `run` flag and a release
+`version.yaml` holds the version (`version: 1.0-dev.12`), a `run` flag and a release
 description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:

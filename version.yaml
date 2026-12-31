@@ -1,10 +1,7 @@
 run: true
-version: 1.0-dev.11
+version: 1.0-dev.12
 description: |
-  Champions are now called Scourges, and their weapons are new.
-  - Stormcaller, the Drowned King's second trident, calls lightning wherever it lands in rain and thunderstorms
-  - Shatterglass, a crossbow with Multishot III, replaces the Mirage Bow. Combine two for more, up to Multishot X
-  - All the other weapons are rebalanced, and Voidrender lost its extra reach
-  - The Mirage can no longer hide inside walls
-  - A Scourge can have several weapons: `weapons` in champions/
-  - Upgrading: delete the files in champions/ so that the new ones are written. The website link needs the website's update too
+  The Mirage and other Illusioners no longer appear inside walls.
+  - They don't turn invisible anymore, so you always see and hit the real thing
+  - The Mirage makes two copies of itself from the start of the fight, and glows all the way through
+  - Upgrading: delete champions/mirage.yaml so that the new one is written

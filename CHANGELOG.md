@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0-dev.12: Illusioners stay out of walls
+
+### Fixed
+* **The Mirage and every other Illusioner no longer appear inside walls.** An invisible Illusioner is drawn by the game as four
+  images around it, also inside blocks, and hitting them does nothing. Neither its own spell nor the Mirage's abilities make
+  one invisible anymore. 1.0-dev.11 only fixed this for the Mirage's copies.
+* **The Mirage glows during the whole fight.**
+
+### Changed
+* **The Mirage makes two copies of itself from the start**, instead of turning invisible. They are real and break when hit.
+
+### Upgrading
+* Delete `champions/mirage.yaml`, and the new one is written at the next start. With the old file it no longer turns
+  invisible either, but it only makes copies below 66% health.
+
 ## 1.0-dev.11: Scourges and their weapons
 
 ### Changed

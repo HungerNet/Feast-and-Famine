@@ -1,7 +1,7 @@
 # Feast & Famine Scourge. All settings are explained in starved.yaml.
 #
-# Its copies look and act like it. Only the real one sheds ash and casts aloud. While it is invisible,
-# players see four images of it around the place where it stands, and much more ash in that place.
+# Its copies look and act like it. Only the real one sheds ash and casts aloud. They
+# are real mobs that break when they are hit, and it only trades places with one that sees who it fights.
 
 enabled: true
 name: "&dThe Mirage"
@@ -17,7 +17,7 @@ equipment: { mainhand: "minecraft:bow" }
 phases:
   - below: 100%
     abilities:
-      invisibility: { duration: 6s, cooldown: 6s }
+      decoys: { count: 2, swap-every: 14s, cooldown: 25s }
       volley: { cooldown: 8s, warning: 1s, arrows: 3, spread: 9, range: 28 }
   - below: 66%
     message: "{prefix}{champion} &7is not where you think it is."

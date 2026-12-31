@@ -368,6 +368,12 @@ public final class FabricHardship implements HardshipPlatform {
         return h == null || h.hardship == null || item.isEmpty() ? null : h.hardship.weapon(FabricItems.marker(item));
     }
 
+    /** Whether Illusioners stay visible. */
+    public static boolean noMirrors() {
+        FabricHardship h = FeastAndFamineFabric.hardship();
+        return h != null && h.hardship != null && h.hardship.view().config().hardship().enabled();
+    }
+
     public static boolean locked(ItemStack item) {
         HardshipConfig.Weapon w = weapon(item);
         return w != null && w.locked();
