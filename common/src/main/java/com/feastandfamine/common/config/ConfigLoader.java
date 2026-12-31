@@ -85,10 +85,12 @@ public final class ConfigLoader {
 
     /**
      * Copies each bundled template whose file does not exist yet. Existing files are never
-     * overwritten; a 1.0-dev.4 folder (with phases) is moved aside first, so it is kept.
+     * overwritten; a 1.0-dev.4 folder (with phases) is moved aside first, so it is kept, and files
+     * that say champion are brought up to date ({@link ScourgeMigration}).
      */
     public static List<String> seed(Path dir, Logger logger) throws IOException {
         moveAsideLegacy(dir, logger);
+        ScourgeMigration.run(dir, logger);
         List<String> created = new ArrayList<>();
         for (String name : shippedFiles()) {
             Path target = dir.resolve(name);
@@ -209,7 +211,7 @@ public final class ConfigLoader {
         return loaded;
     }
 
-    /** Every {@code champions/*.yaml}: the shipped ones first, then the owner's own by name. */
+    /** Every {@code scourges/*.yaml}: the shipped ones first, then the owner's own by name. */
     private static List<String> championFiles(Path dir, List<String> warnings) {
         List<String> found = new ArrayList<>();
         Path folder = dir.resolve(HardshipLoader.CHAMPIONS);
@@ -223,7 +225,7 @@ public final class ConfigLoader {
                 else warnings.add(HardshipLoader.CHAMPIONS + name + " is ignored: use lowercase letters, digits and _ in its name");
             }
         } catch (IOException e) {
-            warnings.add("champions/ could not be read: " + e);
+            warnings.add("scourges/ could not be read: " + e);
         }
         found.sort(java.util.Comparator.comparingInt(f -> {
             int shipped = HardshipLoader.SHIPPED_CHAMPIONS.indexOf(HardshipLoader.championId(f));

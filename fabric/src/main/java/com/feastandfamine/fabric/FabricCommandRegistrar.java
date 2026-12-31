@@ -78,16 +78,16 @@ final class FabricCommandRegistrar {
 
         root.then(FabricCompat.require(literal("bounties", runtime, "bounties"), level(runtime, "bounties"))
                 .then(literal("claim", runtime, "bounties", "claim")));
-        var champion = FabricCompat.require(literal("champion", runtime, "champion", "query"), level(runtime, "champion"));
+        var champion = FabricCompat.require(literal("scourge", runtime, "scourge", "query"), level(runtime, "scourge"));
         for (String command : FafCommandHandler.CHAMPION_COMMANDS) {
-            var branch = literal(command, runtime, "champion", command);
+            var branch = literal(command, runtime, "scourge", command);
             champion.then(switch (command) {
                 case "set" -> branch.then(championId(runtime, command));
                 case "spawn", "weapon" -> branch.then(championId(runtime, command)
                         .then(Commands.argument("player", FabricCompat.wordArgument())
                                 .suggests(FabricCompat.suggestions(ctx -> playerNames(ctx)))
-                                .executes(ctx -> run(runtime, ctx.getSource(), "champion", command,
-                                        FabricCompat.getWord(ctx, "champion"), FabricCompat.getWord(ctx, "player")))));
+                                .executes(ctx -> run(runtime, ctx.getSource(), "scourge", command,
+                                        FabricCompat.getWord(ctx, "scourge"), FabricCompat.getWord(ctx, "player")))));
                 default -> branch;
             });
         }
@@ -118,12 +118,12 @@ final class FabricCommandRegistrar {
     }
 
     private static RequiredArgumentBuilder<CommandSourceStack, String> championId(Supplier<FafRuntime> runtime, String command) {
-        return Commands.argument("champion", FabricCompat.wordArgument())
+        return Commands.argument("scourge", FabricCompat.wordArgument())
                 .suggests(FabricCompat.suggestions(ctx -> {
                     FafRuntime faf = runtime.get();
                     return faf == null ? List.of() : FafCommandHandler.championIds(faf.commandContext(), command);
                 }))
-                .executes(ctx -> run(runtime, ctx.getSource(), "champion", command, FabricCompat.getWord(ctx, "champion")));
+                .executes(ctx -> run(runtime, ctx.getSource(), "scourge", command, FabricCompat.getWord(ctx, "scourge")));
     }
 
     private static List<String> playerNames(CommandContext<?> ctx) {

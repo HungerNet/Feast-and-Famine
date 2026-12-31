@@ -1,0 +1,34 @@
+# Feast & Famine champion. All settings are explained in starved.yaml.
+
+enabled: true
+name: "&fThe Withered Archer"
+mob: "minecraft:skeleton"
+color: white
+weight: 1
+health: 60
+damage: 4
+ranged-damage: 6
+equipment:
+  mainhand: "minecraft:bow"
+  head: "minecraft:chainmail_helmet"
+
+abilities:
+  on_hit_effect: { effect: "minecraft:wither", level: 2, duration: 5s }
+  volley: { cooldown: 9s, warning: 1s, arrows: 3, spread: 9, range: 24 }
+  backstep: { cooldown: 6s, range: 4 }
+
+weapon:
+  name: "&8Bow of Decay"
+  item: "minecraft:bow"
+  lore:
+    - "&7Drawn by The Withered Archer."
+    - "&8Everything it touched is dust. It is not finished."
+  enchantments: { power: 7, punch: 3, infinity: 1, unbreaking: 5, mending: 1 }
+  chance: 50%
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{champion} &7draws on you."
+  sound: { id: "minecraft:entity.wither_skeleton.ambient", pitch: 0.6 }
+defeat: "{prefix}{champion} &7looses no more arrows. &8({player})"
+leave: "{prefix}{champion} &7lowers the bow and is gone."

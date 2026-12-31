@@ -51,7 +51,7 @@ final class HardshipLoader {
     static final String BLIGHTED = "blighted.yaml";
     static final String LOOT = "loot.yaml";
     static final String BOUNTIES = "bounties.yaml";
-    static final String CHAMPIONS = "champions/";
+    static final String CHAMPIONS = "scourges/";
     static final List<String> FILES = List.of(HARDSHIP, BLIGHTED, LOOT, BOUNTIES);
     /** The champions that come with the mod. */
     static final List<String> SHIPPED_CHAMPIONS =
@@ -114,7 +114,7 @@ final class HardshipLoader {
     // --- hardship.yaml -------------------------------------------------------------------------
 
     private static Hardship hardship(YamlNode root, List<String> w) {
-        ConfigLoader.unknownKeys(root, Set.of("enabled", "worlds", "states", "champion", "night", "surge", "limits"), w);
+        ConfigLoader.unknownKeys(root, Set.of("enabled", "worlds", "states", "scourge", "night", "surge", "limits"), w);
         Map<WorldState, Rates> states = new EnumMap<>(WorldState.class);
         YamlNode statesNode = root.child("states");
         for (WorldState s : hardshipStates(statesNode)) {
@@ -125,7 +125,7 @@ final class HardshipLoader {
         YamlNode l = root.child("limits");
         ConfigLoader.unknownKeys(l, Set.of("blighted-per-player", "blighted"), w);
         Set<String> worlds = root.has("worlds") ? ids(root, "worlds") : Set.of("minecraft:overworld");
-        return new Hardship(root.bool("enabled", true), worlds, states, championPlan(root.child("champion"), w),
+        return new Hardship(root.bool("enabled", true), worlds, states, championPlan(root.child("scourge"), w),
                 night(root.child("night"), w), surge(root.child("surge"), w),
                 new Limits(l.integer("blighted-per-player", 10, 0, 1_000), l.integer("blighted", 60, 0, 10_000)));
     }
@@ -289,7 +289,7 @@ final class HardshipLoader {
     // --- loot.yaml -----------------------------------------------------------------------------
 
     private static Loot loot(YamlNode root, List<String> w) {
-        ConfigLoader.unknownKeys(root, Set.of("golden-apples", "rare-drops", "bonus-drops", "champion-loot", "farm-damping"), w);
+        ConfigLoader.unknownKeys(root, Set.of("golden-apples", "rare-drops", "bonus-drops", "scourge-loot", "farm-damping"), w);
         YamlNode g = root.child("golden-apples");
         ConfigLoader.unknownKeys(g, Set.of("enabled", "chance", "leaves"), w);
         GoldenApples apples = new GoldenApples(g.bool("enabled", root.has("golden-apples")), share(g, "chance", 0.1),
@@ -305,7 +305,7 @@ final class HardshipLoader {
         ConfigLoader.unknownKeys(b, Set.of("enabled", "chance", "pool"), w);
         Map<WorldState, Double> bonus = b.bool("enabled", true) && b.has("chance") ? chances(b, "chance") : Map.of();
 
-        YamlNode c = root.child("champion-loot");
+        YamlNode c = root.child("scourge-loot");
         ConfigLoader.unknownKeys(c, Set.of("rolls", "pool"), w);
         YamlNode d = root.child("farm-damping");
         ConfigLoader.unknownKeys(d, Set.of("enabled", "window", "full-value-kills", "no-value-kills"), w);
@@ -341,7 +341,7 @@ final class HardshipLoader {
             String id = String.valueOf(key);
             YamlNode n = list.child(id);
             if (!CHAMPION_ID.matcher(id).matches()) list.problem(id, "may only use lowercase letters, digits and _");
-            ConfigLoader.unknownKeys(n, Set.of("enabled", "name", "description", "objective", "count", "champion", "states", "rewards"), w);
+            ConfigLoader.unknownKeys(n, Set.of("enabled", "name", "description", "objective", "count", "scourge", "states", "rewards"), w);
             if (!n.bool("enabled", true)) continue;
             Objective objective = null;
             if (n.has("objective")) objective = parse(Objective.class, n.string("objective", ""));
@@ -349,9 +349,9 @@ final class HardshipLoader {
                 n.problem("objective", "must be one of " + names(Objective.class));
                 continue;
             }
-            String champion = n.string("champion", "");
+            String champion = n.string("scourge", "");
             if (!champion.isEmpty() && !champions.contains(champion)) {
-                w.add(n.at("champion") + ": there is no champion " + champion + ", so this bounty cannot be completed");
+                w.add(n.at("scourge") + ": there is no Scourge " + champion + ", so this bounty cannot be completed");
             }
             List<ItemSpec> rewards = new ArrayList<>();
             for (YamlNode r : n.mappings("rewards")) rewards.add(item(r, w, Set.of(), ""));

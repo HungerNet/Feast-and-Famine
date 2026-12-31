@@ -1,0 +1,33 @@
+# Feast & Famine Scourge. All settings are explained in starved.yaml.
+
+enabled: true
+name: "&5The Hollow"
+mob: "minecraft:enderman"
+color: purple
+weight: 1
+health: 100
+damage: 9
+
+abilities:
+  # Level II, because Famine III and Blight already weaken everyone with level I.
+  on_hit_effect: { effect: "minecraft:weakness", level: 2, duration: 4s }
+  blink_strike: { cooldown: 10s, warning: 0.75s, range: 16 }
+  swap_places: { below-health: 50%, warning: 0.5s }
+
+weapon-chance: 50%
+weapons:
+  voidrender:
+    name: "&5Voidrender"
+    item: "minecraft:netherite_sword"
+    lore:
+      - "&7Torn from The Hollow."
+      - "&8It wants nothing added to it."
+    enchantments: { sharpness: 7, sweeping_edge: 3 }
+    locked: true
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{scourge} &7is looking at you. It does not matter whether you look back."
+  sound: { id: "minecraft:entity.enderman.stare", pitch: 0.5 }
+defeat: "{prefix}{scourge} &7is only a silence now. &8({player})"
+leave: "{prefix}{scourge} &7is somewhere else."

@@ -11,18 +11,18 @@
 # requests: no port has to be open.
 #
 # Never sent: the chance of a change, where a change leads, when the world evaluates next, which
-# champion a Blight has drawn, and anything about players.
+# Scourge a Blight has drawn, and anything about players.
 
 share:
-  # How long states last, how often the world reconsiders, tier ages, and when champions and
+  # How long states last, how often the world reconsiders, tier ages, and when Scourges and
   # surges can come (balancing.yaml, settings.yaml and hardship.yaml).
   timings: true
-  # What can drop and how often, champion weapons and bounties (loot.yaml, champions/, bounties.yaml).
+  # What can drop and how often, Scourge weapons and bounties (loot.yaml, scourges/, bounties.yaml).
   drops: true
-  # How strong Blighted Creatures and champions are, their traits, abilities and phases (blighted.yaml, champions/).
+  # How strong Blighted Creatures and Scourges are, their traits, abilities and phases (blighted.yaml, scourges/).
   creatures: true
   # The state right now with its tier and age, whether a change was announced, a running surge and
-  # a champion that is in the world: what players are told in the game.
+  # a Scourge that is in the world: what players are told in the game.
   world: true
 
 api-url: "https://api.hungernet.dev/api/v1"

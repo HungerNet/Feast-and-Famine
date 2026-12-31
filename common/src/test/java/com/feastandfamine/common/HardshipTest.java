@@ -36,11 +36,11 @@ class HardshipTest {
 
     static final String QUICK = """
             states: { blight: { blighted: 100% } }
-            champion:
+            scourge:
               chance: 100%
               appears-after: 10s
               warning: 4s
-              ready: "ready {champion} {time}"
+              ready: "ready {scourge} {time}"
             night: { transition: 2s }
             surge: { chance-per-minute: 0%, start: "surge", end: "over", duration: 30s, multipliers: { rare-drops: 2 } }
             """;

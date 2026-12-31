@@ -1,0 +1,51 @@
+# Feast & Famine champion. All settings are explained in starved.yaml.
+#
+# Its copies look and act like it. Only the real one sheds ash and casts aloud.
+
+enabled: true
+name: "&dThe Mirage"
+mob: "minecraft:illusioner"
+color: pink
+weight: 2                      # twice as likely as each of the others
+health: 250
+damage: 5
+ranged-damage: 6
+speed: 1.1
+equipment: { mainhand: "minecraft:bow" }
+
+phases:
+  - below: 100%
+    abilities:
+      invisibility: { duration: 12s, cooldown: 4s }
+      volley: { cooldown: 8s, warning: 1s, arrows: 3, spread: 9, range: 28 }
+  - below: 66%
+    message: "{prefix}{champion} &7is not where you think it is."
+    abilities:
+      decoys: { count: 3, swap-every: 12s, cooldown: 25s }
+      volley: { cooldown: 8s, warning: 1s, arrows: 3, spread: 9, range: 28 }
+  - below: 33%
+    message: "{prefix}&7The glass cracks. {champion} &7is everywhere."
+    abilities:
+      decoys: { count: 4, swap-every: 9s, cooldown: 20s }
+      volley: { cooldown: 5s, warning: 0.75s, arrows: 5, spread: 8, range: 28 }
+      curse: { effect: "minecraft:blindness", level: 1, duration: 3s, cooldown: 18s, warning: 1.5s, range: 14 }
+
+weapon:
+  name: "&dMirage Bow"
+  item: "minecraft:bow"
+  lore:
+    - "&7Taken from The Mirage. Probably."
+    - "&8One of these arrows is real. So are the others."
+  enchantments: { multishot: 1, power: 6, piercing: 2, infinity: 1, unbreaking: 5, mending: 1 }
+  chance: 50%
+
+bossbar: { range: 96 }
+arrival:
+  chat: "{prefix}{champion} &7walks at the world spawn. Not every one of it is there."
+  title: "&dThe Mirage"
+  subtitle: "&7Trust nothing that comes in threes"
+  sound: { id: "minecraft:entity.illusioner.prepare_mirror", pitch: 0.7 }
+defeat:
+  chat: "{prefix}{champion} &7shatters. &8({player})"
+  sound: { id: "minecraft:block.glass.break", pitch: 0.6 }
+leave: "{prefix}{champion} &7fades. Perhaps it was never there."

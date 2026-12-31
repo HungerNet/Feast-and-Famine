@@ -1,7 +1,7 @@
-"""Hardship on a real server with a real player: the champion of a Blight (set, query, roll, warning,
+"""Hardship on a real server with a real player: the Scourge of a Blight (set, query, roll, warning,
 arrival at the world spawn, color, totem, loot), midnight, Blighted Creatures, surges, golden
 apples, unique weapons (in an anvil, at an enchanting table, thrown in a thunderstorm, and what creepers
-think of them), a champion that exists only as a file, and a restart in the middle of a fight.
+think of them), a Scourge that exists only as a file, and a restart in the middle of a fight.
 
     python ci/hardship_test.py --loader paper --minecraft 26.4.1 --jar <faf jar> \\
         --java <jdk25>/bin/java --workdir hardship-server --config autogen/FeastAndFamine
@@ -42,7 +42,7 @@ color: green
 weight: 0
 health: 40
 abilities: {}
-arrival: { chat: "{champion} is here" }
+arrival: { chat: "{scourge} is here" }
 """
 
 
@@ -63,9 +63,15 @@ def configure(cfg: Path):
          (r"^  transition: 20s", "  transition: 4s"),
          (r"^  blight: \{.*\}", "  blight: { blighted: 100%, illusioners: 0% }"),
          (r"^  chance-per-minute: 6%", "  chance-per-minute: 0%"))
-    edit(cfg / "champions" / "barren_gale.yaml", (r"^weapon-chance: 50%", "weapon-chance: 100%"))
+    edit(cfg / "scourges" / "barren_gale.yaml", (r"^weapon-chance: 50%", "weapon-chance: 100%"))
     edit(cfg / "loot.yaml", (r"^(\s*)chance: 10%", r"\1chance: 100%"))
-    (cfg / "champions" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
+    (cfg / "scourges" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
+    # As 1.0-dev.12 had it. The mod brings it up to date when it starts, and everything below needs that.
+    (cfg / "scourges").rename(cfg / "champions")
+    for f in [cfg / n for n in ("settings.yaml", "hardship.yaml", "loot.yaml", "bounties.yaml", "webhooks.yaml")] + sorted((cfg / "champions").iterdir()):
+        old = f.read_text(encoding="utf-8").replace("faf_scourge_", "faf_champion_").replace("{scourge}", "{champion}").replace("scourge-loot:", "champion-loot:")
+        old = re.sub(r"(?m)^( *)scourge:", r"\1champion:", re.sub(r"kill_(different_)?scourges", r"kill_\1champions", old))
+        f.write_text(old, encoding="utf-8")
 
 
 def receiver(path: Path):
@@ -113,7 +119,7 @@ def weapons(s, c, data, minecraft):
     s.send(f"xp add {c.name} 200 levels")
 
     def give(weapon):
-        s.run(f"faf champion weapon {weapon} {c.name}", r"receives")
+        s.run(f"faf scourge weapon {weapon} {c.name}", r"receives")
 
     def bag():
         return data(c.name, "Inventory")
@@ -214,7 +220,7 @@ def weapons(s, c, data, minecraft):
     s.send("weather clear")
     s.send(f"clear {c.name}")
     give("tidebreaker")   # looked for again after the restart
-    # Back down: the next champion must neither come to the platform nor be too far away for its boss bar.
+    # Back down: the next Scourge must neither come to the platform nor be too far away for its boss bar.
     s.send(f"tp {c.name} {home}")
     s.run("fill -40 200 -10 40 200 10 minecraft:air", r"filled")
     time.sleep(1)
@@ -223,7 +229,7 @@ def weapons(s, c, data, minecraft):
 
 def illusioners(s, c, folia):
     """The Mirage and an ordinary Illusioner fight a player. Neither may turn invisible: the game would draw images of it, in walls too."""
-    s.run(f"faf champion spawn mirage {c.name}", r"Calling")
+    s.run(f"faf scourge spawn mirage {c.name}", r"Calling")
     if folia:   # nothing there can look at a mob
         time.sleep(5)
         return
@@ -286,7 +292,7 @@ def main():
         return next((l.split("entity data: ", 1)[1] for l in out if "entity data: " in l), "")
 
     def query():
-        _, out = s.run("faf champion query", r"Blight|Called|will appear|is here|appeared|defeated", 10)
+        _, out = s.run("faf scourge query", r"Blight|Called|will appear|is here|appeared|defeated", 10)
         return " ".join(out)
 
     def join():
@@ -308,26 +314,26 @@ def main():
         check(not warned, f"this Minecraft version has everything the configuration names {warned[:4]}")
         c = join()
 
-        # --- the champion of a Blight
+        # --- the Scourge of a Blight
         mark = c.mark()
-        s.run("faf champion set starved", r"there is none")
-        check(True, "a champion can only be set during a Blight")
+        s.run("faf scourge set starved", r"there is none")
+        check(True, "a Scourge can only be set during a Blight")
         s.run("faf state set blight", r"World state: Balance -> Blight")
-        check("no Scourge" in query(), "a Blight can come without a champion")
-        s.run("faf champion roll", r"will appear at the world spawn in")
-        s.run("faf champion set nobody", r"There is no Scourge nobody")
-        line, _ = s.run("faf champion set barren_gale", r"will appear at the world spawn in")
-        check("Barren Gale" in line, "`/faf champion set`: " + bt.tail(line))
-        check("Barren Gale" in query(), "`/faf champion query` names it")
+        check("no Scourge" in query(), "a Blight can come without a Scourge")
+        s.run("faf scourge roll", r"will appear at the world spawn in")
+        s.run("faf scourge set nobody", r"There is no Scourge nobody")
+        line, _ = s.run("faf scourge set barren_gale", r"will appear at the world spawn in")
+        check("Barren Gale" in line, "`/faf scourge set`: " + bt.tail(line))
+        check("Barren Gale" in query(), "`/faf scourge query` names it")
         check(c.waitFor("set_title_text", b"Get ready", 10, mark) is not None, "players are told to get ready")
-        check(not any("has appeared" in l for l in s.lines), "the warning comes before the champion")
-        s.waitFor(r"The champion barren_gale has appeared at the world spawn", 40)
+        check(not any("has appeared" in l for l in s.lines), "the warning comes before the Scourge")
+        s.waitFor(r"The Scourge barren_gale has appeared at the world spawn", 40)
         check(c.waitFor("boss_event", b"Barren Gale", 10, mark) is not None, "its boss bar is shown")
         time.sleep(1)
         here = query()
-        check("is here" in here, "`/faf champion query` tells where it is: " + bt.tail(here)[-90:])
-        s.run("faf champion roll", r"already had its Scourge")
-        check(True, "there is only one champion per Blight")
+        check("is here" in here, "`/faf scourge query` tells where it is: " + bt.tail(here)[-90:])
+        s.run("faf scourge roll", r"already had its Scourge")
+        check(True, "there is only one Scourge per Blight")
         gale = "@e[tag=faf.champion.barren_gale,limit=1]"
         if not folia:
             nbt = data(gale)
@@ -365,11 +371,11 @@ def main():
             check(re.search(r"wind_burst\"?: 5", inv + ground) is not None, "it drops a mace with Wind Burst V")
 
         # --- weapons
-        s.run(f"faf champion weapon tidebreaker {c.name}", r"receives")
+        s.run(f"faf scourge weapon tidebreaker {c.name}", r"receives")
         time.sleep(1)
         if not folia:
             inv = data(c.name, "Inventory")
-            check(re.search(r"riptide\"?: 5", inv) is not None and "weapon:tidebreaker" in inv, "`/faf champion weapon` gives a trident with Riptide V")
+            check(re.search(r"riptide\"?: 5", inv) is not None and "weapon:tidebreaker" in inv, "`/faf scourge weapon` gives a trident with Riptide V")
 
         # --- midnight
         _, out = s.run("faf debug hardship", r"Playing")
@@ -406,15 +412,15 @@ def main():
 
         illusioners(s, c, folia)
 
-        # --- every champion fights for a while, one of them known only from a file
-        s.run("faf champion spawn file_only", r"Calling The File")
+        # --- every Scourge fights for a while, one of them known only from a file
+        s.run("faf scourge spawn file_only", r"Calling The File")
         time.sleep(1)
-        check("The File" in query(), "a new file in champions/ is a new champion")
+        check("The File" in query(), "a new file in scourges/ is a new Scourge")
         for i in IDS:
-            s.run(f"faf champion spawn {i} {c.name}", r"Calling")
+            s.run(f"faf scourge spawn {i} {c.name}", r"Calling")
         time.sleep(30)
         called = query().count("Called by an admin")
-        check(called >= 5, f"champions called by an admin are here ({called}; they may kill each other)")
+        check(called >= 5, f"Scourges called by an admin are here ({called}; they may kill each other)")
         if not folia:
             for i in IDS + ["file_only"]:
                 s.send(f"kill @e[tag=faf.champion.{i}]")
@@ -454,10 +460,10 @@ def main():
         c.command("faf bounties")
         check(c.waitFor("system_chat", b"Three", 5, mark) is not None or c.waitFor("system_chat", b"/", 1, mark) is not None, "a player can look at their bounties")
 
-        # --- a restart in the middle of a champion's visit
+        # --- a restart in the middle of a Scourge's visit
         s.run("faf state set blight", r"World state: Plenty -> Blight")
-        s.run("faf champion set starved", r"will appear")
-        s.waitFor(r"The champion starved has appeared", 40)
+        s.run("faf scourge set starved", r"will appear")
+        s.waitFor(r"The Scourge starved has appeared", 40)
         check(c.error is None, f"the player stayed connected ({c.error})")
         c.close()
         c = None
@@ -477,8 +483,8 @@ def main():
         c = join()
         time.sleep(4)
         here = query()
-        check("Starved" in here and "is here" in here, "after a restart the same champion is still here: " + bt.tail(here)[-90:])
-        s.run("faf champion roll", r"already had its Scourge")
+        check("Starved" in here and "is here" in here, "after a restart the same Scourge is still here: " + bt.tail(here)[-90:])
+        s.run("faf scourge roll", r"already had its Scourge")
         check(c.waitFor("boss_event", b"Starved", 10) is not None, "its boss bar returns")
         if not folia:
             check(re.search(r"riptide\"?: 5", data(c.name, "Inventory")) is not None, "the trident still has Riptide V")
@@ -493,7 +499,7 @@ def main():
         gone = c.waitFor("system_chat", b"Starved", 1, mark) is not None
         if not folia:   # those called by an admin cannot be removed there
             gone = gone and any(", 0 Scourge" in l for l in s.run("faf debug hardship", r"Playing")[1])
-        check(gone, "a champion leaves with its Blight")
+        check(gone, "a Scourge leaves with its Blight")
         # Without the player, the trident and the farewell above are missing too: this says so.
         why = "" if c.error is None else next((l for l in reversed(s.lines) if "lost connection" in l), "the server gave no reason")
         check(c.error is None, f"the player stayed connected after the restart ({c.error}) {why}")
@@ -504,16 +510,16 @@ def main():
     sent = {}
     for w in webhooks:
         sent.setdefault(w["event"], w)
-    wanted = {"faf_champion_warning", "faf_champion_appeared", "faf_surge_started", "faf_surge_ended"}
+    wanted = {"faf_scourge_warning", "faf_scourge_appeared", "faf_surge_started", "faf_surge_ended"}
     if not folia:
-        wanted |= {"faf_champion_defeated", "faf_bounty_completed"}
+        wanted |= {"faf_scourge_defeated", "faf_bounty_completed"}
     check(wanted <= set(sent), f"webhooks were sent for everything {sorted(wanted - set(sent))}")
-    # The champion that was rolled first may have been announced as well.
-    gale = next((w for w in webhooks if w["event"] == "faf_champion_warning" and w["champion"]["id"] == "barren_gale"), {})
-    check(gale.get("champion") == {"id": "barren_gale", "name": "The Barren Gale", "color": "yellow"} and 0 < gale.get("seconds_left", 0) <= 4,
-          f"the warning says who comes, and when ({gale.get('champion')}, {gale.get('seconds_left')} s)")
+    # The Scourge that was rolled first may have been announced as well.
+    gale = next((w for w in webhooks if w["event"] == "faf_scourge_warning" and w["scourge"]["id"] == "barren_gale"), {})
+    check(gale.get("scourge") == {"id": "barren_gale", "name": "The Barren Gale", "color": "yellow"} and 0 < gale.get("seconds_left", 0) <= 4,
+          f"the warning says who comes, and when ({gale.get('scourge')}, {gale.get('seconds_left')} s)")
     if not folia:
-        down = sent.get("faf_champion_defeated", {})
+        down = sent.get("faf_scourge_defeated", {})
         check(down.get("players") == ["FafTester"] and down.get("weapon") == "Windfall", f"the defeat names the players and the weapon ({down.get('players')}, {down.get('weapon')})")
     console = (work / "console.log").read_text(encoding="utf-8").splitlines()
     errors = [l for l in console if re.search(r"Exception|/ERROR\]|ERROR\]", l) and "WEBHOOK" not in l.upper()

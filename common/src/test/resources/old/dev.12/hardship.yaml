@@ -1,0 +1,73 @@
+# Feast & Famine: what a famine sets loose. The deeper the famine, the more dangerous the world,
+# and the more it is worth to face it.
+#
+#   blighted.yaml     which mobs can become Blighted, and how strong they are
+#   champions/        one file per champion
+#   loot.yaml         what kills are worth, and golden apples in Plenty
+#   bounties.yaml     goals for players
+#
+# Chances are percentages (6%), durations have units (90s, 20m, 1h 30m). /faf reload applies changes.
+
+# false: none of it: no Blighted Creatures, champions, Illusioners, surges or endless night.
+enabled: true
+
+# Dimensions in which any of this may appear.
+worlds: ["minecraft:overworld"]
+
+# Only famine and Blight have hardship. Leave a state out and nothing special appears in it.
+#
+#   blighted      share of natural monster spawns that become Blighted Creatures
+#   illusioners   share of natural monster spawns on land that become an Illusioner
+states:
+  famine_1: { blighted: 2% }
+  famine_2: { blighted: 4% }
+  famine_3: { blighted: 7% }
+  blight: { blighted: 12%, illusioners: 2% }
+
+# A Blight can bring one champion, and never more than one. Whether it does, and which one, is drawn
+# when the Blight begins. It appears at the world spawn and leaves with the Blight.
+# Admins: /faf champion shows it, /faf champion set <champion|none> and /faf champion roll change it.
+champion:
+  enabled: true
+  chance: 75%                                          # that a Blight brings one
+  appears-after: { min: 4m, typical: 6m, max: 9m }     # counted from the start of the Blight
+  warning: 2m                                          # everyone is told this long before
+  # {champion}: who is coming; {time}: how long is left
+  ready:
+    chat: "{prefix}{champion} &7will appear at the world spawn in &f{time}&7. Get ready."
+    title: "&4Get ready"
+    subtitle: "{champion} &7comes to the world spawn"
+    sound: { id: "minecraft:event.raid.horn", volume: 1.0, pitch: 0.7 }
+
+# While a Blight lasts it is midnight. The sky glides there, and to morning once it is over.
+night:
+  enabled: true
+  transition: 20s
+
+# Blight Surges: short, unpredictable outbursts. They never influence how long a state lasts.
+surge:
+  enabled: true
+  states: [blight]             # may also list famine_1, famine_2 and famine_3
+  quiet-start: 5m              # never this early in a state
+  chance-per-minute: 6%        # of starting, each minute after that
+  duration: { min: 6m, typical: 8m, max: 10m }
+  cooldown: 20m                # rest after a surge
+  multipliers:                 # on top of the state's own values
+    blighted: 2
+    rare-drops: 1.4
+    bonus-drops: 1.5
+  companions: 15%              # share of natural monster spawns that bring one more of their kind
+  bossbar: { text: "&4&lBlight Surge", color: red }
+  start:
+    chat: "{prefix}&4The Blight surges. &7The dead are restless, and they carry what they took."
+    title: "&4Blight Surge"
+    subtitle: "&7Greater danger. Greater reward."
+    sound: { id: "minecraft:entity.wither.ambient", volume: 0.7, pitch: 0.6 }
+  end:
+    chat: "{prefix}&7The surge breaks. The Blight remains."
+    sound: { id: "minecraft:block.beacon.deactivate", volume: 0.8, pitch: 0.7 }
+
+# Never more than this many at once.
+limits:
+  blighted-per-player: 10
+  blighted: 60                 # on the server

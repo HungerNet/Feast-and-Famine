@@ -44,7 +44,7 @@ permissions:
   info: 0             # /faf info
   bounties: 0         # /faf bounties
   surge: 2            # /faf surge
-  champion: 3         # /faf champion
+  scourge: 3          # /faf scourge
   reload: 3           # /faf reload
   debug: 3            # /faf debug
 

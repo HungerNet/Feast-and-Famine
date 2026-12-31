@@ -28,13 +28,14 @@ class FafCommandHandlerTest {
     static final Sender OP = new Sender("Alex", false, 2, UUID.fromString("00000000-0000-0000-0000-000000000002"));
 
     @TempDir Path root;
+    TestWorld world;
     WorldEngine engine;
     PlayerSettings players;
     FafCommandHandler.Context ctx;
 
     @BeforeEach
     void setUp() throws Exception {
-        TestWorld w = new TestWorld(root).quick().quickChange("{ start: 25% }", "{ famine_1: 100% }");
+        TestWorld w = world = new TestWorld(root).quick().quickChange("{ start: 25% }", "{ famine_1: 100% }");
         engine = w.started(1);
         players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
         players.load();
@@ -79,6 +80,24 @@ class FafCommandHandlerTest {
         assertTrue(famine.contains("State: Famine I\n"), famine);
         assertTrue(famine.contains("Lasted: 1m 5s"), famine);
         for (String hidden : HIDDEN) assertFalse(famine.contains(hidden), hidden + "\n" + famine);
+    }
+
+    @Test
+    void aPausedServerSaysWhyNoTimePasses() {
+        java.time.Instant[] now = { java.time.Instant.EPOCH };
+        java.time.Clock clock = new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId z) { return this; }
+            @Override public java.time.Instant instant() { return now[0]; }
+        };
+        engine = new WorldEngine(world.config, world.store(), Logger.NOOP, clock);
+        engine.start();
+        ctx = new FafCommandHandler.Context(engine, null, players, null, null, "1.0-test");
+        assertFalse(text(run(CONSOLE, "state")).contains("paused"));
+        now[0] = now[0].plusSeconds(90);
+        assertTrue(text(run(CONSOLE, "state")).contains("paused because nobody is online"));
+        engine.tick();
+        assertFalse(text(run(CONSOLE, "state")).contains("paused"));
     }
 
     @Test

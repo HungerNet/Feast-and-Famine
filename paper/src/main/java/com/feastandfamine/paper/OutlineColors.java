@@ -54,7 +54,7 @@ final class OutlineColors {
             team.addEntity(entity);
         } catch (ReflectiveOperationException | RuntimeException e) {
             failed = true;
-            logger.warn("Champions have white outlines: this server does not let the mod color them (" + e + ")");
+            logger.warn("Scourges have white outlines: this server does not let the mod color them (" + e + ")");
         }
     }
 

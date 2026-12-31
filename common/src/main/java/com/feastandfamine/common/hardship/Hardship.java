@@ -176,7 +176,7 @@ public final class Hardship implements EngineListener {
         Set<String> out = new LinkedHashSet<>();
         for (Champion champion : c.champions().values()) {
             if (!champion.enabled()) continue;
-            String where = "champions/" + champion.id() + ".yaml";
+            String where = "scourges/" + champion.id() + ".yaml";
             check(out, where, Kind.MOB, champion.mob());
             for (ItemSpec i : champion.equipment().values()) check(out, where, i);
             for (Weapon weapon : champion.weapons()) check(out, where, weapon.item());
@@ -236,10 +236,10 @@ public final class Hardship implements EngineListener {
             plan.at = Math.max(plan.at, age);
             save();
             if (warning > 0) {
-                Map<String, String> values = new HashMap<>(Map.of("champion", c.name() + "&r", "time", Units.describeSeconds((plan.at - age) / 20.0)));
+                Map<String, String> values = new HashMap<>(Map.of("scourge", c.name() + "&r", "time", Units.describeSeconds((plan.at - age) / 20.0)));
                 display.announce(config().hardship().champion().ready(), values, null);
-                webhooks.hardship("faf_champion_warning", config().hardship().champion().ready(), values, o -> {
-                    o.add("champion", describe(c));
+                webhooks.hardship("faf_scourge_warning", config().hardship().champion().ready(), values, o -> {
+                    o.add("scourge", describe(c));
                     o.addProperty("seconds_left", (plan.at - age) / 20);
                 });
             }
@@ -262,7 +262,7 @@ public final class Hardship implements EngineListener {
         if (!here) {
             plan.notBefore = tick + RETRY_TICKS;
             if (!plan.complained) {
-                logger.warn("The champion " + c.id() + " could not appear at the world spawn (" + Math.round(spawn.x()) + " " + Math.round(spawn.y())
+                logger.warn("The Scourge " + c.id() + " could not appear at the world spawn (" + Math.round(spawn.x()) + " " + Math.round(spawn.y())
                         + " " + Math.round(spawn.z()) + "): there is no room, or another " + "plugin or the peaceful difficulty prevents it. Trying again every 30 seconds.");
             }
             plan.complained = true;
@@ -270,13 +270,13 @@ public final class Hardship implements EngineListener {
         }
         plan.came = true;
         save();
-        Map<String, String> values = Map.of("champion", c.name() + "&r");
+        Map<String, String> values = Map.of("scourge", c.name() + "&r");
         display.announce(c.arrival(), values, null);
-        webhooks.hardship("faf_champion_appeared", c.arrival(), values, o -> o.add("champion", describe(c)));
-        logger.info("The champion " + c.id() + " has appeared at the world spawn");
+        webhooks.hardship("faf_scourge_appeared", c.arrival(), values, o -> o.add("scourge", describe(c)));
+        logger.info("The Scourge " + c.id() + " has appeared at the world spawn");
     }
 
-    /** {@code /faf champion}: what is known about this Blight's champion. */
+    /** {@code /faf scourge}: what is known about this Blight's champion. */
     public List<String> championStatus() {
         List<String> out = new ArrayList<>();
         if (!blight()) {
@@ -317,7 +317,7 @@ public final class Hardship implements EngineListener {
         Champion c = config().champions().get(id);
         if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
         if (!platform.known(Kind.MOB, c.mob())) return Result.no("This Minecraft version has no " + c.mob() + ".");
-        if (!c.enabled()) return Result.no(championName(id) + " is turned off in champions/" + id + ".yaml.");
+        if (!c.enabled()) return Result.no(championName(id) + " is turned off in scourges/" + id + ".yaml.");
         return decide(c);
     }
 
@@ -325,14 +325,14 @@ public final class Hardship implements EngineListener {
         Result refused = cannotChange();
         if (refused != null) return refused;
         Champion c = pick();
-        return c == null ? Result.no("No Scourge is enabled in champions/.") : decide(c);
+        return c == null ? Result.no("No Scourge is enabled in scourges/.") : decide(c);
     }
 
     private Result cannotChange() {
         if (!config().hardship().enabled()) return Result.no("Hardship is turned off in hardship.yaml.");
-        if (engine.currentState() != WorldState.BLIGHT) return Result.no("Scourges only come with a Blight, and there is none. /faf champion spawn calls one at any time.");
+        if (engine.currentState() != WorldState.BLIGHT) return Result.no("Scourges only come with a Blight, and there is none. /faf scourge spawn calls one at any time.");
         if (plan.visit == visit() && (plan.came || plan.placing)) {
-            return Result.no("This Blight already had its Scourge: " + championName(plan.champion) + ". /faf champion spawn calls another one.");
+            return Result.no("This Blight already had its Scourge: " + championName(plan.champion) + ". /faf scourge spawn calls another one.");
         }
         return null;
     }
@@ -352,7 +352,7 @@ public final class Hardship implements EngineListener {
         if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
         if (!platform.known(Kind.MOB, c.mob())) return Result.no("This Minecraft version has no " + c.mob() + ".");
         platform.place(near, c.mob(), SpawnDirector.championProfile(c, 1, Tags.SUMMONED), near == null ? 0 : 4, 12, body -> {
-            if (body == null) logger.warn("The champion " + id + " could not be called: there is no room, or another plugin or the peaceful difficulty prevents it");
+            if (body == null) logger.warn("The Scourge " + id + " could not be called: there is no room, or another plugin or the peaceful difficulty prevents it");
             else roster.champion(body, c, true, -1);
         });
         return Result.ok("Calling " + championName(id) + ". It stays until it is defeated.");
@@ -551,7 +551,7 @@ public final class Hardship implements EngineListener {
         public void say(ChampionBrain brain, MessageVariant message, boolean everyone) {
             MobBody b = brain.body();
             Set<UUID> to = everyone ? null : players.within(b.world(), b.x(), b.y(), b.z(), NEAR_CHAMPION);
-            platform.runGlobal(() -> display.announce(message, Map.of("champion", brain.champion().name() + "&r"), to));
+            platform.runGlobal(() -> display.announce(message, Map.of("scourge", brain.champion().name() + "&r"), to));
         }
 
         @Override
@@ -570,11 +570,11 @@ public final class Hardship implements EngineListener {
                     plan.defeated = true;
                     save();
                 }
-                Map<String, String> values = Map.of("champion", c.name() + "&r", "player", ChampionBrain.names(contributors),
+                Map<String, String> values = Map.of("scourge", c.name() + "&r", "player", ChampionBrain.names(contributors),
                         "weapon", weapon == null ? "" : weapon.name() + "&r");
                 display.announce(c.defeat(), values, null);
-                webhooks.hardship("faf_champion_defeated", c.defeat(), values, o -> {
-                    o.add("champion", describe(c));
+                webhooks.hardship("faf_scourge_defeated", c.defeat(), values, o -> {
+                    o.add("scourge", describe(c));
                     com.google.gson.JsonArray names = new com.google.gson.JsonArray();
                     contributors.values().forEach(names::add);
                     o.add("players", names);
@@ -613,7 +613,7 @@ public final class Hardship implements EngineListener {
         out.add(Map.entry("Spawns", percent(v.rates().blighted()) + " Blighted, " + percent(v.rates().illusioners()) + " Illusioners, " + percent(v.companions()) + " companions"));
         out.add(Map.entry("Loot", "rare drops x" + v.rareDrops() + ", bonus " + percent(v.bonusDrops()) + ", golden apples " + percent(v.goldenApples())));
         out.add(Map.entry("Loaded", roster.blighted() + " Blighted, " + roster.champions().size() + " Scourge(s)"));
-        out.add(Map.entry("Champion", String.join(" ", championStatus())));
+        out.add(Map.entry("Scourge", String.join(" ", championStatus())));
         out.add(Map.entry("Surge", surgeStatus()));
         out.add(Map.entry("Sky", night.describe()));
         out.add(Map.entry("Playing", players.active().size() + " of " + platform.players().size()));

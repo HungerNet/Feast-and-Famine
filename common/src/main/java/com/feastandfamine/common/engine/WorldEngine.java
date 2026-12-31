@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,6 +68,7 @@ public final class WorldEngine {
     private final StateStore store;
     private final Logger logger;
     private final Clock clock;
+    private Instant lastTick;
     private final RandomGenerator random;
     private final MessagePicker picker;
     private final List<EngineListener> listeners = new CopyOnWriteArrayList<>();
@@ -143,6 +145,7 @@ public final class WorldEngine {
                     : "No saved world; starting in " + describeWorld());
         }
         started = true;
+        lastTick = now();
         save();
         notifyConfigApplied();
     }
@@ -150,6 +153,7 @@ public final class WorldEngine {
     /** Called once per server tick. */
     public void tick() {
         if (!started) return;
+        lastTick = now();
         state.totalActiveTicks++;
         checkTierAge();
         if (state.pending != null) {
@@ -162,6 +166,11 @@ public final class WorldEngine {
         }
         ticksSinceSave++;
         if (ticksSinceSave >= (long) config.settings().autosaveSeconds() * Timing.TICKS_PER_SECOND) save();
+    }
+
+    /** Whether the server does not tick: Minecraft pauses an empty one, and its console still takes commands. */
+    public boolean standsStill() {
+        return started && Duration.between(lastTick, now()).toSeconds() >= 5;
     }
 
     public void stop() {

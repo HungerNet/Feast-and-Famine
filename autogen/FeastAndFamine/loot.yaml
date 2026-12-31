@@ -44,8 +44,8 @@ bonus-drops:
     - { weight: 2, from: blight, item: "minecraft:totem_of_undying" }
     - { weight: 1, from: blight, item: "minecraft:enchanted_golden_apple" }
 
-# Every defeated champion leaves this many items from this pool, besides the chance of its weapon.
-champion-loot:
+# Every defeated Scourge leaves this many items from this pool, besides the chance of its weapon.
+scourge-loot:
   rolls: 4
   pool:
     - { weight: 10, item: "minecraft:diamond", count: 1-3 }

@@ -1,0 +1,66 @@
+# Feast & Famine: Bounties of the Blight. Players see theirs with /faf bounties; nobody has to take
+# part. Each can be completed once per hardship (from the first famine until Balance returns).
+# Unfinished progress is kept for the next one.
+#
+#   objective   kill_blighted, kill_champions, kill_different_champions or surge_kills
+#               (surge_kills: monsters defeated within one surge)
+#   champion    only this champion counts (the name of its file, without .yaml)
+#   states      where progress counts; all of them if left out
+#   rewards     items as in loot.yaml. They go to the inventory; what does not fit waits for
+#               /faf bounties claim.
+#
+# Everyone who dealt at least a tenth of a champion's health gets the credit.
+
+enabled: true
+
+completed:
+  chat: "{prefix}&aBounty completed: &f{bounty}"
+  title: ""
+  subtitle: ""
+  sound: { id: "minecraft:ui.toast.challenge_complete", volume: 0.7 }
+
+bounties:
+  cull:
+    name: "Cull the Blighted"
+    description: "Defeat 10 Blighted Creatures"
+    objective: kill_blighted
+    count: 10
+    rewards:
+      - { item: "minecraft:diamond", count: 3 }
+      - { item: "minecraft:golden_apple" }
+  named_prey:
+    name: "Named Prey"
+    description: "Defeat a Scourge"
+    objective: kill_champions
+    count: 1
+    rewards:
+      - { item: "minecraft:diamond", count: 5 }
+      - { item: "minecraft:book", enchant-with-levels: 30 }
+  ride_the_surge:
+    name: "Ride the Surge"
+    description: "Defeat 8 monsters in a single Blight Surge"
+    objective: surge_kills
+    count: 8
+    states: [blight]
+    rewards:
+      - { item: "minecraft:golden_apple", count: 2 }
+      - { item: "minecraft:experience_bottle", count: 16 }
+  three_crowns:
+    name: "Three Crowns"
+    description: "Defeat 3 different Scourges"
+    objective: kill_different_champions
+    count: 3
+    states: [blight]
+    rewards:
+      - { item: "minecraft:netherite_scrap" }
+      - { item: "minecraft:diamond", count: 8 }
+  shatter_the_mirage:
+    name: "Shatter the Mirage"
+    description: "Defeat The Mirage"
+    objective: kill_champions
+    champion: mirage
+    count: 1
+    states: [blight]
+    rewards:
+      - { item: "minecraft:enchanted_golden_apple" }
+      - { item: "minecraft:netherite_ingot" }

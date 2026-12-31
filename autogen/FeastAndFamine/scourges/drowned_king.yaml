@@ -1,0 +1,43 @@
+# Feast & Famine Scourge. All settings are explained in starved.yaml.
+
+enabled: true
+name: "&9The Drowned King"
+mob: "minecraft:drowned"
+color: blue
+weight: 1
+health: 100
+damage: 8
+ranged-damage: 9
+equipment:
+  mainhand: "minecraft:trident"
+  head: "minecraft:golden_helmet"
+
+abilities:
+  pull: { cooldown: 14s, warning: 0.75s, duration: 2s, range: 12, strength: 1.2 }
+  dash: { cooldown: 7s, warning: 0.5s, range: 14, strength: 1.2 }
+
+weapon-chance: 50%
+weapons:
+  tidebreaker:
+    name: "&3Tidebreaker"
+    item: "minecraft:trident"
+    lore:
+      - "&7The sceptre of The Drowned King."
+      - "&8Every tide has somewhere to be."
+    enchantments: { riptide: 5, unbreaking: 5, mending: 1 }
+  stormcaller:
+    name: "&bStormcaller"
+    item: "minecraft:trident"
+    lore:
+      - "&7The Drowned King raised it, and the sky answered."
+      - "&8The storm still listens to it."
+    enchantments: { channeling: 2, loyalty: 5, unbreaking: 5, mending: 1 }
+    merge: { channeling: 3 }
+    lightning: { cooldown: 3s, creepers: 32 }
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{scourge} &7rises, far from any water."
+  sound: { id: "minecraft:entity.elder_guardian.ambient", pitch: 0.7 }
+defeat: "{prefix}{scourge} &7sinks for the last time. &8({player})"
+leave: "{prefix}{scourge} &7returns to the deep."

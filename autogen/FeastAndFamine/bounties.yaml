@@ -2,14 +2,14 @@
 # part. Each can be completed once per hardship (from the first famine until Balance returns).
 # Unfinished progress is kept for the next one.
 #
-#   objective   kill_blighted, kill_champions, kill_different_champions or surge_kills
+#   objective   kill_blighted, kill_scourges, kill_different_scourges or surge_kills
 #               (surge_kills: monsters defeated within one surge)
-#   champion    only this champion counts (the name of its file, without .yaml)
+#   scourge     only this Scourge counts (the name of its file, without .yaml)
 #   states      where progress counts; all of them if left out
 #   rewards     items as in loot.yaml. They go to the inventory; what does not fit waits for
 #               /faf bounties claim.
 #
-# Everyone who dealt at least a tenth of a champion's health gets the credit.
+# Everyone who dealt at least a tenth of a Scourge's health gets the credit.
 
 enabled: true
 
@@ -31,7 +31,7 @@ bounties:
   named_prey:
     name: "Named Prey"
     description: "Defeat a Scourge"
-    objective: kill_champions
+    objective: kill_scourges
     count: 1
     rewards:
       - { item: "minecraft:diamond", count: 5 }
@@ -48,7 +48,7 @@ bounties:
   three_crowns:
     name: "Three Crowns"
     description: "Defeat 3 different Scourges"
-    objective: kill_different_champions
+    objective: kill_different_scourges
     count: 3
     states: [blight]
     rewards:
@@ -57,8 +57,8 @@ bounties:
   shatter_the_mirage:
     name: "Shatter the Mirage"
     description: "Defeat The Mirage"
-    objective: kill_champions
-    champion: mirage
+    objective: kill_scourges
+    scourge: mirage
     count: 1
     states: [blight]
     rewards:

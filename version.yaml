@@ -1,7 +1,9 @@
 run: true
-version: 1.0-dev.12
+version: 1.0-dev.13
 description: |
-  The Mirage and other Illusioners no longer appear inside walls.
-  - They don't turn invisible anymore, so you always see and hit the real thing
-  - The Mirage makes two copies of itself from the start of the fight, and glows all the way through
-  - Upgrading: delete champions/mirage.yaml so that the new one is written
+  Champions are called Scourges everywhere: commands, permissions, files, settings and webhooks.
+  - `/faf champion` is `/faf scourge`, and `champions/` is `scourges/`
+  - Your files are updated by themselves at the next start, and the old ones are kept in `before-1.0-dev.13/`
+  - In a permissions plugin, `feastandfamine.champion` is now `feastandfamine.scourge`
+  - Update HungerNet Bot as well, or it posts nothing about Scourges
+  - `/faf state` says when an empty server is paused, because the world's time stands still then

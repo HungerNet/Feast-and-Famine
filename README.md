@@ -108,7 +108,8 @@ famine_1:
 * **`to`** is where a change goes. The split is fixed and does not depend on age. Plenty and
   Blight always return to Balance, so they have no `to`.
 
-All time is **active** server time: a stopped or paused server does not move the world forward.
+All time is **active** server time: a stopped or paused server does not move the world forward. Minecraft pauses a server
+that nobody is on after `pause-when-empty-seconds` in `server.properties` (60).
 The state, its age, its memory and any pending change are saved and survive restarts. The next
 outcome is never stored, because it does not exist until the world evaluates.
 
@@ -144,7 +145,7 @@ Purpur and Folia) is created on first start. Existing files are never overwritte
 | `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
 | `hardship.yaml` | How dangerous each state is; the Scourge of a Blight, its night and its surges. See [Hardship](#hardship). |
 | `blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
-| `champions/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
+| `scourges/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
 | `loot.yaml` | What kills are worth, and golden apples in Plenty. |
 | `bounties.yaml` | Goals for players, and their rewards. |
 | `webhooks.yaml` | Discord / HungerNet Bot notifications. |
@@ -306,9 +307,9 @@ appears. Everyone who dealt at least a tenth of its health gets credit for bount
 **Farms earn nothing extra.** Mobs from spawners, trial spawners and spawn eggs never drop more, and neither do mobs no
 player fought. After 25 kills in the same area within 10 minutes the extra fades out. Vanilla drops are never reduced.
 
-**Adding your own.** Commands and files call a Scourge a champion. Each is a file: copy one in `champions/`, change its
-mob, name and abilities, and `/faf reload`. It can have any number of `weapons`, and leaves one of them. `champions/starved.yaml` explains every setting. A Blighted mob is a line in `blighted.yaml`. If the
-Minecraft version does not have a mob, item or enchantment you name, the console says so and it is left out.
+**Adding your own.** Each Scourge is a file: copy one in `scourges/`, change its mob, name and abilities, and `/faf reload`.
+It can have any number of `weapons`, and leaves one of them. `scourges/starved.yaml` explains every setting. A Blighted mob
+is a line in `blighted.yaml`. If the Minecraft version does not have a mob, item or enchantment you name, the console says so and it is left out.
 
 Good to know:
 
@@ -335,11 +336,11 @@ Good to know:
 | `/faf settings [<setting> [true\|false]]` | `settings` | 0 | A player's own preferences: `join-messages`, `actionbar`, `bossbar`. Saved per player. |
 | `/faf info` | `info` | 0 | What the current state does to hunger, and where it can lead. |
 | `/faf bounties [claim]` | `bounties` | 0 | A player's bounties. `claim`: rewards that did not fit into the inventory. |
-| `/faf champion [query]` | `champion` | 3 | This Blight's Scourge: who, when, and where it is. |
-| `/faf champion set <champion\|none>` | `champion` | 3 | Chooses this Blight's Scourge. Players still get the whole warning. |
-| `/faf champion roll` | `champion` | 3 | Draws this Blight's Scourge again. It always picks one. |
-| `/faf champion spawn <champion> [player]` | `champion` | 3 | Calls one now, in any state, at the world spawn or near a player. It stays until it is defeated. |
-| `/faf champion weapon <weapon> [player]` | `champion` | 3 | Gives one of their weapons. |
+| `/faf scourge [query]` | `scourge` | 3 | This Blight's Scourge: who, when, and where it is. |
+| `/faf scourge set <scourge\|none>` | `scourge` | 3 | Chooses this Blight's Scourge. Players still get the whole warning. |
+| `/faf scourge roll` | `scourge` | 3 | Draws this Blight's Scourge again. It always picks one. |
+| `/faf scourge spawn <scourge> [player]` | `scourge` | 3 | Calls one now, in any state, at the world spawn or near a player. It stays until it is defeated. |
+| `/faf scourge weapon <weapon> [player]` | `scourge` | 3 | Gives one of their weapons. |
 | `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
 | `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
@@ -414,9 +415,9 @@ some events with `events: [...]`.
 | `faf_state_changed` | The world entered a new state. |
 | `faf_tier_changed` | Balance or Plenty reached the age of its next tier (`tier_1` → `tier_2` → `tier_3`; at most two per visit, none while a change is pending), or an admin set a tier. |
 | `faf_transition_warning` | A change has been decided and comes soon. |
-| `faf_champion_warning` | A Blight's Scourge comes soon. Adds `champion` (`id`, `name`, `color`) and `seconds_left`. |
-| `faf_champion_appeared` | It is at the world spawn. Adds `champion`. |
-| `faf_champion_defeated` | Adds `champion`, `players` (who defeated it) and `weapon` (its name if it was left, else `null`). |
+| `faf_scourge_warning` | A Blight's Scourge comes soon. Adds `scourge` (`id`, `name`, `color`) and `seconds_left`. |
+| `faf_scourge_appeared` | It is at the world spawn. Adds `scourge`. |
+| `faf_scourge_defeated` | Adds `scourge`, `players` (who defeated it) and `weapon` (its name if it was left, else `null`). |
 | `faf_surge_started`, `faf_surge_ended` | A Blight Surge. |
 | `faf_bounty_completed` | Adds `player` and `bounty` (`id`, `name`). |
 | `faf_webhook_test` | `/faf debug webhook`. |
@@ -468,7 +469,7 @@ embeds:
 The bot's `notify:` settings choose which events are posted. By default only state changes
 are posted. Tier changes (`notify.tier-changes`) and warnings (`notify.warnings`) are off,
 because a tier is age and mood only, and a warning is followed by the state change within a
-minute or two. Champions and surges are posted by default, bounties are not. See the bot's README.
+minute or two. Scourges and surges are posted by default, bounties are not. See the bot's README.
 
 ## Building
 

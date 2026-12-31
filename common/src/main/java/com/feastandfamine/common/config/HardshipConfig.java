@@ -198,7 +198,7 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
 
     // --- bounties.yaml -------------------------------------------------------------------------
 
-    public enum Objective { KILL_BLIGHTED, KILL_CHAMPIONS, KILL_DIFFERENT_CHAMPIONS, SURGE_KILLS }
+    public enum Objective { KILL_BLIGHTED, KILL_SCOURGES, KILL_DIFFERENT_SCOURGES, SURGE_KILLS }
 
     public record Bounties(boolean enabled, Map<String, Bounty> bounties, MessageVariant completed) {
         static final Bounties OFF = new Bounties(false, Map.of(), MessageVariant.EMPTY);

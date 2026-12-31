@@ -64,11 +64,11 @@ public final class FafCommandHandler {
             new Usage("/faf settings <setting> [true|false]", "settings", "your join messages, actionbar and boss bar"),
             new Usage("/faf info", "info", "what the current state does to hunger"),
             new Usage("/faf bounties [claim]", "bounties", "your bounties; claim: rewards that did not fit"),
-            new Usage("/faf champion [query]", "champion", "this Blight's Scourge: who, when and where"),
-            new Usage("/faf champion set <champion|none>", "champion", "choose this Blight's Scourge"),
-            new Usage("/faf champion roll", "champion", "draw this Blight's Scourge again"),
-            new Usage("/faf champion spawn <champion> [player]", "champion", "call one now, in any state"),
-            new Usage("/faf champion weapon <weapon> [player]", "champion", "give a Scourge's weapon"),
+            new Usage("/faf scourge [query]", "scourge", "this Blight's Scourge: who, when and where"),
+            new Usage("/faf scourge set <scourge|none>", "scourge", "choose this Blight's Scourge"),
+            new Usage("/faf scourge roll", "scourge", "draw this Blight's Scourge again"),
+            new Usage("/faf scourge spawn <scourge> [player]", "scourge", "call one now, in any state"),
+            new Usage("/faf scourge weapon <weapon> [player]", "scourge", "give a Scourge's weapon"),
             new Usage("/faf surge [query|start|stop]", "surge", "the Blight Surge"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
             new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
@@ -104,8 +104,8 @@ public final class FafCommandHandler {
                 case "bounties" -> {
                     if (permitted(ctx, sender, "bounties", "Bounties", out)) bounties(ctx, sender, args, out);
                 }
-                case "champion" -> {
-                    if (permitted(ctx, sender, "champion", "Champion", out)) champion(ctx, sender, args, out);
+                case "scourge" -> {
+                    if (permitted(ctx, sender, "scourge", "Scourge", out)) champion(ctx, sender, args, out);
                 }
                 case "surge" -> {
                     if (permitted(ctx, sender, "surge", "Blight Surge", out)) surge(ctx, sender, args, out);
@@ -170,7 +170,7 @@ public final class FafCommandHandler {
             case 1 -> {
                 options.add("help");
                 if (query || set || next) options.add("state");
-                for (String node : List.of("settings", "info", "bounties", "champion", "surge", "reload", "debug")) {
+                for (String node : List.of("settings", "info", "bounties", "scourge", "surge", "reload", "debug")) {
                     if (allowed(ctx.engine(), sender, node)) options.add(node);
                 }
                 if (allowed(ctx.engine(), sender, "debug")) options.add("balance");
@@ -187,7 +187,7 @@ public final class FafCommandHandler {
                     options.addAll(List.of("evaluate", "webhook", "hardship"));
                 } else if (sub.equals("bounties") && allowed(ctx.engine(), sender, "bounties")) {
                     options.add("claim");
-                } else if (sub.equals("champion") && allowed(ctx.engine(), sender, "champion")) {
+                } else if (sub.equals("scourge") && allowed(ctx.engine(), sender, "scourge")) {
                     options.addAll(CHAMPION_COMMANDS);
                 } else if (sub.equals("surge") && allowed(ctx.engine(), sender, "surge")) {
                     options.addAll(SURGE_COMMANDS);
@@ -201,12 +201,12 @@ public final class FafCommandHandler {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(WorldState.ids());
                 else if (sub.equals("state") && second.equals("next") && next) options.addAll(List.of("query", "set", "roll", "clear"));
                 else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) options.addAll(List.of("true", "false"));
-                else if (sub.equals("champion") && allowed(ctx.engine(), sender, "champion")) options.addAll(championIds(ctx, second));
+                else if (sub.equals("scourge") && allowed(ctx.engine(), sender, "scourge")) options.addAll(championIds(ctx, second));
             }
             case 4 -> {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(tierIds(args[2]));
                 else if (sub.equals("state") && second.equals("next") && third.equals("set") && next) options.addAll(WorldState.ids());
-                else if (sub.equals("champion") && (second.equals("spawn") || second.equals("weapon")) && allowed(ctx.engine(), sender, "champion")) return null;
+                else if (sub.equals("scourge") && (second.equals("spawn") || second.equals("weapon")) && allowed(ctx.engine(), sender, "scourge")) return null;
             }
             default -> { }
         }
@@ -217,7 +217,7 @@ public final class FafCommandHandler {
     public static final List<String> CHAMPION_COMMANDS = List.of("query", "set", "roll", "spawn", "weapon");
     public static final List<String> SURGE_COMMANDS = List.of("query", "start", "stop");
 
-    /** What can follow {@code /faf champion <command>}. */
+    /** What can follow {@code /faf scourge <command>}. */
     public static List<String> championIds(Context ctx, String command) {
         if (ctx.hardship() == null) return List.of();
         List<String> out = new ArrayList<>(command.equals("set") || command.equals("spawn") ? ctx.hardship().championIds()
@@ -289,6 +289,9 @@ public final class FafCommandHandler {
         // "Balance · Restless": the tier reads as part of the state, not as a separate number.
         out.add(FafMessage.detail("State", def.name() + engine.currentTier().map(t -> " · " + t.name()).orElse("")));
         out.add(FafMessage.detail("Lasted", Units.describeSeconds(engine.stateAgeTicks() / 20.0)));
+        if (engine.standsStill()) {
+            out.add(FafMessage.warning("The server is paused because nobody is online, so time in the world stands still until somebody joins"));
+        }
         Optional<PersistedState.Pending> pending = engine.pending();
         if (pending.isPresent()) out.add(FafMessage.warning("A change is imminent"));
         if (!allowed(engine, sender, "state-next")) return;
@@ -413,7 +416,7 @@ public final class FafCommandHandler {
         out.add(FafMessage.header("Scourge"));
         String sub = args.length > 1 ? lower(args[1]) : "query";
         if (List.of("set", "spawn", "weapon").contains(sub) && args.length < 3) {
-            out.add(FafMessage.error(sub.equals("weapon") ? "Missing <weapon>" : "Missing <champion>"));
+            out.add(FafMessage.error(sub.equals("weapon") ? "Missing <weapon>" : "Missing <scourge>"));
             out.add(FafMessage.info((sub.equals("weapon") ? "Weapons: " : "Scourges: ") + String.join(", ", championIds(ctx, sub))));
             return;
         }
@@ -437,8 +440,8 @@ public final class FafCommandHandler {
                 else hardshipResult(h.giveWeapon(lower(args[2]), player, name), out);
             }
             default -> {
-                out.add(FafMessage.error("Unknown champion command: " + args[1]));
-                usage(ctx, sender, out, "/faf champion");
+                out.add(FafMessage.error("Unknown scourge command: " + args[1]));
+                usage(ctx, sender, out, "/faf scourge");
             }
         }
     }

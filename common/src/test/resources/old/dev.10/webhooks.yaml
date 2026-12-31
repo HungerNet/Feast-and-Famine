@@ -1,0 +1,33 @@
+# Feast & Famine: webhooks.
+#
+# HungerCore-compatible events (POST JSON {"event": ..., ...} with an x-webhook-token header),
+# consumed by HungerNet Bot at its /webhook endpoint. Webhooks share the players' uncertainty:
+# they never include chances, timers or where a pending change leads.
+#
+# Events:
+#   faf_state_changed       the world entered a new state
+#   faf_tier_changed        Balance or Plenty grew older (tier_1 -> tier_2 -> tier_3)
+#   faf_transition_warning  a change has been decided and comes soon
+#   faf_champion_warning    the champion of a Blight comes soon
+#   faf_champion_appeared   it is at the world spawn
+#   faf_champion_defeated   by whom, and whether it left its weapon
+#   faf_surge_started, faf_surge_ended
+#   faf_bounty_completed    a player completed a bounty
+#   faf_webhook_test        sent by /faf debug webhook
+
+enabled: false
+
+# Identifies this server to receivers: sent as "faf_id". In HungerNet Bot, set the same value as
+# faf-id in server.yaml.
+server-id: "smp"
+
+timeout-seconds: 5
+max-attempts: 3
+retry-delay-seconds: 2
+
+endpoints:
+  - url: "http://127.0.0.1:8000/webhook"
+    # HungerNet Bot: webhook-secrets.hungercore in its data/config.yaml
+    token: "CHANGE_ME"
+    # Event names to send to this endpoint; empty = all.
+    events: []

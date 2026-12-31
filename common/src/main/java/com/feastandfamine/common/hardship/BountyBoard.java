@@ -50,14 +50,14 @@ final class BountyBoard {
             if (!b.states().contains(state)) continue;
             boolean counts = switch (b.objective()) {
                 case KILL_BLIGHTED -> blighted;
-                case KILL_CHAMPIONS, KILL_DIFFERENT_CHAMPIONS -> champion != null && (b.champion().isEmpty() || b.champion().equals(champion));
+                case KILL_SCOURGES, KILL_DIFFERENT_SCOURGES -> champion != null && (b.champion().isEmpty() || b.champion().equals(champion));
                 case SURGE_KILLS -> surge >= 0;
             };
             if (!counts) continue;
             Player p = players.computeIfAbsent(id, k -> new Player());
             if (done(p, b, hardship)) continue;
             int now;
-            if (b.objective() == Objective.KILL_DIFFERENT_CHAMPIONS) {
+            if (b.objective() == Objective.KILL_DIFFERENT_SCOURGES) {
                 TreeSet<String> set = p.champions.computeIfAbsent(b.id(), k -> new TreeSet<>());
                 set.add(champion);
                 now = set.size();
@@ -88,7 +88,7 @@ final class BountyBoard {
     int progress(UUID id, Bounty b) {
         Player p = players.get(id);
         if (p == null) return 0;
-        return b.objective() == Objective.KILL_DIFFERENT_CHAMPIONS ? p.champions.getOrDefault(b.id(), new TreeSet<>()).size()
+        return b.objective() == Objective.KILL_DIFFERENT_SCOURGES ? p.champions.getOrDefault(b.id(), new TreeSet<>()).size()
                 : p.progress.getOrDefault(b.id(), 0);
     }
 

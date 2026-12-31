@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0-dev.13: Scourges everywhere
+
+### Changed
+* **Champions are called Scourges everywhere**, no longer only in messages. The old names are gone:
+
+  | Before | Now |
+  |---|---|
+  | `/faf champion` | `/faf scourge` |
+  | permission `feastandfamine.champion` | `feastandfamine.scourge` |
+  | `champions/` | `scourges/` |
+  | `champion:` in `hardship.yaml`, `settings.yaml` and `bounties.yaml` | `scourge:` |
+  | `champion-loot:` in `loot.yaml` | `scourge-loot:` |
+  | `kill_champions`, `kill_different_champions` in `bounties.yaml` | `kill_scourges`, `kill_different_scourges` |
+  | `{champion}` in messages | `{scourge}` |
+  | webhooks `faf_champion_warning`, `_appeared`, `_defeated` with `champion` | `faf_scourge_warning`, `_appeared`, `_defeated` with `scourge` |
+
+* **`/faf state` says when the server is paused** because nobody is on it. The world's time stands still then.
+
+### Upgrading
+* **Your files are updated at the next start**, from 1.0-dev.9 and later. Files you never changed become the current defaults,
+  also with the weapons and The Mirage of 1.0-dev.11 and 1.0-dev.12. In files you changed, only the names above are replaced,
+  a `weapon` becomes one of `weapons`, and an illusioner makes copies instead of turning invisible; your values and comments
+  stay. The old files are kept in `before-1.0-dev.13/`.
+* Give `feastandfamine.scourge` to whoever had `feastandfamine.champion` in a permissions plugin.
+* HungerNet Bot has to know the new webhooks, or it posts nothing about Scourges. So does anything else that receives them.
+
 ## 1.0-dev.12: Illusioners stay out of walls
 
 ### Fixed

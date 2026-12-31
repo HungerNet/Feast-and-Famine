@@ -180,9 +180,9 @@ For 1.21.x, use a JDK 21. On Fabric, also pass `--fooddata net.minecraft.class_1
 `--functional`. The game is obfuscated at runtime there, so the helper only checks that the mixin applies.
 
 `ci/hardship_test.py` takes the same `--loader`, `--minecraft`, `--jar`, `--java`, `--workdir` and `--config` and needs no
-helper mod. With a real player it checks the champion of a Blight (set, query, roll, warning, arrival, color, totem,
-damage limit, loot), midnight and morning, Blighted Creatures, surges, unique weapons, golden apples, spawners, a champion
-that is only a file, and a restart while a champion is there. Folia lacks `/data`, `/team` and `/damage`, so less is
+helper mod. With a real player it checks the Scourge of a Blight (set, query, roll, warning, arrival, color, totem,
+damage limit, loot), midnight and morning, Blighted Creatures, surges, unique weapons, golden apples, spawners, a Scourge
+that is only a file, and a restart while a Scourge is there. Folia lacks `/data`, `/team` and `/damage`, so less is
 checked there. Not covered by any test: anvils, and how the fights feel.
 
 Both tests accept the Minecraft EULA in their throwaway server folders. They run offline-mode,
@@ -191,7 +191,7 @@ embeds, so later deliveries in the same run fail by design.
 
 ## Versioning
 
-`version.yaml` holds the version (`version: 1.0-dev.12`), a `run` flag and a release
+`version.yaml` holds the version (`version: 1.0-dev.13`), a `run` flag and a release
 description, as in HungerBridge.
 
 `.github/workflows/build-and-test.yml` runs on every push to `main` and on pull requests:
