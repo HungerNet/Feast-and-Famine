@@ -234,6 +234,8 @@ def illusioners(s, c, folia):
         time.sleep(5)
         return
     s.run(f"execute at {c.name} run summon minecraft:illusioner ~5 ~1 ~ {{Tags:[\"plain\"],PersistenceRequired:1b}}", r"Summoned")
+    # It stands in the Mirage's line of fire, and would sometimes be shot before the end.
+    s.run("effect give @e[tag=plain] minecraft:resistance 1000 4 true", r"Applied effect")
     test = lambda selector: any("passed" in l for l in s.run(f"execute if entity @e[type=minecraft:illusioner,{selector}]", r"Test passed|Test failed", 10)[1])
     mirage = "tag=faf.champion.mirage"
     seen, dark, copies = 0, 0, False
@@ -242,7 +244,8 @@ def illusioners(s, c, folia):
         seen += test('nbt={active_effects:[{id:"minecraft:invisibility"}]}')
         dark += test(mirage) and not test(mirage + ",nbt={Glowing:1b}")
         copies = copies or test("tag=faf.decoy")
-    check(test("tag=plain") and test(mirage), "the Mirage and an Illusioner are here")
+    check(test(mirage), "the Mirage is here")
+    check(test("tag=plain"), "and so is an ordinary Illusioner")
     check(seen == 0, f"neither turns invisible ({seen} of 12 times)")
     check(dark == 0, f"the Mirage always glows ({dark} of 12 times not)")
     check(copies, "it makes copies from the start")
