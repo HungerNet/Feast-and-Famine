@@ -75,11 +75,6 @@ public final class FabricCompat {
         return StringArgument.word();
     }
 
-    /** The rest of the line, so that it may have a slash. */
-    static ArgumentType<String> lineArgument() {
-        return StringArgument.greedyString();
-    }
-
     static String getWord(CommandContext<?> context, String name) {
         return StringArgument.getString(context, name);
     }

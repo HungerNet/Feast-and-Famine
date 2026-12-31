@@ -56,6 +56,10 @@ def edit(path: Path, *changes):
 
 
 def configure(cfg: Path):
+    # As 1.0-dev.12 had it. The mod brings it up to date when it starts, and everything below needs that.
+    for p in (cfg / "advanced").iterdir():
+        p.rename(cfg / p.name)
+    (cfg / "advanced").rmdir()
     (cfg / "settings.yaml").write_text(SETTINGS, encoding="utf-8")
     edit(cfg / "hardship.yaml",
          (r"^  chance: 75%", "  chance: 0%"),   # the test decides
@@ -66,7 +70,6 @@ def configure(cfg: Path):
     edit(cfg / "scourges" / "barren_gale.yaml", (r"^weapon-chance: 50%", "weapon-chance: 100%"))
     edit(cfg / "loot.yaml", (r"^(\s*)chance: 10%", r"\1chance: 100%"))
     (cfg / "scourges" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
-    # As 1.0-dev.12 had it. The mod brings it up to date when it starts, and everything below needs that.
     (cfg / "scourges").rename(cfg / "champions")
     for f in [cfg / n for n in ("settings.yaml", "hardship.yaml", "loot.yaml", "bounties.yaml")] + sorted((cfg / "champions").iterdir()):
         old = f.read_text(encoding="utf-8").replace("faf_scourge_", "faf_champion_").replace("{scourge}", "{champion}").replace("scourge-loot:", "champion-loot:")
@@ -428,7 +431,7 @@ def main():
         # --- every Scourge fights for a while, one of them known only from a file
         s.run("faf scourge spawn file_only", r"Calling The File")
         time.sleep(1)
-        check("The File" in query(), "a new file in scourges/ is a new Scourge")
+        check("The File" in query(), "a new file in advanced/scourges/ is a new Scourge")
         for i in IDS:
             s.run(f"faf scourge spawn {i} {c.name}", r"Calling")
         time.sleep(30)

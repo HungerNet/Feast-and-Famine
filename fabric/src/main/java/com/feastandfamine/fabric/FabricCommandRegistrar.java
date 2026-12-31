@@ -37,7 +37,6 @@ import java.util.function.Supplier;
  * /faf scourge [query] | set &lt;scourge|none&gt; | roll | spawn|weapon &lt;scourge&gt; [player]
  * /faf surge [query|start|stop]
  * /faf info | reload | balance [check] | debug [evaluate|webhook|hardship]
- * /faf config [edit &lt;file&gt;]
  * </pre>
  */
 final class FabricCommandRegistrar {
@@ -104,16 +103,6 @@ final class FabricCommandRegistrar {
                 .then(literal("evaluate", runtime, "debug", "evaluate"))
                 .then(literal("webhook", runtime, "debug", "webhook"))
                 .then(literal("hardship", runtime, "debug", "hardship")));
-
-        root.then(FabricCompat.require(literal("config", runtime, "config"), level(runtime, "reload"))
-                .then(literal("edit", runtime, "config", "edit")
-                        .then(Commands.argument("file", FabricCompat.lineArgument())
-                                .suggests(FabricCompat.suggestions(ctx -> {
-                                    FafRuntime faf = runtime.get();
-                                    return faf == null ? List.of() : FafCommandHandler.editable(faf.commandContext());
-                                }))
-                                .executes(ctx -> run(runtime, ctx.getSource(), "config", "edit",
-                                        FabricCompat.getWord(ctx, "file"))))));
 
         dispatcher.register(root);
     }

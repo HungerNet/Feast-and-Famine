@@ -218,8 +218,7 @@ effects:
 def playerChecks(server, cfg: Path, port: int, spec: dict):
     """A real player: messages, boss bar, potion effects, /faf settings, eating and healing."""
     (cfg / "settings.yaml").write_text(PLAYER_SETTINGS, encoding="utf-8")
-    (cfg / "states").mkdir(exist_ok=True)
-    (cfg / "states" / "famine_3.yaml").write_text(PLAYER_FAMINE, encoding="utf-8")
+    (cfg / "advanced" / "states" / "famine_3.yaml").write_text(PLAYER_FAMINE, encoding="utf-8")
     server.run("faf reload", r"Configuration reloaded")
     server.run("faf state set blight", r"World state: .* -> Blight|Blight")
     server.run("faf state set balance", r"World state: Blight -> Balance")
@@ -490,11 +489,12 @@ def main():
         line, _ = s.run("faf debug webhook", r"(?i)webhook", 20)
         check(True, "`/faf debug webhook`: " + tail(line))
 
-        # The test copied every file; those it did not change are not needed and leave the folder.
         there = sorted(p.name for p in cfg.iterdir())
-        check(there == ["balancing.yaml", "hardship.yaml", "loot.yaml", "settings.yaml", "storage"], f"the folder has four files and storage/: {there}")
-        s.run("faf config edit states/blight", r"states/blight\.yaml is in the folder now")
-        check((cfg / "states" / "blight.yaml").is_file(), "`/faf config edit` puts a file there")
+        check(there == ["advanced", "balancing.yaml", "hardship.yaml", "loot.yaml", "settings.yaml", "storage"], f"the folder has four files, advanced/ and storage/: {there}")
+        blight = cfg / "advanced" / "states" / "blight.yaml"
+        blight.unlink()
+        s.run("faf reload", r"Configuration reloaded")
+        check(blight.is_file(), "a deleted file comes back with its default on /faf reload")
 
         # A bad reload keeps the previous configuration.
         settings = cfg / "settings.yaml"

@@ -66,7 +66,7 @@ loads, with a warning, and uses one and two mean waits as the tier ages. Add `ti
 give each tier its share of the time.
 
 **Upgrading from 1.0-dev.4:** the old `states/` and `messages/` folders, which held phases, are
-moved aside as `states.1.0-dev.4/` and `messages.1.0-dev.4/`, and fresh files are written. Copy
+moved to `storage/backups/`, and fresh files are written. Copy
 over any text you want to keep. The saved world carries over: its state, age and memory stay,
 and only the phase is dropped.
 
@@ -135,7 +135,7 @@ these states have no tiers.
 ## Configuration
 
 The configuration folder (`config/FeastAndFamine/` on Fabric, `plugins/FeastAndFamine/` on Paper,
-Purpur and Folia) is created on first start, with the four files most servers change:
+Purpur and Folia) is created on first start, with every file in it. Most servers only change these four:
 
 | File | Contents |
 |---|---|
@@ -144,23 +144,22 @@ Purpur and Folia) is created on first start, with the four files most servers ch
 | `hardship.yaml` | How dangerous each state is; the Scourge of a Blight, its night and its surges. See [Hardship](#hardship). |
 | `loot.yaml` | What kills are worth, and golden apples in Plenty. |
 
-Everything else has its default until you ask for the file. `/faf config` lists these files, and
-`/faf config edit <file>` puts one into the folder, for example `/faf config edit states/blight`:
+Everything else is in `advanced/`:
 
 | File | Contents |
 |---|---|
-| `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
-| `blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
-| `scourges/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
-| `bounties.yaml` | Goals for players, and their rewards. |
+| `advanced/states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
+| `advanced/blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
+| `advanced/scourges/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
+| `advanced/bounties.yaml` | Goals for players, and their rewards. |
 
-A new file in `scourges/` is a new Scourge. To go back to a default, delete the file and run `/faf reload`.
-`storage/` belongs to the mod: `storage/defaults/` has every default to read, and `storage/backups/` what an update replaced.
+A new file in `advanced/scourges/` is a new Scourge. To go back to a default, delete the file and run `/faf reload`, which
+writes it again. `storage/` belongs to the mod; `storage/backups/` has what an update replaced.
 
 **Updates** never touch a file you changed. A file you left as it was gets the new version's defaults, and the
 console says which ones did.
 
-Every file explains its own keys in comments; `states/balance.yaml` has the full reference.
+Every file explains its own keys in comments; `advanced/states/balance.yaml` has the full reference.
 Durations always need units (`90s`, `20m`, `1h 30m`), and chances are percentages (`6%`,
 `12.5%`).
 
@@ -203,7 +202,7 @@ gives the destination away if you fill it in.
 
 ### Gameplay effects
 
-Each state's `effects` block in `states/<state>.yaml`:
+Each state's `effects` block in `advanced/states/<state>.yaml`:
 
 | Key | Effect |
 |---|---|
@@ -316,9 +315,9 @@ appears. Everyone who dealt at least a tenth of its health gets credit for bount
 **Farms earn nothing extra.** Mobs from spawners, trial spawners and spawn eggs never drop more, and neither do mobs no
 player fought. After 25 kills in the same area within 10 minutes the extra fades out. Vanilla drops are never reduced.
 
-**Adding your own.** Each Scourge is a file: copy one in `scourges/`, change its mob, name and abilities, and `/faf reload`.
-It can have any number of `weapons`, and leaves one of them. `scourges/starved.yaml` explains every setting. A Blighted mob
-is a line in `blighted.yaml`. If the Minecraft version does not have a mob, item or enchantment you name, the console says so and it is left out.
+**Adding your own.** Each Scourge is a file: copy one in `advanced/scourges/`, change its mob, name and abilities, and `/faf reload`.
+It can have any number of `weapons`, and leaves one of them. `advanced/scourges/starved.yaml` explains every setting. A Blighted mob
+is a line in `advanced/blighted.yaml`. If the Minecraft version does not have a mob, item or enchantment you name, the console says so and it is left out.
 
 Good to know:
 
@@ -352,7 +351,6 @@ Good to know:
 | `/faf scourge weapon <weapon> [player]` | `scourge` | 3 | Gives one of their weapons. |
 | `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
-| `/faf config [edit <file>]` | `reload` | 3 | The files you can change; `edit` puts one with its defaults into the [configuration folder](#configuration). |
 | `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
 | `/faf debug [evaluate\|webhook\|hardship]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook; `hardship` shows spawn and loot rates, what is loaded and the sky. |
 

@@ -37,7 +37,7 @@ public enum WorldState {
     /** Stable identifier used in files, commands and webhooks. */
     public String id() { return id; }
 
-    /** Fallback display name when {@code states/<state>.yaml} does not set one. */
+    /** Fallback display name when {@code advanced/states/<state>.yaml} does not set one. */
     public String defaultName() { return defaultName; }
 
     /** 0 for Plenty and Balance, 1-3 for Famine I-III, 4 for Blight. */

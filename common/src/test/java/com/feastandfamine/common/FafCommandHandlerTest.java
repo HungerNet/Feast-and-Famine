@@ -261,21 +261,6 @@ class FafCommandHandlerTest {
     }
 
     @Test
-    void configPutsAFileInTheFolder() {
-        String list = text(run(CONSOLE, "config"));
-        assertTrue(list.contains("With their defaults: ") && list.contains("scourges/mirage"), list);
-        assertTrue(FafCommandHandler.complete(ctx, CONSOLE, "config", "edit", "states/bl").contains("states/blight"));
-        assertTrue(text(run(CONSOLE, "config", "edit", "states/blight.yaml")).contains("states/blight.yaml is in the folder now"));
-        assertTrue(java.nio.file.Files.exists(engine.configDir().resolve("states/blight.yaml")));
-        assertEquals(List.of(), FafCommandHandler.complete(ctx, CONSOLE, "config", "edit", "states/bl"));
-        assertTrue(text(run(CONSOLE, "config", "edit", "blight")).contains("already"));
-        assertFalse(hasError(run(CONSOLE, "reload")));
-        for (String wrong : List.of("nothing", "../settings", "storage/written.json")) assertTrue(hasError(run(CONSOLE, "config", "edit", wrong)), wrong);
-        assertTrue(hasError(run(PLAYER, "config")));
-        assertEquals(List.of(), FafCommandHandler.complete(ctx, PLAYER, "config", ""));
-    }
-
-    @Test
     void balanceReportsAveragesAndCheckAppliesNothing() throws Exception {
         assertTrue(text(run(PLAYER, "balance")).contains("You do not have permission"));
         String active = text(run(CONSOLE, "balance"));
@@ -303,7 +288,7 @@ class FafCommandHandlerTest {
     @Test
     void smallNumbersAreShownWithoutADanglingPoint() throws Exception {
         TestWorld w = new TestWorld(root.resolve("numbers")).quick();
-        w.write("states/balance.yaml", TestWorld.QUICK_BALANCE + "effects: { exhaustion-multiplier: 1.001, nutrition-multiplier: 10, saturation-multiplier: 0.5 }\n");
+        w.write("advanced/states/balance.yaml", TestWorld.QUICK_BALANCE + "effects: { exhaustion-multiplier: 1.001, nutrition-multiplier: 10, saturation-multiplier: 0.5 }\n");
         engine = w.started(1);
         ctx = new FafCommandHandler.Context(engine, null, players, null, "test");
         String out = text(run(PLAYER, "info"));

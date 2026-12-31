@@ -25,7 +25,7 @@ import java.util.function.Supplier;
 /**
  * Everything players see, on every loader: arrivals, tier messages (Balance and Plenty aging),
  * transition warnings, join messages and the state boss bar. Text comes from
- * {@code states/<state>.yaml}; the channels allowed come from {@code settings.yaml display} and
+ * {@code advanced/states/<state>.yaml}; the channels allowed come from {@code settings.yaml display} and
  * each player's own {@code /faf settings}. A platform only delivers the result.
  *
  * <p>Runs on the engine's thread. On Folia the platform hands each delivery to the player's region.

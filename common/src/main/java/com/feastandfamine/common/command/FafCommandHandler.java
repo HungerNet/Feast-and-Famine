@@ -3,7 +3,6 @@ package com.feastandfamine.common.command;
 import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigException;
-import com.feastandfamine.common.config.ConfigFolder;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
@@ -23,8 +22,6 @@ import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.state.WorldState;
 import com.feastandfamine.common.webhook.WebhookPublisher;
 
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -64,7 +61,6 @@ public final class FafCommandHandler {
             new Usage("/faf scourge weapon <weapon> [player]", "scourge", "give a Scourge's weapon"),
             new Usage("/faf surge [query|start|stop]", "surge", "the Blight Surge"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
-            new Usage("/faf config [edit <file>]", "reload", "the files you can change; edit: put one in the folder"),
             new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
             new Usage("/faf debug [evaluate|webhook|hardship]", "debug", "internals; evaluate now; test webhook; hardship"));
 
@@ -109,9 +105,6 @@ public final class FafCommandHandler {
                 }
                 case "debug" -> {
                     if (permitted(ctx, sender, "debug", "Debug", out)) debug(ctx, sender, args, out);
-                }
-                case "config" -> {
-                    if (permitted(ctx, sender, "reload", "Configuration", out)) config(ctx, sender, args, out);
                 }
                 default -> {
                     out.add(FafMessage.header("Commands"));
@@ -161,7 +154,6 @@ public final class FafCommandHandler {
                     if (allowed(ctx.engine(), sender, node)) options.add(node);
                 }
                 if (allowed(ctx.engine(), sender, "debug")) options.add("balance");
-                if (allowed(ctx.engine(), sender, "reload")) options.add("config");
             }
             case 2 -> {
                 if (sub.equals("state")) {
@@ -180,8 +172,6 @@ public final class FafCommandHandler {
                     options.addAll(SURGE_COMMANDS);
                 } else if (sub.equals("balance") && allowed(ctx.engine(), sender, "debug")) {
                     options.add("check");
-                } else if (sub.equals("config") && allowed(ctx.engine(), sender, "reload")) {
-                    options.add("edit");
                 }
             }
             case 3 -> {
@@ -189,7 +179,6 @@ public final class FafCommandHandler {
                 else if (sub.equals("state") && second.equals("next") && next) options.addAll(List.of("query", "set", "roll", "clear"));
                 else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) options.addAll(List.of("true", "false"));
                 else if (sub.equals("scourge") && allowed(ctx.engine(), sender, "scourge")) options.addAll(championIds(ctx, second));
-                else if (sub.equals("config") && second.equals("edit") && allowed(ctx.engine(), sender, "reload")) options.addAll(editable(ctx));
             }
             case 4 -> {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(tierIds(args[2]));
@@ -536,47 +525,6 @@ public final class FafCommandHandler {
                 ? "Chances are worked out from the targets in balancing.yaml." : "Chances are used as written in balancing.yaml.")));
         if (!config.settings().evaluationsEnabled()) out.add(FafMessage.warning("Evaluations are off in settings.yaml, so the world does not change"));
         if (sub.equals("check")) out.add(FafMessage.info("Nothing was applied. /faf reload applies it."));
-    }
-
-    /** The files {@code /faf config edit} can put into the folder, without {@code .yaml}. */
-    public static List<String> editable(Context ctx) {
-        return ConfigFolder.hidden(ctx.engine().configDir()).stream().map(f -> f.substring(0, f.length() - ".yaml".length())).toList();
-    }
-
-    /** {@code /faf config}: which files are in the folder; {@code edit <file>} puts one there. */
-    private static void config(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
-        Path dir = ctx.engine().configDir();
-        String sub = args.length > 1 ? lower(args[1]) : "";
-        out.add(FafMessage.header("Configuration"));
-        List<String> hidden = editable(ctx);
-        if (sub.isEmpty()) {
-            List<String> there = ConfigLoader.shippedFiles().stream().filter(f -> !hidden.contains(f.substring(0, f.length() - ".yaml".length()))).toList();
-            out.add(FafMessage.detail("In the folder", String.join(", ", there)));
-            if (!hidden.isEmpty()) {
-                out.add(FafMessage.detail("With their defaults", String.join(", ", hidden)));
-                out.add(FafMessage.usage("/faf config edit <file>", "put one of them in the folder to change it"));
-            }
-        } else if (!sub.equals("edit")) {
-            out.add(FafMessage.error("Unknown config command: " + args[1]));
-            usage(ctx, sender, out, "/faf config");
-        } else if (args.length < 3) {
-            out.add(FafMessage.error("Missing <file>"));
-            out.add(FafMessage.info("Files: " + (hidden.isEmpty() ? "all are in the folder" : String.join(", ", hidden))));
-        } else {
-            String file = ConfigFolder.find(args[2]);
-            if (file == null) {
-                out.add(FafMessage.error("There is no file called " + args[2]));
-                out.add(FafMessage.info("Files: " + String.join(", ", hidden)));
-                return;
-            }
-            try {
-                boolean made = ConfigFolder.takeOut(dir, file);
-                out.add(FafMessage.success(file + (made ? " is in the folder now" : " is in the folder already")));
-                out.add(FafMessage.info("Edit " + dir.getFileName() + "/" + file + " and run /faf reload. To go back to its default, delete it and reload"));
-            } catch (IOException e) {
-                out.add(FafMessage.error(file + " could not be created: " + e.getMessage()));
-            }
-        }
     }
 
     private static String percent(double share) {

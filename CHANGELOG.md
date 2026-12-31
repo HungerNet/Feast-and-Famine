@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0-dev.16: Every file is there
+
+### Changed
+* **Every configuration file is created by itself**, ready to edit. The four that most servers change are in the main folder,
+  and states, Scourges, Blighted Creatures and bounties are in `advanced/`.
+* **`/faf reload` writes a file you deleted again**, with its default.
+
+### Removed
+* `/faf config`. No command is needed to get a file.
+* `storage/defaults/`, because the files themselves are there now.
+
+### Upgrading
+* **Your files are moved at the next start.** What was in `states/`, `scourges/`, `blighted.yaml` and `bounties.yaml` goes to
+  `advanced/` as you left it. Your own Scourges go to `advanced/scourges/`.
+
 ## 1.0-dev.15: Four files
 
 ### Changed

@@ -48,10 +48,10 @@ import java.util.regex.Pattern;
 final class HardshipLoader {
 
     static final String HARDSHIP = "hardship.yaml";
-    static final String BLIGHTED = "blighted.yaml";
+    static final String BLIGHTED = ConfigFolder.ADVANCED + "blighted.yaml";
     static final String LOOT = "loot.yaml";
-    static final String BOUNTIES = "bounties.yaml";
-    static final String CHAMPIONS = "scourges/";
+    static final String BOUNTIES = ConfigFolder.ADVANCED + "bounties.yaml";
+    static final String CHAMPIONS = ConfigFolder.ADVANCED + "scourges/";
     static final List<String> FILES = List.of(HARDSHIP, BLIGHTED, LOOT, BOUNTIES);
     /** The champions that come with the mod. */
     static final List<String> SHIPPED_CHAMPIONS =

@@ -5,15 +5,22 @@ import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.config.HardshipConfig.Champion;
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -102,7 +109,7 @@ class ConfigMigrationTest {
         assertEquals("mirage", h.bounties().bounties().get("shatter_the_mirage").champion());
         assertTrue(c.webhooks().endpoints().get(0).accepts("faf_scourge_defeated"));
         assertFalse(c.webhooks().endpoints().get(0).accepts("faf_scourge_appeared"));
-        assertTrue(Files.readString(dir.resolve("scourges/starved.yaml")).contains("\uD83C\uDF56 {scourge} &7is here"));
+        assertTrue(Files.readString(dir.resolve("advanced/scourges/starved.yaml")).contains("\uD83C\uDF56 {scourge} &7is here"));
         assertFalse(Files.exists(dir.resolve("champions")));
 
         // Nothing is left of the old name but what the owner wrote, and the next start changes nothing.
@@ -131,10 +138,10 @@ class ConfigMigrationTest {
         assertEquals("voidrender", hollow.weapons().get(0).id());
         assertEquals(9, hollow.weapons().get(0).item().enchantments().get("minecraft:sharpness"));
         assertEquals(1, hollow.weapons().size());
-        assertTrue(Files.readString(dir.resolve("scourges/hollow.yaml")).contains("\n# after it\n"));
+        assertTrue(Files.readString(dir.resolve("advanced/scourges/hollow.yaml")).contains("\n# after it\n"));
         // The Barren Gale has a weapon of that name.
         assertEquals("baker_windfall", h.champions().get("baker").weapons().get(0).id());
-        assertTrue(Files.readString(dir.resolve("scourges/baker.yaml")).startsWith("name: \"&6The Baker\"   # mine\n"));
+        assertTrue(Files.readString(dir.resolve("advanced/scourges/baker.yaml")).startsWith("name: \"&6The Baker\"   # mine\n"));
     }
 
     @Test
@@ -157,10 +164,10 @@ class ConfigMigrationTest {
         Files.writeString(dir.resolve("champions/broken.yaml"), "arrival: {champion} is here: now\n");
         Files.writeString(dir.resolve("champions/notes.txt"), "champion");
         ConfigLoader.seed(dir, null);
-        assertEquals("mob: husk\nhealth: 5\n", Files.readString(dir.resolve("scourges/hollow.yaml")));
+        assertEquals("mob: husk\nhealth: 5\n", Files.readString(dir.resolve("advanced/scourges/hollow.yaml")));
         assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.13/champions/hollow.yaml")).contains("speed: 2"));
-        assertEquals("arrival: {champion} is here: now\n", Files.readString(dir.resolve("scourges/broken.yaml")));
-        assertEquals("champion", Files.readString(dir.resolve("scourges/notes.txt")));
+        assertEquals("arrival: {champion} is here: now\n", Files.readString(dir.resolve("advanced/scourges/broken.yaml")));
+        assertEquals("champion", Files.readString(dir.resolve("advanced/scourges/notes.txt")));
         assertFalse(Files.exists(dir.resolve("champions")));
     }
 
@@ -169,7 +176,7 @@ class ConfigMigrationTest {
     }
 
     @Test
-    void onlyEditedFilesStayAndWebhooksMoveIntoSettings() throws Exception {
+    void webhooksMoveIntoSettingsAndTheRestIntoAdvanced() throws Exception {
         Path dir = old("dev.14");
         edit(dir.resolve("webhooks.yaml"), "enabled: false", "enabled: true", "\"smp\"", "\"hunger\"   # ours", "CHANGE_ME", "secret", "events: []", "events: [faf_surge_started]");
         edit(dir.resolve("states/blight.yaml"), "Blight", "Rot");
@@ -179,7 +186,10 @@ class ConfigMigrationTest {
         Files.writeString(dir.resolve("before-1.0-dev.13/champions/x.yaml"), "a: 1\n");
         Files.writeString(dir.resolve("scourges/mine.yaml"), "name: Mine\nmob: husk\nhealth: 50\n");
         ConfigLoader.seed(dir, null);
-        assertEquals(List.of("balancing.yaml", "hardship.yaml", "loot.yaml", "scourges/mine.yaml", "settings.yaml", "states/blight.yaml"), main(dir));
+        TreeSet<String> all = new TreeSet<>(ConfigLoader.shippedFiles());
+        all.add("advanced/scourges/mine.yaml");
+        assertEquals(List.copyOf(all), main(dir));
+        assertTrue(Files.readString(dir.resolve("advanced/states/blight.yaml")).contains("Rot"));
         FafConfig c = load(dir);
         assertTrue(c.webhooks().enabled());
         assertEquals("hunger", c.webhooks().serverId());
@@ -192,7 +202,7 @@ class ConfigMigrationTest {
         assertTrue(Files.exists(dir.resolve("storage/backups/before-1.0-dev.13/champions/x.yaml")));
         assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.15/link.yaml")).contains("timings: false"));
         assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.15/webhooks.yaml")).contains("secret"));
-        try (Stream<Path> all = Files.walk(dir)) { assertTrue(all.noneMatch(p -> p.endsWith("link-token") || p.toString().endsWith(".part"))); }
+        try (Stream<Path> paths = Files.walk(dir)) { assertTrue(paths.noneMatch(p -> p.endsWith("link-token") || p.toString().endsWith(".part"))); }
 
         TreeMap<String, String> after = read(dir);
         ConfigLoader.seed(dir, null);
@@ -231,40 +241,115 @@ class ConfigMigrationTest {
         assertFalse(Files.exists(dir.resolve("webhooks.yaml")));
     }
 
+    private static String hash(String text) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** A 1.0-dev.15 folder: four files, those that were taken out, and copies of all in storage/defaults. */
+    private Path dev15(String... takenOut) throws Exception {
+        Path dir = root.resolve("dev.15");
+        TreeMap<String, String> written = new TreeMap<>();
+        for (String name : ConfigLoader.shippedFiles()) {
+            String old = name.replace("advanced/", "");
+            var in = getClass().getResourceAsStream("/old/dev.15/" + old);
+            if (in == null) in = getClass().getResourceAsStream("/autogen/" + name);
+            String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            in.close();
+            for (String to : name.equals(old) || List.of(takenOut).contains(old) ? List.of(old, "storage/defaults/" + old) : List.of("storage/defaults/" + old)) {
+                Files.createDirectories(dir.resolve(to).getParent());
+                Files.writeString(dir.resolve(to), text);
+                written.put(to, hash(text));
+            }
+        }
+        Files.writeString(dir.resolve("storage/written.json"), new Gson().toJson(written));
+        return dir;
+    }
+
     @Test
-    void aFileTakenOutIsUsedAndFollowsDefaultsUntilItIsChanged() throws Exception {
+    void aFolderOfDev15GetsEveryFileAndKeepsWhatWasChanged() throws Exception {
+        Path fresh = root.resolve("fresh");
+        ConfigLoader.seed(fresh, null);
+        Path dir = dev15("bounties.yaml");
+        ConfigLoader.seed(dir, null);
+        assertEquals(read(fresh), read(dir), "nothing changed");
+        try (Stream<Path> paths = Files.walk(dir)) { for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p); }
+
+        dev15("states/blight.yaml", "bounties.yaml");
+        edit(dir.resolve("settings.yaml"), "autosave-seconds: 60", "autosave-seconds: 90   # slow disk", "webhooks:\n  enabled: false", "webhooks:\n  enabled: true", "CHANGE_ME", "secret");
+        edit(dir.resolve("hardship.yaml"), "warning: 2m", "warning: 3m");
+        edit(dir.resolve("states/blight.yaml"), "Blight", "Rot");
+        Files.createDirectories(dir.resolve("scourges/ideas"));
+        Files.writeString(dir.resolve("scourges/ideas/one.txt"), "a baker");
+        Files.writeString(dir.resolve("scourges/mine.yaml"), "name: Mine\nmob: husk\nhealth: 50\n");
+        edit(dir.resolve("storage/defaults/loot.yaml"), "rolls: 4", "rolls: 9");
+        List<String> log = new ArrayList<>();
+        ConfigLoader.seed(dir, (level, message) -> log.add(message));
+        FafConfig c = load(dir);
+        assertEquals(90, c.settings().autosaveSeconds());
+        assertTrue(c.webhooks().enabled());
+        assertEquals(7, c.hardship().champions().size());
+        assertTrue(Files.readString(dir.resolve("advanced/states/blight.yaml")).contains("Rot"));
+        assertEquals("a baker", Files.readString(dir.resolve("advanced/scourges/ideas/one.txt")));
+        for (String gone : List.of("states", "scourges", "bounties.yaml", "storage/defaults")) assertFalse(Files.exists(dir.resolve(gone)), gone);
+        assertTrue(Files.readString(dir.resolve("storage/backups/edited-defaults/loot.yaml")).contains("rolls: 9"));
+        // What the two edited files say about the folder is right again, and nothing else in them changed.
+        for (String f : List.of("settings.yaml", "hardship.yaml")) {
+            String text = Files.readString(dir.resolve(f));
+            assertTrue(text.contains("#   advanced/") && !text.contains("/faf config"), text.substring(0, 900));
+            assertTrue(Files.exists(dir.resolve("storage/backups/before-1.0-dev.16/" + f)), f);
+        }
+        assertTrue(Files.readString(dir.resolve("settings.yaml")).contains("90   # slow disk"));
+        assertTrue(log.stream().anyMatch(l -> l.contains("are in advanced/ now") && l.contains("states/blight.yaml") && !l.contains("bounties.yaml")), log.toString());
+
+        TreeMap<String, String> after = read(dir);
+        log.clear();
+        ConfigLoader.seed(dir, (level, message) -> log.add(message));
+        assertEquals(after, read(dir), "the next start changes nothing");
+        assertEquals(List.of(), log);
+    }
+
+    @Test
+    void aFilePutWhereItUsedToBeIsUsedUnlessTheOtherWasChanged() throws Exception {
         Path dir = root.resolve("new");
         ConfigLoader.seed(dir, null);
-        assertEquals("states/blight.yaml", ConfigFolder.find("Blight"));
-        assertEquals("scourges/mirage.yaml", ConfigFolder.find("scourges/mirage"));
-        assertNull(ConfigFolder.find("../settings"));
-        assertTrue(ConfigFolder.takeOut(dir, "states/blight.yaml"));
-        assertFalse(ConfigFolder.takeOut(dir, "states/blight.yaml"));
-        assertTrue(ConfigFolder.takeOut(dir, "bounties.yaml"));
+        edit(dir.resolve("advanced/bounties.yaml"), "count: 10", "count: 12");
+        Files.writeString(dir.resolve("bounties.yaml"), "old: 1\n");
+        Files.writeString(dir.resolve("blighted.yaml"), "bonus-loot: 3\n");
         ConfigLoader.seed(dir, null);
-        assertTrue(main(dir).contains("states/blight.yaml"), "still there after a restart");
+        assertTrue(Files.readString(dir.resolve("advanced/bounties.yaml")).contains("count: 12"));
+        assertEquals("old: 1\n", Files.readString(dir.resolve("storage/backups/before-1.0-dev.16/bounties.yaml")));
+        assertEquals("bonus-loot: 3\n", Files.readString(dir.resolve("advanced/blighted.yaml")));
+        assertFalse(Files.exists(dir.resolve("bounties.yaml")) || Files.exists(dir.resolve("blighted.yaml")));
+        ConfigLoader.seed(dir, null);
+        assertEquals("bonus-loot: 3\n", Files.readString(dir.resolve("advanced/blighted.yaml")), "it is the owner's");
+    }
+
+    @Test
+    void filesFollowDefaultsUntilTheyAreChangedAndADeletedOneComesBack() throws Exception {
+        Path dir = root.resolve("new");
+        ConfigLoader.seed(dir, null);
+        String blight = Files.readString(dir.resolve("advanced/states/blight.yaml"));
 
         // As if an earlier version had written these three, and the owner changed one since.
         Path written = dir.resolve("storage/written.json");
-        String record = Files.readString(written);
-        for (String f : List.of("loot.yaml", "states/blight.yaml", "bounties.yaml")) {
+        TreeMap<String, String> record = new Gson().fromJson(Files.readString(written), new TypeToken<TreeMap<String, String>>() {}.getType());
+        for (String f : List.of("loot.yaml", "advanced/states/blight.yaml", "advanced/bounties.yaml")) {
             Files.writeString(dir.resolve(f), "old: 1\n");
-            Files.writeString(dir.resolve("storage/defaults/" + f), "old: 1\n");
-            record = record.replaceAll("(\"(?:storage/defaults/)?" + f + "\": \")[0-9a-f]+", "$17d3a5a8e4d1a4c1c5b1e");
+            record.put(f, hash("old: 1\n"));
+            record.put("default:" + f, hash("old: 1\n"));
         }
-        String old = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest("old: 1\n".getBytes()));
-        Files.writeString(written, record.replace("7d3a5a8e4d1a4c1c5b1e", old));
-        Files.writeString(dir.resolve("bounties.yaml"), "old: 2\n");
-        Files.writeString(dir.resolve("storage/defaults/balancing.yaml"), "edited: by mistake\n");
+        Files.writeString(written, new Gson().toJson(record));
+        Files.writeString(dir.resolve("advanced/bounties.yaml"), "old: 2\n");
         List<String> log = new ArrayList<>();
         ConfigLoader.seed(dir, (level, message) -> log.add(message));
-        assertEquals(Files.readString(dir.resolve("storage/defaults/loot.yaml")), Files.readString(dir.resolve("loot.yaml")));
-        assertTrue(Files.readString(dir.resolve("states/blight.yaml")).contains("Blight"));
-        assertEquals("old: 2\n", Files.readString(dir.resolve("bounties.yaml")));
-        assertEquals("edited: by mistake\n", Files.readString(dir.resolve("storage/backups/edited-defaults/balancing.yaml")));
+        assertEquals(blight, Files.readString(dir.resolve("advanced/states/blight.yaml")));
+        assertEquals("old: 2\n", Files.readString(dir.resolve("advanced/bounties.yaml")));
         assertTrue(log.stream().anyMatch(l -> l.contains("had not changed them: ") && l.contains("states/blight.yaml") && l.contains("loot.yaml")), log.toString());
-        assertTrue(log.stream().anyMatch(l -> l.contains("Yours are used as they are: bounties.yaml")), log.toString());
+        assertTrue(log.stream().anyMatch(l -> l.contains("Yours are used as they are: advanced/bounties.yaml")), log.toString());
         log.clear();
+        Files.delete(dir.resolve("advanced/bounties.yaml"));
+        assertEquals(List.of("advanced/bounties.yaml"), ConfigFolder.restore(dir));
+        assertEquals(List.of(), ConfigFolder.restore(dir));
         ConfigLoader.seed(dir, (level, message) -> log.add(message));
         assertEquals(List.of(), log);
     }

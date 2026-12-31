@@ -320,12 +320,12 @@ class ConfigLoaderTest {
         files.put(ConfigLoader.stateFile(WorldState.FAMINE_2), "tiers: { tier_1: { name: \"Lean\" } }\n");
         files.put(ConfigLoader.stateFile(WorldState.BLIGHT), "tiers: {}\n");
         String p = all(fails(files).problems());
-        assertTrue(p.contains("states/balance.yaml: tiers.tier_4 is not a tier: Balance has exactly tier_1, tier_2 and tier_3"), p);
+        assertTrue(p.contains("advanced/states/balance.yaml: tiers.tier_4 is not a tier: Balance has exactly tier_1, tier_2 and tier_3"), p);
         assertTrue(p.contains("arrival[0] must be text or a mapping"), p);
         assertTrue(p.contains("warning.toward.drought is not a state"), p);
         assertTrue(p.contains("warning.messages.shout is not a message channel"), p);
-        assertTrue(p.contains("states/famine_2.yaml: tiers is not used: Famine II has no tiers (a famine's progression is its severity"), p);
-        assertTrue(p.contains("states/blight.yaml: tiers is not used: Blight has no tiers (Blight stands alone)"), p);
+        assertTrue(p.contains("advanced/states/famine_2.yaml: tiers is not used: Famine II has no tiers (a famine's progression is its severity"), p);
+        assertTrue(p.contains("advanced/states/blight.yaml: tiers is not used: Blight has no tiers (Blight stands alone)"), p);
     }
 
     @Test
@@ -364,20 +364,21 @@ class ConfigLoaderTest {
     void unquotedBracesGiveAHelpfulYamlError() throws Exception {
         TestWorld w = new TestWorld(root).write(ConfigLoader.stateFile(WorldState.PLENTY), "arrival: {prefix} Plenty!\n");
         ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
-        assertTrue(all(e.problems()).contains("states/plenty.yaml: is not valid YAML (text that starts with { or & must be in \"quotes\")"),
+        assertTrue(all(e.problems()).contains("advanced/states/plenty.yaml: is not valid YAML (text that starts with { or & must be in \"quotes\")"),
                 all(e.problems()));
     }
 
     // --- folder handling -----------------------------------------------------------------------
 
     @Test
-    void theFolderHasFourFilesAndTheRestHasDefaults() throws Exception {
+    void everyFileIsThereToEditAndAMissingOneHasItsDefault() throws Exception {
         TestWorld w = new TestWorld(root);
         try (var files = Files.list(w.config)) {
-            assertEquals(List.of("balancing.yaml", "hardship.yaml", "loot.yaml", "settings.yaml", "storage"),
+            assertEquals(List.of("advanced", "balancing.yaml", "hardship.yaml", "loot.yaml", "settings.yaml", "storage"),
                     files.map(p -> p.getFileName().toString()).sorted().toList());
         }
-        for (String file : ConfigLoader.shippedFiles()) assertTrue(Files.exists(w.config.resolve("storage/defaults").resolve(file)), file);
+        for (String file : ConfigLoader.shippedFiles()) assertTrue(Files.exists(w.config.resolve(file)), file);
+        Files.delete(w.config.resolve("advanced/states/blight.yaml"));
         Files.delete(w.config.resolve("loot.yaml"));
         FafConfig c = ConfigLoader.load(w.config);
         assertEquals(List.of(), c.warnings());
@@ -450,10 +451,10 @@ class ConfigLoaderTest {
     @Test
     void aFileThatIsNotUtf8IsNamedWithOtherUnreadableFiles() throws Exception {
         TestWorld w = new TestWorld(root).quick();
-        Files.write(w.config.resolve("states/plenty.yaml"), "name: \"F\u00eate\"\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        Files.write(w.config.resolve("advanced/states/plenty.yaml"), "name: \"F\u00eate\"\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
         w.write(ConfigLoader.SETTINGS, "persistence: { autosave-seconds: 5\n");
         ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
-        assertTrue(all(e.problems()).contains("states/plenty.yaml: is not saved as UTF-8"), all(e.problems()));
+        assertTrue(all(e.problems()).contains("advanced/states/plenty.yaml: is not saved as UTF-8"), all(e.problems()));
         assertTrue(e.problems().stream().anyMatch(p -> p.startsWith("settings.yaml")), all(e.problems()));
         assertDoesNotThrow(() -> ConfigLoader.seed(w.config, null), "looking for 1.0-dev.4 files must not fail on it");
     }

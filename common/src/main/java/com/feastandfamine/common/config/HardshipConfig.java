@@ -8,8 +8,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * What the world's hardship makes possible: {@code hardship.yaml}, {@code blighted.yaml},
- * {@code champions/*.yaml}, {@code loot.yaml} and {@code bounties.yaml}, read by {@link HardshipLoader}.
+ * What the world's hardship makes possible: {@code hardship.yaml}, {@code advanced/blighted.yaml},
+ * {@code advanced/scourges/*.yaml}, {@code loot.yaml} and {@code advanced/bounties.yaml}, read by {@link HardshipLoader}.
  * Immutable. {@link #OFF} is a world without any of it.
  */
 public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, Champion> champions, Loot loot, Bounties bounties) {

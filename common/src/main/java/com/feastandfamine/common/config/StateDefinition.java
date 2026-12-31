@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * What one state is ({@code states/<state>.yaml}): its name and colour, its gameplay effects, its
+ * What one state is ({@code advanced/states/<state>.yaml}): its name and colour, its gameplay effects, its
  * boss bar, everything it says to players, and (Balance and Plenty only) its three age tiers.
  * How it moves between states is in {@link Balancing}.
  *

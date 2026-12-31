@@ -25,7 +25,7 @@ import java.nio.file.Path;
  * {@code PlayerListMixin}, so the mod depends on Fabric Loader only (like HungerBridge).
  *
  * <p>Files: the configuration folder {@code config/FeastAndFamine/} (settings.yaml, balancing.yaml,
- * states/, storage/); with the world, {@code <world>/feastandfamine/state.json} and
+ * advanced/, storage/); with the world, {@code <world>/feastandfamine/state.json} and
  * {@code players.json} (each player's {@code /faf settings}).
  */
 public final class FeastAndFamineFabric implements DedicatedServerModInitializer {

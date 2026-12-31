@@ -3,6 +3,7 @@ package com.feastandfamine.common.engine;
 import com.feastandfamine.common.Logger;
 import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigException;
+import com.feastandfamine.common.config.ConfigFolder;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
@@ -310,6 +311,12 @@ public final class WorldEngine {
         }
         config = next;
         fallbackConfig = false;
+        try {
+            List<String> restored = ConfigFolder.restore(configDir);
+            if (!restored.isEmpty()) logger.info("Back to the default: " + String.join(", ", restored));
+        } catch (IOException e) {
+            logger.warn("Could not write the default configuration files: " + e.getMessage());
+        }
         picker.clear();
         if (unbegun) {
             unbegun = false;

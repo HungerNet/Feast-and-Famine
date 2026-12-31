@@ -176,7 +176,7 @@ public final class Hardship implements EngineListener {
         Set<String> out = new LinkedHashSet<>();
         for (Champion champion : c.champions().values()) {
             if (!champion.enabled()) continue;
-            String where = "scourges/" + champion.id() + ".yaml";
+            String where = "advanced/scourges/" + champion.id() + ".yaml";
             check(out, where, Kind.MOB, champion.mob());
             for (ItemSpec i : champion.equipment().values()) check(out, where, i);
             for (Weapon weapon : champion.weapons()) check(out, where, weapon.item());
@@ -184,11 +184,11 @@ public final class Hardship implements EngineListener {
             for (Phase p : champion.phases()) abilities.addAll(p.abilities());
             for (AbilityConfig a : abilities) if (a.settings().containsKey("effect")) check(out, where, Kind.EFFECT, a.text("effect"));
         }
-        for (String mob : c.blighted().mobs().keySet()) check(out, "blighted.yaml", Kind.MOB, mob);
+        for (String mob : c.blighted().mobs().keySet()) check(out, "advanced/blighted.yaml", Kind.MOB, mob);
         for (String leaves : c.loot().goldenApples().leaves()) check(out, "loot.yaml", Kind.BLOCK, leaves);
         for (PoolEntry e : c.loot().pool()) check(out, "loot.yaml", e.item());
         for (PoolEntry e : c.loot().champion().pool()) check(out, "loot.yaml", e.item());
-        for (Bounty b : c.bounties().bounties().values()) for (ItemSpec i : b.rewards()) check(out, "bounties.yaml", i);
+        for (Bounty b : c.bounties().bounties().values()) for (ItemSpec i : b.rewards()) check(out, "advanced/bounties.yaml", i);
         for (String line : out) logger.warn(line);
     }
 
@@ -317,7 +317,7 @@ public final class Hardship implements EngineListener {
         Champion c = config().champions().get(id);
         if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
         if (!platform.known(Kind.MOB, c.mob())) return Result.no("This Minecraft version has no " + c.mob() + ".");
-        if (!c.enabled()) return Result.no(championName(id) + " is turned off in scourges/" + id + ".yaml.");
+        if (!c.enabled()) return Result.no(championName(id) + " is turned off in advanced/scourges/" + id + ".yaml.");
         return decide(c);
     }
 
@@ -325,7 +325,7 @@ public final class Hardship implements EngineListener {
         Result refused = cannotChange();
         if (refused != null) return refused;
         Champion c = pick();
-        return c == null ? Result.no("No Scourge is enabled in scourges/.") : decide(c);
+        return c == null ? Result.no("No Scourge is enabled in advanced/scourges/.") : decide(c);
     }
 
     private Result cannotChange() {

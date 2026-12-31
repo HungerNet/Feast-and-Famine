@@ -1,13 +1,12 @@
 # Feast & Famine: what a famine sets loose. The deeper the famine, the more dangerous the world,
 # and the more it is worth to face it.
 #
-#   blighted.yaml     which mobs can become Blighted, and how strong they are
-#   scourges/         one file per Scourge
-#   loot.yaml         what kills are worth, and golden apples in Plenty
-#   bounties.yaml     goals for players
+#   advanced/blighted.yaml   which mobs can become Blighted, and how strong they are
+#   advanced/scourges/       one file per Scourge
+#   loot.yaml                what kills are worth, and golden apples in Plenty
+#   advanced/bounties.yaml   goals for players
 #
-# Get those that are not in this folder with /faf config edit <file>. A new file in scourges/ is a
-# Scourge of your own.
+# A new file in advanced/scourges/ is a Scourge of your own.
 #
 # Chances are percentages (6%), durations have units (90s, 20m, 1h 30m). /faf reload applies changes.
 

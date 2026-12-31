@@ -81,7 +81,7 @@ class FafRuntimeTest {
 
     void start(String settings) throws Exception {
         world = new TestWorld(root).quick().write("settings.yaml", TestWorld.QUICK_SETTINGS + settings);
-        world.write("states/famine_1.yaml", """
+        world.write("advanced/states/famine_1.yaml", """
                 name: "Famine I"
                 arrival: { chat: "Hunger.", title: "Famine", actionbar: "hungry" }
                 bossbar: { text: "{state}", color: red }

@@ -71,22 +71,22 @@ class HardshipConfigTest {
 
     @Test
     void everyWeaponHasItsOwnId() throws Exception {
-        TestWorld w = new TestWorld(root).write("scourges/baker.yaml",
+        TestWorld w = new TestWorld(root).write("advanced/scourges/baker.yaml",
                 "mob: zombie\nhealth: 5\nweapons: { windfall: { item: stick } }\n");
         ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
-        assertTrue(String.join("\n", e.problems()).contains("weapons.windfall is also in scourges/barren_gale.yaml"), e.problems().toString());
+        assertTrue(String.join("\n", e.problems()).contains("weapons.windfall is also in advanced/scourges/barren_gale.yaml"), e.problems().toString());
     }
 
     @Test
     void aMobAndAChampionAreAddedByConfigurationAlone() throws Exception {
-        TestWorld w = new TestWorld(root).write("scourges/baker.yaml", """
+        TestWorld w = new TestWorld(root).write("advanced/scourges/baker.yaml", """
                 name: "&2The Baker"
                 mob: piglin_brute
                 color: green
                 totems: 2
                 health: 50
                 abilities: { updraft: { height: 12 } }
-                """).write("blighted.yaml", "mobs: { \"minecraft:creeper\": { health: 1.2 } }\n");
+                """).write("advanced/blighted.yaml", "mobs: { \"minecraft:creeper\": { health: 1.2 } }\n");
         HardshipConfig h = ConfigLoader.load(w.config).hardship();
         Champion c = h.champions().get("baker");
         assertEquals("minecraft:piglin_brute", c.mob());
@@ -97,13 +97,13 @@ class HardshipConfigTest {
 
     @Test
     void aBrokenFileTurnsOffOnlyItselfAtStartAndRefusesAReload() throws Exception {
-        TestWorld w = new TestWorld(root).write("scourges/starved.yaml", "mob: zombie\nhealth: lots\ncolor: teal\nabilities: { fly: {} }\n");
+        TestWorld w = new TestWorld(root).write("advanced/scourges/starved.yaml", "mob: zombie\nhealth: lots\ncolor: teal\nabilities: { fly: {} }\n");
         List<String> problems = new ArrayList<>();
         FafConfig config = ConfigLoader.loadAtStartup(w.config, problems);
         assertFalse(config.hardship().champions().containsKey("starved"));
         assertEquals(5, config.hardship().champions().size());
         String all = String.join("\n", problems);
-        for (String part : List.of("scourges/starved.yaml", "health", "teal", "fly")) assertTrue(all.contains(part), all);
+        for (String part : List.of("advanced/scourges/starved.yaml", "health", "teal", "fly")) assertTrue(all.contains(part), all);
         ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.load(w.config));
         assertTrue(String.join("\n", e.problems()).contains("fly"));
     }

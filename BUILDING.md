@@ -5,7 +5,7 @@
 ```
 common/                          loader-independent core (Java 21) + JUnit tests
   config/      ConfigLoader (the config folder), ConfigFolder (its layout, defaults and migrations), FafConfig, Balancing (balancing.yaml),
-               StateDefinition (states/<state>.yaml), Tier, Timing, Settings, WebhookSettings,
+               StateDefinition (advanced/states/<state>.yaml), Tier, Timing, Settings, WebhookSettings,
                Units (durations, chances), YamlNode
   engine/      WorldEngine (ticks, evaluations, tiers, pending changes, warnings, reload),
                Evaluator, StateChange / TierChange / TransitionWarning events, EngineListener
@@ -31,7 +31,7 @@ fabric/mc1_21_1|mc1_21_11|mc26|mc26_4/
 fabric/fabric.mod.json           the root Fabric mod: no code, nests the runtimes
 fabric/variant.gradle            what the runtimes' build scripts share
 paper/                           Paper / Purpur / Folia plugin; scheduler/ hides Folia's threads
-autogen/FeastAndFamine/          every default, bundled into the jar. ConfigFolder.MAIN goes into a new folder
+autogen/FeastAndFamine/          every default, bundled into the jar
 ci/                              boot_test.py and hardship_test.py (real servers) and their helpers
 .github/workflows/               build-and-test.yml: tests, one build, boot tests, release
 ```

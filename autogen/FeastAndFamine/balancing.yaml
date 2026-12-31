@@ -36,5 +36,5 @@ worsen-weight: { famine_1: 1, famine_2: 1, famine_3: 1 }
 
 # How the time players spend in Balance or Plenty divides between its three ages (tier_1 to
 # tier_3). 1 / 1 / 1 = even thirds; 2 / 1 / 1 makes the first last half of the time. Tiers only
-# change names and messages (states/<state>.yaml), never a chance.
+# change names and messages (advanced/states/<state>.yaml), never a chance.
 tier-time: { tier_1: 1, tier_2: 1, tier_3: 1 }

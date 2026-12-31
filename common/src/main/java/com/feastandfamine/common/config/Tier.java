@@ -5,7 +5,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * One of the three age tiers of Balance or Plenty ({@code tiers:} in {@code states/<state>.yaml}).
+ * One of the three age tiers of Balance or Plenty ({@code tiers:} in {@code advanced/states/<state>.yaml}).
  *
  * <p>A tier is a name for the state's age: it tells players "this state has lasted a while". It
  * has no chances, timing or effects of its own. A state begins in {@code tier_1}, enters

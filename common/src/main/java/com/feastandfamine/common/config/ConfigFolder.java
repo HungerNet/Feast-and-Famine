@@ -18,11 +18,11 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -32,25 +32,29 @@ import java.util.stream.Stream;
  * What is in the configuration folder, and how it gets there.
  *
  * <pre>
- * settings.yaml, balancing.yaml, hardship.yaml, loot.yaml   always here
- * states/, scourges/, blighted.yaml, bounties.yaml          only what the owner took out to edit, and their own Scourges
- * storage/defaults/   every file as this version has it, to read
+ * settings.yaml, balancing.yaml, hardship.yaml, loot.yaml   what most servers change
+ * advanced/           everything else: states/, scourges/ (also the owner's own), blighted.yaml, bounties.yaml
  * storage/backups/    what migrations replaced
  * storage/written.json   what this class wrote, to recognise files nobody changed
  * </pre>
  *
- * A file that is not in the folder has its default. A file the owner never changed follows the
+ * A file that is missing has its default, and is written again. A file the owner never changed follows the
  * defaults of a new version; one they changed is theirs, and only migrations touch it.
  */
 public final class ConfigFolder {
 
-    /** The files that are always in the folder. */
-    public static final List<String> MAIN = List.of(ConfigLoader.SETTINGS, ConfigLoader.BALANCING, "hardship.yaml", "loot.yaml");
+    /** The folder of the files that few servers change. */
+    static final String ADVANCED = "advanced/";
+    /** What was beside settings.yaml until 1.0-dev.15. */
+    private static final List<String> MOVED = List.of("states", "scourges", "blighted.yaml", "bounties.yaml");
     public static final String STORAGE = "storage";
-    public static final String DEFAULTS = STORAGE + "/defaults";
+    /** Copies to read, which 1.0-dev.15 had. */
+    private static final String OLD_DEFAULTS = STORAGE + "/defaults";
+    /** Before a file's name in the record: the default this version has for it. */
+    private static final String DEFAULT = "default:";
     public static final String BACKUPS = STORAGE + "/backups";
-    /** The backup folder of the move to this layout. */
-    static final String BEFORE = "before-1.0-dev.15";
+    /** The backup folders of the move of the webhooks, and of the move to {@link #ADVANCED}. */
+    private static final String BEFORE = "before-1.0-dev.15", BEFORE_ADVANCED = "before-1.0-dev.16";
     private static final String WRITTEN = STORAGE + "/written.json";
     static final String OLD_WEBHOOKS = "webhooks.yaml";
     private static final String OLD_LINK = "link.yaml", OLD_TOKEN = "link-token";
@@ -59,12 +63,12 @@ public final class ConfigFolder {
 
     private final Path dir;
     private final Logger logger;
-    /** SHA-256 by file of what was last written, also below {@link #DEFAULTS}. */
+    /** SHA-256 by file of what was last written, and of the defaults ({@link #DEFAULT}). */
     private final Map<String, String> written = new TreeMap<>();
     private final boolean first;
     private final List<String> created = new ArrayList<>();
     private final List<String> updated = new ArrayList<>();
-    private final List<String> removed = new ArrayList<>();
+    private final List<String> moved = new ArrayList<>();
     private final List<String> newer = new ArrayList<>();
 
     private ConfigFolder(Path dir, Logger logger) throws IOException {
@@ -100,7 +104,12 @@ public final class ConfigFolder {
 
     /** Whether a version up to 1.0-dev.14 wrote exactly this. */
     static boolean earlier(String name, byte[] bytes) {
-        return EARLIER.getOrDefault(name, Set.of()).contains(hash(new String(bytes, StandardCharsets.UTF_8)));
+        return earlier(name, hash(new String(bytes, StandardCharsets.UTF_8)));
+    }
+
+    /** The record of earlier versions has the names of their layout. */
+    private static boolean earlier(String name, String hash) {
+        return EARLIER.getOrDefault(name.startsWith(ADVANCED) ? name.substring(ADVANCED.length()) : name, Set.of()).contains(hash);
     }
 
     /** Creates, migrates and updates the folder. Returns the files it created. */
@@ -108,42 +117,24 @@ public final class ConfigFolder {
         Files.createDirectories(dir);
         ConfigFolder f = new ConfigFolder(dir, logger);
         f.tidy();
+        f.advanced();
+        f.oldDefaults();
         f.follow();
         f.webhooks();
+        f.comments();
         f.link();
-        f.main();
-        f.defaults();
+        f.create();
         f.remember();
         f.report();
         return f.created;
     }
 
-    // --- what the owner can ask for ------------------------------------------------------------
-
-    /** The files that are not in the folder, so that they have their defaults. */
-    public static List<String> hidden(Path dir) {
-        return ConfigLoader.shippedFiles().stream().filter(f -> !Files.exists(dir.resolve(f))).toList();
-    }
-
-    /** The shipped file that {@code typed} means ({@code states/blight.yaml}, {@code states/blight} or {@code blight}), or null. */
-    public static String find(String typed) {
-        String name = typed.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
-        if (name.endsWith(".yaml")) name = name.substring(0, name.length() - 5);
-        for (String file : ConfigLoader.shippedFiles()) {
-            String id = file.substring(0, file.length() - 5);
-            if (id.equals(name) || id.substring(id.indexOf('/') + 1).equals(name)) return file;
-        }
-        return null;
-    }
-
-    /** Puts the default of {@code file} into the folder, where it can be edited. False if it is there already. */
-    public static boolean takeOut(Path dir, String file) throws IOException {
-        if (!ConfigLoader.shippedFiles().contains(file)) throw new IllegalArgumentException(file);
-        if (Files.exists(dir.resolve(file))) return false;
+    /** Writes the default of every file that is not there. A reload does this too, so that deleting a file resets it. */
+    public static List<String> restore(Path dir) throws IOException {
         ConfigFolder f = new ConfigFolder(dir, null);
-        f.write(file, shipped(file));
-        f.remember();
-        return true;
+        f.create();
+        if (!f.created.isEmpty()) f.remember();
+        return f.created;
     }
 
     /** The text of a file as it comes with the mod, or null. */
@@ -172,6 +163,100 @@ public final class ConfigFolder {
         }
     }
 
+    /** What was beside settings.yaml goes to {@link #ADVANCED}, with everything in its folders. */
+    private void advanced() throws IOException {
+        for (String old : MOVED) {
+            Path from = dir.resolve(old);
+            if (!Files.isDirectory(from)) {
+                if (Files.exists(from)) advance(from, old);
+                continue;
+            }
+            List<Path> entries;
+            try (Stream<Path> list = Files.list(from)) { entries = list.sorted().toList(); }
+            for (Path p : entries) advance(p, old + "/" + p.getFileName());
+            Files.delete(from);
+        }
+    }
+
+    private void advance(Path from, String old) throws IOException {
+        String name = ADVANCED + old, hash = written.remove(old);
+        Path to = dir.resolve(name);
+        boolean file = Files.isRegularFile(from), edited = !file || !(untouched(old, from) || text(from) != null && hash(text(from)).equals(hash));
+        if (Files.exists(to)) {
+            if (!edited) {
+                Files.delete(from);
+                return;
+            }
+            String now = shipped(name);
+            if (!file || !Files.isRegularFile(to) || now == null || !same(to, now) && !untouched(name, to)) {
+                Path kept = free(dir.resolve(BACKUPS).resolve(BEFORE_ADVANCED).resolve(old));
+                Files.createDirectories(kept.getParent());
+                Files.move(from, kept);
+                logger.warn(name + " exists already and is used. " + old + " is in " + BACKUPS + "/" + BEFORE_ADVANCED + "/");
+                return;
+            }
+        }
+        Files.createDirectories(to.getParent());
+        Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
+        written.remove(name);
+        if (hash != null) written.put(name, hash);
+        if (edited) moved.add(name);
+    }
+
+    /** The copies of the defaults are not needed when every file is there. One that somebody edited is kept. */
+    private void oldDefaults() throws IOException {
+        Path folder = dir.resolve(OLD_DEFAULTS);
+        if (Files.isDirectory(folder)) {
+            List<Path> all;
+            try (Stream<Path> walk = Files.walk(folder)) { all = walk.sorted(Comparator.reverseOrder()).toList(); }
+            for (Path p : all) {
+                String name = folder.relativize(p).toString().replace('\\', '/');
+                if (Files.isRegularFile(p) && !untouched(OLD_DEFAULTS + "/" + name, p)) {
+                    Path kept = free(dir.resolve(BACKUPS).resolve("edited-defaults").resolve(name));
+                    Files.createDirectories(kept.getParent());
+                    Files.move(p, kept);
+                    logger.warn(OLD_DEFAULTS + "/" + name + " was edited, but was never read. It is in " + BACKUPS + "/edited-defaults/");
+                } else {
+                    Files.delete(p);
+                }
+            }
+        }
+        written.keySet().removeIf(k -> k.startsWith(OLD_DEFAULTS));
+    }
+
+    /** What edited files say about the folder. Only comments change. */
+    private void comments() throws IOException {
+        for (String name : List.of(ConfigLoader.SETTINGS, HardshipLoader.HARDSHIP)) {
+            Path file = dir.resolve(name);
+            String text = Files.isRegularFile(file) ? text(file) : null, now = shipped(name);
+            if (text == null || same(file, now)) continue;
+            String next = text.replace("\r\n", "\n");
+            if (name.equals(ConfigLoader.SETTINGS)) {
+                if (next.contains("/faf config edit")) next = overview(next, now);
+            } else {
+                next = next.replace(OLD_ASK, NEW_ASK);
+                for (String[] line : LINES) next = next.replace(line[0], line[1]);
+            }
+            if (next.equals(text.replace("\r\n", "\n"))) continue;
+            try {
+                if (!mapping(next).equals(mapping(text))) continue;
+            } catch (YAMLException e) {
+                continue; // whoever loads it says what is wrong
+            }
+            backup(file, BEFORE_ADVANCED, name);
+            write(name, next);
+            written.remove(name);
+        }
+    }
+
+    private static final String OLD_ASK = "# Get those that are not in this folder with /faf config edit <file>. A new file in scourges/ is a\n# Scourge of your own.\n";
+    private static final String NEW_ASK = "# A new file in advanced/scourges/ is a Scourge of your own.\n";
+    private static final String[][] LINES = {
+            {"\n#   blighted.yaml     which", "\n#   advanced/blighted.yaml   which"},
+            {"\n#   scourges/         one", "\n#   advanced/scourges/       one"},
+            {"\n#   loot.yaml         what", "\n#   loot.yaml                what"},
+            {"\n#   bounties.yaml     goals", "\n#   advanced/bounties.yaml   goals"}};
+
     /** Files nobody changed get the current default, or leave the folder when they came with the old layout. */
     private void follow() throws IOException {
         for (String name : ConfigLoader.shippedFiles()) {
@@ -180,12 +265,9 @@ public final class ConfigFolder {
             String now = shipped(name);
             boolean current = same(file, now);
             if (!current && !untouched(name, file)) {
-                String before = written.get(DEFAULTS + "/" + name);
+                String before = written.get(DEFAULT + name);
                 if (before != null && !before.equals(hash(now))) newer.add(name);
                 written.remove(name);
-            } else if (first && !MAIN.contains(name)) {
-                Files.delete(file);
-                removed.add(name);
             } else if (current) {
                 written.put(name, hash(now));
             } else {
@@ -193,10 +275,7 @@ public final class ConfigFolder {
                 updated.add(name);
             }
         }
-        for (String folder : List.of("states", "scourges")) {
-            Path p = dir.resolve(folder);
-            if (Files.isDirectory(p) && empty(p)) Files.delete(p);
-        }
+        for (String name : ConfigLoader.shippedFiles()) written.put(DEFAULT + name, hash(shipped(name)));
     }
 
     /** {@code webhooks.yaml} becomes the section {@code webhooks} of settings.yaml. */
@@ -234,7 +313,7 @@ public final class ConfigFolder {
             }
             return;
         }
-        if (Files.exists(target)) backup(target, ConfigLoader.SETTINGS);
+        if (Files.exists(target)) backup(target, BEFORE, ConfigLoader.SETTINGS);
         write(ConfigLoader.SETTINGS, merged);
         written.remove(ConfigLoader.SETTINGS); // it has the owner's values
         if (!edited) return;
@@ -276,44 +355,11 @@ public final class ConfigFolder {
         }
     }
 
-    private void main() throws IOException {
-        for (String name : MAIN) {
+    private void create() throws IOException {
+        for (String name : ConfigLoader.shippedFiles()) {
             if (Files.exists(dir.resolve(name))) continue;
             write(name, shipped(name));
             created.add(name);
-        }
-    }
-
-    /** Writes the copies to read. A change somebody made there by mistake is kept, because it does nothing there. */
-    private void defaults() throws IOException {
-        Path folder = dir.resolve(DEFAULTS);
-        Set<Path> wanted = new LinkedHashSet<>();
-        for (String name : ConfigLoader.shippedFiles()) {
-            String key = DEFAULTS + "/" + name, now = shipped(name);
-            Path file = folder.resolve(name);
-            wanted.add(file);
-            if (Files.exists(file)) {
-                if (same(file, now)) {
-                    written.put(key, hash(now));
-                    continue;
-                }
-                String text = text(file);
-                if (text == null || !hash(text).equals(written.get(key))) {
-                    Path kept = free(dir.resolve(BACKUPS).resolve("edited-defaults").resolve(name));
-                    Files.createDirectories(kept.getParent());
-                    Files.move(file, kept);
-                    logger.warn(key + " was edited, but it is only there to read. Your copy is in " + BACKUPS + "/edited-defaults/. "
-                            + "To change that file, run /faf config edit " + name + " and edit the one that makes");
-                }
-            }
-            write(key, now);
-        }
-        written.keySet().removeIf(k -> k.startsWith(DEFAULTS) && !wanted.contains(dir.resolve(k)) && !Files.exists(dir.resolve(k)));
-        try (Stream<Path> files = Files.walk(folder)) {
-            for (Path p : files.filter(Files::isRegularFile).toList()) {
-                String key = DEFAULTS + "/" + folder.relativize(p).toString().replace('\\', '/');
-                if (!wanted.contains(p) && written.remove(key) != null) Files.delete(p); // this version no longer has it
-            }
         }
     }
 
@@ -326,15 +372,15 @@ public final class ConfigFolder {
     }
 
     private void report() {
-        if (!created.isEmpty()) logger.info("Created default " + String.join(", ", created) + " in " + dir);
-        if (!removed.isEmpty()) {
-            logger.info("The configuration folder has only what you change now. " + removed.size() + " files you had not changed are gone from it and keep "
-                    + "their defaults: " + String.join(", ", removed) + ". To change one, run /faf config edit <file>");
+        if (!moved.isEmpty()) logger.info("These files are in " + ADVANCED + " now: " + String.join(", ", moved));
+        if (!created.isEmpty()) {
+            logger.info("Created " + (created.size() == ConfigLoader.shippedFiles().size() ? "the default configuration" : "default " + String.join(", ", created))
+                    + " in " + dir);
         }
         if (!updated.isEmpty()) logger.info("Updated to this version's defaults, because you had not changed them: " + String.join(", ", updated));
         if (!newer.isEmpty()) {
             logger.info("This version has new defaults for files you changed. Yours are used as they are: " + String.join(", ", newer)
-                    + ". The new ones are in " + DEFAULTS + "/");
+                    + ". To see a new one, move yours somewhere else and run /faf reload");
         }
     }
 
@@ -344,7 +390,7 @@ public final class ConfigFolder {
         String text = text(file);
         if (text == null) return false;
         String hash = hash(text);
-        return hash.equals(written.get(name)) || EARLIER.getOrDefault(name, Set.of()).contains(hash);
+        return hash.equals(written.get(name)) || earlier(name, hash);
     }
 
     private static boolean same(Path file, String text) throws IOException {
@@ -376,14 +422,14 @@ public final class ConfigFolder {
         written.put(name, hash(text));
     }
 
-    private void backup(Path file, String name) throws IOException {
-        Path to = free(dir.resolve(BACKUPS).resolve(BEFORE).resolve(name));
+    private void backup(Path file, String before, String name) throws IOException {
+        Path to = free(dir.resolve(BACKUPS).resolve(before).resolve(name));
         Files.createDirectories(to.getParent());
         Files.copy(file, to, StandardCopyOption.COPY_ATTRIBUTES);
     }
 
     private void move(Path file, String name) throws IOException {
-        backup(file, name);
+        backup(file, BEFORE, name);
         Files.delete(file);
     }
 
@@ -391,10 +437,6 @@ public final class ConfigFolder {
         Path p = wanted;
         for (int i = 2; Files.exists(p); i++) p = wanted.resolveSibling(wanted.getFileName() + "." + i);
         return p;
-    }
-
-    private static boolean empty(Path folder) throws IOException {
-        try (Stream<Path> files = Files.list(folder)) { return files.findAny().isEmpty(); }
     }
 
     /** SHA-256 with \n line ends, because editors change those without anybody meaning to. */

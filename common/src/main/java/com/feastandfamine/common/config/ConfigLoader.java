@@ -32,8 +32,9 @@ import java.util.stream.Stream;
  * <pre>
  * settings.yaml          how the mod runs
  * balancing.yaml         how the world moves: what it should feel like, or the exact chances
- * states/&lt;state&gt;.yaml   what each state is: name, colour, effects, boss bar, messages, tiers
- * hardship.yaml, blighted.yaml, champions/&lt;id&gt;.yaml, loot.yaml, bounties.yaml   what hardship makes possible
+ * hardship.yaml, loot.yaml   what hardship makes possible, and what it is worth
+ * advanced/states/&lt;state&gt;.yaml   what each state is: name, colour, effects, boss bar, messages, tiers
+ * advanced/scourges/&lt;id&gt;.yaml, advanced/blighted.yaml, advanced/bounties.yaml   the rest of hardship
  * </pre>
  *
  * A file that is not there has the default that comes with the mod ({@link ConfigFolder}).
@@ -62,7 +63,7 @@ public final class ConfigLoader {
 
     private ConfigLoader() {}
 
-    public static String stateFile(WorldState state) { return "states/" + state.id() + ".yaml"; }
+    public static String stateFile(WorldState state) { return ConfigFolder.ADVANCED + "states/" + state.id() + ".yaml"; }
 
     /** Every file of the folder, in load order (also the bundled templates under /autogen/). */
     public static List<String> files() {
@@ -96,7 +97,7 @@ public final class ConfigLoader {
     static List<Path> moveAsideLegacy(Path dir, Logger logger) throws IOException {
         boolean legacy = Files.isDirectory(dir.resolve("messages"));
         for (WorldState s : WorldState.values()) {
-            Path file = dir.resolve(stateFile(s));
+            Path file = dir.resolve("states/" + s.id() + ".yaml");
             // Decoded leniently: a file with broken characters is reported by load(), not here.
             if (!legacy && Files.isRegularFile(file)
                     && LEGACY_PHASES.matcher(new String(Files.readAllBytes(file), StandardCharsets.UTF_8)).find()) {
@@ -116,7 +117,7 @@ public final class ConfigLoader {
         if (logger != null) {
             logger.warn("The configuration was written for Feast and Famine 1.0-dev.4 (phases). Its folders are in " + ConfigFolder.BACKUPS + "/ as "
                     + String.join(", ", moved.stream().map(p -> p.getFileName().toString()).toList())
-                    + " and the defaults are used. To keep a text, run /faf config edit <state> and copy it there.");
+                    + " and the defaults are used. To keep a text, copy it to the file of that state in advanced/states/.");
         }
         return moved;
     }
@@ -181,7 +182,7 @@ public final class ConfigLoader {
         return loaded;
     }
 
-    /** The shipped Scourges, then the owner's own in {@code scourges/} by name. */
+    /** The shipped Scourges, then the owner's own beside them by name. */
     private static List<String> championFiles(Path dir, List<String> warnings) {
         List<String> found = new ArrayList<>();
         for (String id : HardshipLoader.SHIPPED_CHAMPIONS) found.add(HardshipLoader.CHAMPIONS + id + ".yaml");
@@ -197,7 +198,7 @@ public final class ConfigLoader {
                 else warnings.add(HardshipLoader.CHAMPIONS + name + " is ignored: use lowercase letters, digits and _ in its name");
             }
         } catch (IOException e) {
-            warnings.add("scourges/ could not be read: " + e);
+            warnings.add(HardshipLoader.CHAMPIONS + " could not be read: " + e);
         }
         return found;
     }

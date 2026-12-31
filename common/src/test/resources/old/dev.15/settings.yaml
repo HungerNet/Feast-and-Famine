@@ -1,0 +1,118 @@
+# Feast & Famine: settings.
+#
+# The configuration is a folder:
+#   settings.yaml    this file: how the mod runs
+#   balancing.yaml   how the world moves between states (durations, how often Blight comes)
+#   hardship.yaml    how dangerous each state is, Scourges and surges
+#   loot.yaml        what kills are worth
+#   storage/         kept by the mod: defaults/ to read, backups/ of what updates replaced
+#
+# Everything else has its default until you ask for the file: /faf config lists what there is
+# (states, Scourges, Blighted Creatures, bounties), and /faf config edit <file> puts it here. To go
+# back to the default, delete the file and run /faf reload. Files you never change follow new defaults.
+#
+# Edit any file and run /faf reload. A reload is all or nothing: if any file has a problem,
+# nothing changes and every problem is listed (with its file and key).
+#
+# Durations always have units: 90s, 20m, 1h 30m, 1.5h. Chances are percentages: 6%, 12.5%.
+# All time is ACTIVE server time: a stopped or paused server does not move the world forward.
+
+# Extra diagnostics in the server log (every evaluation, every webhook delivery).
+debug: false
+
+world:
+  # The state a brand-new world starts in (plenty, balance, famine_1, famine_2, famine_3, blight).
+  initial-state: balance
+  # false: the world never changes on its own; only /faf state commands change it.
+  evaluations: true
+
+# When the world decides to change, players get a warning first, and the change follows after a
+# short delay. Warnings are only ever sent for a change that has really been decided.
+transition-warnings:
+  enabled: true
+  delay: { min: 45s, typical: 1m, max: 1m 30s }
+
+persistence:
+  # How often the world's progress is saved, in seconds. Every change is also saved immediately.
+  autosave-seconds: 60
+
+# Operator level needed for each command (0 = every player, 1-4 = vanilla op levels).
+# The server console can always run every command. Command blocks have level 2.
+# On Paper, Purpur and Folia, any level above 0 needs the permission feastandfamine.<name>
+# instead (for example feastandfamine.state-set), which operators have by default.
+permissions:
+  state-query: 0      # /faf state query
+  state-set: 2        # /faf state set
+  state-next: 2       # /faf state next ... (also shows admins what is pending)
+  settings: 0         # /faf settings (each player's own preferences)
+  info: 0             # /faf info
+  bounties: 0         # /faf bounties
+  surge: 2            # /faf surge
+  scourge: 3          # /faf scourge
+  reload: 3           # /faf reload
+  debug: 3            # /faf debug
+
+# Channels Feast & Famine may use. Turning one off here turns it off for every message.
+display:
+  # {prefix} in any message.
+  prefix: "&8[&6Feast &7& &cFamine&8]&r "
+  chat: true
+  titles: true        # title and subtitle
+  actionbar: true     # players can also turn this off for themselves: /faf settings actionbar false
+  sounds: true
+  title-fade-in-ticks: 10
+  title-stay-ticks: 70
+  title-fade-out-ticks: 20
+
+# The message a player gets when they join (text in states/<state>.yaml under join:).
+join:
+  enabled: true
+  delay-ticks: 40
+
+bossbar:
+  enabled: true
+  # progression: the bar fills as Balance and Plenty age (one third per tier) and as a famine
+  #              deepens (Famine I a third, Famine III full). full: always full.
+  progress: progression
+
+effects:
+  # How often potion effects and passive hunger drain are applied, in seconds.
+  apply-interval-seconds: 5
+
+# What each player gets until they choose for themselves with /faf settings.
+player-defaults:
+  join-messages: true
+  actionbar: true
+  bossbar: true
+
+# --- Webhooks ---
+#
+# Tells programs of your own what happens in the world: a POST with JSON {"event": ..., ...} and the
+# header x-webhook-token. Webhooks share the players' uncertainty: they never include chances, timers
+# or where a pending change leads.
+#
+# Events:
+#   faf_state_changed       the world entered a new state
+#   faf_tier_changed        Balance or Plenty grew older (tier_1 -> tier_2 -> tier_3)
+#   faf_transition_warning  a change has been decided and comes soon
+#   faf_scourge_warning     the Scourge of a Blight comes soon
+#   faf_scourge_appeared    it is at the world spawn
+#   faf_scourge_defeated    by whom, and whether it left its weapon
+#   faf_surge_started, faf_surge_ended
+#   faf_bounty_completed    a player completed a bounty
+#   faf_webhook_test        sent by /faf debug webhook
+webhooks:
+  enabled: false
+
+  # Identifies this server to receivers: sent as "faf_id".
+  server-id: "smp"
+
+  timeout-seconds: 5
+  max-attempts: 3
+  retry-delay-seconds: 2
+
+  endpoints:
+    - url: "http://127.0.0.1:8000/webhook"
+      token: "CHANGE_ME"
+      # Event names to send to this endpoint; empty = all.
+      events: []

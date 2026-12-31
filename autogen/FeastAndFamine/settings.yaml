@@ -5,11 +5,10 @@
 #   balancing.yaml   how the world moves between states (durations, how often Blight comes)
 #   hardship.yaml    how dangerous each state is, Scourges and surges
 #   loot.yaml        what kills are worth
-#   storage/         kept by the mod: defaults/ to read, backups/ of what updates replaced
+#   advanced/        states and their messages, Scourges, Blighted Creatures, bounties
+#   storage/         kept by the mod: backups/ of what updates replaced
 #
-# Everything else has its default until you ask for the file: /faf config lists what there is
-# (states, Scourges, Blighted Creatures, bounties), and /faf config edit <file> puts it here. To go
-# back to the default, delete the file and run /faf reload. Files you never change follow new defaults.
+# To go back to a file's default, delete it and run /faf reload. Files you never change follow new defaults.
 #
 # Edit any file and run /faf reload. A reload is all or nothing: if any file has a problem,
 # nothing changes and every problem is listed (with its file and key).
@@ -64,7 +63,7 @@ display:
   title-stay-ticks: 70
   title-fade-out-ticks: 20
 
-# The message a player gets when they join (text in states/<state>.yaml under join:).
+# The message a player gets when they join (text in advanced/states/<state>.yaml under join:).
 join:
   enabled: true
   delay-ticks: 40

@@ -44,7 +44,7 @@ public final class FafConfig {
     public WorldForecast forecast() {
         return WorldForecast.of(balancing, settings.warningsEnabled() ? settings.warningDelay() : null);
     }
-    /** What {@code state} is and says ({@code states/<state>.yaml}). */
+    /** What {@code state} is and says ({@code advanced/states/<state>.yaml}). */
     public StateDefinition state(WorldState state) { return states.get(state); }
     public String prefix() { return settings.display().prefix(); }
     public WebhookSettings webhooks() { return webhooks; }
