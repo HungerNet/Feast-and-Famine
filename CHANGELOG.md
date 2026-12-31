@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0-dev.14: The website says when the world is paused
+
+### Added
+* **A linked server tells the website when it is paused** because nobody is on it, and when it goes on. The world's time stands
+  still then, so its age did not move without a reason. The website needs its update as well.
+
+### Fixed
+* What an admin changes from the console of a paused server is on the website at once, not when somebody joins.
+
 ## 1.0-dev.13: Scourges everywhere
 
 ### Changed

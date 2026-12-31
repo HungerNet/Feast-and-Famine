@@ -329,6 +329,7 @@ public final class LinkSnapshot {
         JsonArray champions = new JsonArray();
         for (String name : server.champions()) champions.add(plain(name));
         o.add("champions", champions);
+        o.addProperty("paused", engine.standsStill());
         return o;
     }
 

@@ -1,6 +1,7 @@
 package com.feastandfamine.common.link;
 
 import com.feastandfamine.common.Logger;
+import com.feastandfamine.common.config.Timing;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.StateChange;
 import com.feastandfamine.common.engine.TierChange;
@@ -27,6 +28,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -36,7 +38,7 @@ import java.util.function.Supplier;
  *
  * <p>Snapshots are built on the server thread, at once after a change and otherwise once a minute.
  * They are sent by one daemon thread, which also repeats the latest one when an empty server is
- * paused and does not tick. Only the latest matters, so nothing is queued or retried in between.
+ * paused and does not tick, and says that it is. Only the latest matters, so nothing is queued or retried in between.
  *
  * <p>Redirects are not followed: the token only ever goes to the configured address.
  */
@@ -49,7 +51,17 @@ public final class LinkPublisher implements EngineListener {
     private static final Duration AFTER_REFUSAL = Duration.ofMinutes(10);
     private static final Gson GSON = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
 
-    private record Outgoing(URI url, String token, String body) {}
+    private record Outgoing(URI url, String token, String body, boolean paused) {
+        /** The same, from a server that has stopped ticking since. */
+        Outgoing asPaused(long ageSeconds) {
+            JsonObject now = GSON.fromJson(body, JsonObject.class);
+            if (now.get("world") instanceof JsonObject world) {
+                world.addProperty("age_seconds", ageSeconds);
+                world.addProperty("paused", true);
+            }
+            return new Outgoing(url, token, GSON.toJson(now), true);
+        }
+    }
 
     private final WorldEngine engine;
     private final Supplier<LinkSnapshot.Server> server;
@@ -66,7 +78,7 @@ public final class LinkPublisher implements EngineListener {
     private List<String> champions = List.of();
 
     private final AtomicBoolean queued = new AtomicBoolean();
-    private volatile Outgoing latest;
+    private final AtomicReference<Outgoing> latest = new AtomicReference<>();
     private volatile long lastAttempt;
     private volatile Instant refusedUntil = Instant.MIN;
     private volatile String problem;
@@ -102,6 +114,8 @@ public final class LinkPublisher implements EngineListener {
     public void tick() {
         if (token == null) return;
         ticks++;
+        Outgoing last = latest.get();
+        if (last != null && last.paused()) changed = true; // it goes on
         if (ticks % 20 == 0) {
             LinkSnapshot.Server now = server.get();
             if (now.surge() != surge || !now.champions().equals(champions)) changed = true;
@@ -109,11 +123,17 @@ public final class LinkPublisher implements EngineListener {
         if (changed || ticks >= REFRESH_TICKS) publish();
     }
 
-    @Override public void onStateEntered(StateChange change) { changed = true; }
-    @Override public void onTierChanged(TierChange change) { changed = true; }
-    @Override public void onTransitionWarning(TransitionWarning warning) { changed = true; }
-    @Override public void onPendingCancelled(WorldState target, String actor) { changed = true; }
-    @Override public void onConfigApplied() { changed = true; }
+    @Override public void onStateEntered(StateChange change) { changed(); }
+    @Override public void onTierChanged(TierChange change) { changed(); }
+    @Override public void onTransitionWarning(TransitionWarning warning) { changed(); }
+    @Override public void onPendingCancelled(WorldState target, String actor) { changed(); }
+    @Override public void onConfigApplied() { changed(); }
+
+    private void changed() {
+        changed = true;
+        // From the console of a paused server: the next tick may be hours away.
+        if (token != null && sender != null && engine.standsStill()) publish();
+    }
 
     private void publish() {
         changed = false;
@@ -123,7 +143,7 @@ public final class LinkPublisher implements EngineListener {
         LinkSnapshot.Server now = server.get();
         surge = now.surge();
         champions = now.champions();
-        latest = new Outgoing(URI.create(engine.config().link().apiUrl() + PATH), token, GSON.toJson(LinkSnapshot.build(engine, now)));
+        latest.set(new Outgoing(URI.create(engine.config().link().apiUrl() + PATH), token, GSON.toJson(LinkSnapshot.build(engine, now)), engine.standsStill()));
         sendSoon();
     }
 
@@ -153,7 +173,7 @@ public final class LinkPublisher implements EngineListener {
 
     private void forget() {
         token = null;
-        latest = null;
+        latest.set(null);
         problem = null;
         connectedTo = null;
         lastSent = null;
@@ -172,8 +192,11 @@ public final class LinkPublisher implements EngineListener {
         });
         long step = Math.max(1, repeatMillis / 4);
         sender.scheduleWithFixedDelay(() -> {
-            if (System.currentTimeMillis() - lastAttempt >= repeatMillis) send();
-        }, repeatMillis, step, TimeUnit.MILLISECONDS);
+            Outgoing last = latest.get();
+            boolean stopped = last != null && !last.paused() && engine.standsStill()
+                    && latest.compareAndSet(last, last.asPaused(engine.stateAgeTicks() / Timing.TICKS_PER_SECOND));
+            if (stopped || System.currentTimeMillis() - lastAttempt >= repeatMillis) send();
+        }, step, step, TimeUnit.MILLISECONDS);
         changed = true;
     }
 
@@ -208,7 +231,7 @@ public final class LinkPublisher implements EngineListener {
     }
 
     private void send() {
-        Outgoing out = latest;
+        Outgoing out = latest.get();
         HttpClient client = http;
         if (out == null || client == null || Instant.now().isBefore(refusedUntil)) return;
         lastAttempt = System.currentTimeMillis();
@@ -224,7 +247,8 @@ public final class LinkPublisher implements EngineListener {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             JsonObject answer = json(response.body());
             int status = response.statusCode();
-            if (latest == null || !latest.token().equals(out.token())) return; // unlinked meanwhile
+            Outgoing last = latest.get();
+            if (last == null || !last.token().equals(out.token())) return; // unlinked meanwhile
             if (status / 100 == 2 && answer != null) {
                 String name = text(answer, "server", "the website");
                 if (connectedTo == null || problem != null) logger.info("Linked: the website shows this configuration as " + name);
@@ -244,7 +268,7 @@ public final class LinkPublisher implements EngineListener {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); // the server stops, or the link ended
         } catch (IOException | RuntimeException e) {
-            if (latest != null && http == client) failed("the website cannot be reached (" + message(e) + ")");
+            if (latest.get() != null && http == client) failed("the website cannot be reached (" + message(e) + ")");
         }
     }
 

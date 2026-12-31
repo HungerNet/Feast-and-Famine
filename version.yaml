@@ -1,9 +1,6 @@
 run: true
-version: 1.0-dev.13
+version: 1.0-dev.14
 description: |
-  Champions are called Scourges everywhere: commands, permissions, files, settings and webhooks.
-  - `/faf champion` is `/faf scourge`, and `champions/` is `scourges/`
-  - Your files are updated by themselves at the next start, and the old ones are kept in `before-1.0-dev.13/`
-  - In a permissions plugin, `feastandfamine.champion` is now `feastandfamine.scourge`
-  - Update HungerNet Bot as well, or it posts nothing about Scourges
-  - `/faf state` says when an empty server is paused, because the world's time stands still then
+  The website says when the world is paused.
+  - An empty server is paused, and so is the world. A linked website now shows that instead of an age that does not move
+  - A state set from the console of a paused server shows on the website at once

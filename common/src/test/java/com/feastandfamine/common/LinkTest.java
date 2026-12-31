@@ -187,7 +187,7 @@ class LinkTest {
         JsonObject body = received.get(0).body();
         JsonObject state = body.getAsJsonObject("world");
         assertTrue(state.get("change_coming").getAsBoolean());
-        assertEquals(java.util.Set.of("state", "tier", "age_seconds", "change_coming", "surge", "champions"), state.keySet());
+        assertEquals(java.util.Set.of("state", "tier", "age_seconds", "change_coming", "surge", "champions", "paused"), state.keySet());
         assertEquals(java.util.Set.of("id", "average_seconds", "reconsiders", "tiers"),
                 body.getAsJsonObject("timings").getAsJsonArray("states").get(0).getAsJsonObject().keySet());
         assertFalse(body.getAsJsonObject("timings").getAsJsonObject("surge").has("chance_per_minute"));
@@ -231,6 +231,39 @@ class LinkTest {
         await("three without a tick", () -> received.size() >= 3);
         assertEquals(received.get(0).body(), received.get(2).body());
     }
+
+    @Test
+    void aPausedServerSaysSoUntilItGoesOn() throws Exception {
+        new LinkToken(world.config).save(TOKEN);
+        java.util.concurrent.atomic.AtomicReference<java.time.Instant> time = new java.util.concurrent.atomic.AtomicReference<>(java.time.Instant.EPOCH);
+        engine = new WorldEngine(world.config, world.store(), Logger.NOOP, new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            @Override public java.time.Clock withZone(java.time.ZoneId z) { return this; }
+            @Override public java.time.Instant instant() { return time.get(); }
+        });
+        // Long enough that nothing here is only a repetition; it looks four times as often.
+        link = new LinkPublisher(engine, () -> now, (level, message) -> log.add(message), 400);
+        engine.addListener(link);
+        engine.start();
+        link.start();
+        ticks(1);
+        await("the first", () -> received.size() == 1);
+        assertFalse(last().get("paused").getAsBoolean());
+        for (int i = 0; i < 99; i++) engine.tick();
+
+        time.set(time.get().plusSeconds(10));
+        await("the pause", () -> last().get("paused").getAsBoolean());
+        assertEquals(5, last().get("age_seconds").getAsLong(), "as old as it was when it stopped");
+
+        engine.setState(WorldState.PLENTY, null, "Server");
+        await("a change without a tick", () -> last().get("state").getAsString().equals("plenty"));
+        assertTrue(last().get("paused").getAsBoolean());
+
+        ticks(1);
+        await("somebody joined", () -> !last().get("paused").getAsBoolean());
+    }
+
+    private JsonObject last() { return received.get(received.size() - 1).body().getAsJsonObject("world"); }
 
     @Test
     void aRefusedTokenIsReportedOnceAndNotTriedAgainAndAgain() throws Exception {

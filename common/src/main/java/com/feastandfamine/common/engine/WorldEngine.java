@@ -68,7 +68,8 @@ public final class WorldEngine {
     private final StateStore store;
     private final Logger logger;
     private final Clock clock;
-    private Instant lastTick;
+    /** Also read by the link's thread, which goes on while the server is paused. */
+    private volatile Instant lastTick;
     private final RandomGenerator random;
     private final MessagePicker picker;
     private final List<EngineListener> listeners = new CopyOnWriteArrayList<>();
@@ -85,7 +86,7 @@ public final class WorldEngine {
     private boolean unbegun;
     private PersistedState state;
     private long ticksSinceSave;
-    private boolean started;
+    private volatile boolean started;
 
     public WorldEngine(Path configDir, StateStore store, Logger logger, Clock clock) {
         this(configDir, store, logger, clock, new SplittableRandom(new SecureRandom().nextLong()));
