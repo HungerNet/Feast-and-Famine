@@ -39,9 +39,7 @@ class ConfigLoaderTest {
     @Test
     void shippedTemplatesLoadWithoutProblemsOrWarnings() throws Exception {
         TestWorld w = new TestWorld(root);
-        for (String file : ConfigLoader.files()) assertTrue(Files.exists(w.config.resolve(file)), file + " was not seeded");
-
-        FafConfig config = ConfigLoader.load(w.config);
+                FafConfig config = ConfigLoader.load(w.config);
         // The template ships with webhooks disabled; nothing should need the owner's attention.
         assertEquals(List.of(), config.warnings(), all(config.warnings()));
         assertEquals(WorldState.BALANCE, config.settings().initialState());
@@ -373,15 +371,19 @@ class ConfigLoaderTest {
     // --- folder handling -----------------------------------------------------------------------
 
     @Test
-    void missingFilesAndLegacyFilesAreWarnings() throws Exception {
+    void theFolderHasFourFilesAndTheRestHasDefaults() throws Exception {
         TestWorld w = new TestWorld(root);
-        Files.delete(w.config.resolve(ConfigLoader.stateFile(WorldState.BLIGHT)));
-        Files.writeString(w.config.resolve("config.yaml"), "states: {}\n");
+        try (var files = Files.list(w.config)) {
+            assertEquals(List.of("balancing.yaml", "hardship.yaml", "loot.yaml", "settings.yaml", "storage"),
+                    files.map(p -> p.getFileName().toString()).sorted().toList());
+        }
+        for (String file : ConfigLoader.shippedFiles()) assertTrue(Files.exists(w.config.resolve("storage/defaults").resolve(file)), file);
+        Files.delete(w.config.resolve("loot.yaml"));
         FafConfig c = ConfigLoader.load(w.config);
-        String warnings = all(c.warnings());
-        assertTrue(warnings.contains("states/blight.yaml is missing"), warnings);
-        assertTrue(warnings.contains("config.yaml is from Feast and Famine 1.0-dev.3 or older"), warnings);
-        assertEquals(List.of(), c.state(WorldState.BLIGHT).arrival());
+        assertEquals(List.of(), c.warnings());
+        assertEquals(6, c.hardship().champions().size());
+        assertFalse(c.state(WorldState.BLIGHT).arrival().isEmpty());
+        assertEquals(0.1, c.hardship().loot().goldenApples().chance(), 1e-9);
     }
 
     @Test
@@ -391,29 +393,29 @@ class ConfigLoaderTest {
         Files.createDirectories(dir.resolve("messages"));
         Files.writeString(dir.resolve("states/balance.yaml"), "evaluation: 20m\nphases:\n  - id: settled\n");
         Files.writeString(dir.resolve("messages/balance.yaml"), "arrival: \"kept\"\n");
-        List<String> created = ConfigLoader.seed(dir, null);
-        assertTrue(created.contains("states/balance.yaml"), created.toString());
-        assertTrue(Files.exists(dir.resolve("states.1.0-dev.4/balance.yaml")));
-        assertEquals("arrival: \"kept\"\n", Files.readString(dir.resolve("messages.1.0-dev.4/balance.yaml")));
+        ConfigLoader.seed(dir, null);
+        assertTrue(Files.exists(dir.resolve("storage/backups/states.1.0-dev.4/balance.yaml")));
+        assertEquals("arrival: \"kept\"\n", Files.readString(dir.resolve("storage/backups/messages.1.0-dev.4/balance.yaml")));
         assertFalse(Files.exists(dir.resolve("messages")));
-        assertFalse(Files.readString(dir.resolve("states/balance.yaml")).contains("phases:"));
+        assertFalse(Files.exists(dir.resolve("states")));
         assertEquals(List.of(), ConfigLoader.load(dir).warnings(), "the new defaults load cleanly");
     }
 
     @Test
     void seedingNeverOverwrites() throws Exception {
         TestWorld w = new TestWorld(root).write(ConfigLoader.SETTINGS, "debug: true\n");
-        Files.delete(w.config.resolve(ConfigLoader.WEBHOOKS));
-        assertEquals(List.of(ConfigLoader.WEBHOOKS), ConfigLoader.seed(w.config, null));
+        Files.delete(w.config.resolve("loot.yaml"));
+        assertEquals(List.of("loot.yaml"), ConfigLoader.seed(w.config, null));
         assertEquals("debug: true\n", Files.readString(w.config.resolve(ConfigLoader.SETTINGS)));
     }
 
     @Test
     void webhookEndpointsNeedAUrlAndARealToken() throws Exception {
-        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.WEBHOOKS, """
-                enabled: true
-                server-id: smp
-                endpoints:
+        FafConfig c = ConfigLoader.parse(Map.of(ConfigLoader.SETTINGS, """
+                webhooks:
+                  enabled: true
+                  server-id: smp
+                  endpoints:
                   - { url: "http://127.0.0.1:8000/webhook", token: "CHANGE_ME" }
                   - { url: "not a url", token: "x" }
                   - { url: "https://bot.example/webhook", token: "secret", events: [FAF_STATE_CHANGED] }
@@ -464,12 +466,11 @@ class ConfigLoaderTest {
                         transition-warnings: { dely: 5s }
                         display: { tittles: false }
                         bossbar: { enable: true }
-                        """)
-                .write(ConfigLoader.WEBHOOKS, """
-                        enabled: true
-                        server-id: smp
-                        max-atempts: 3
-                        endpoints:
+                        webhooks:
+                          enabled: true
+                          server-id: smp
+                          max-atempts: 3
+                          endpoints:
                           - { url: "http://127.0.0.1:1/x", token: "t", events: [faf_state_change] }
                         """);
         String warnings = all(ConfigLoader.load(w.config).warnings());

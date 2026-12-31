@@ -4,8 +4,7 @@ Feast and Famine is a server-side mod and plugin (**Fabric, Paper, Purpur and Fo
 that gives the whole server one shared, living world. The world is always in one of six states:
 **Plenty**, **Balance**, **Famine I**, **Famine II**, **Famine III** or **Blight**. Each state changes how hunger works. Balance and
 Plenty also grow older through three **tiers**, so players can feel a calm or a good season
-wearing on. The world tells players what it is like, but never what comes next. The HungerNet
-Bot can relay all of this to Discord.
+wearing on. The world tells players what it is like, but never what comes next.
 
 * **Nothing is decided in advance.** Every so often the world *evaluates*. It decides there
   and then whether to stay or change, and if it changes, to what. In the game, players never
@@ -21,8 +20,8 @@ Bot can relay all of this to Discord.
   Blight should come, and the mod works out the chances.
 * **Greater danger, greater reward.** Famines bring [Blighted Creatures](#hardship), and a Blight brings endless
   night, surges and perhaps a Scourge with a weapon of its own. Plenty has golden apples.
-* **A page of its own, if you want one.** An optional [link](#website-link) shows the server's timings and drops on its
-  website, always as they are configured.
+* **Open to what you build around it.** [Webhooks](#webhooks) tell programs of your own what happens, and
+  [other mods](#for-other-mods) on the server can read the world and how it is configured.
 
 ## Supported platforms
 
@@ -136,20 +135,30 @@ these states have no tiers.
 ## Configuration
 
 The configuration folder (`config/FeastAndFamine/` on Fabric, `plugins/FeastAndFamine/` on Paper,
-Purpur and Folia) is created on first start. Existing files are never overwritten.
+Purpur and Folia) is created on first start, with the four files most servers change:
 
 | File | Contents |
 |---|---|
-| `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults. |
+| `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults, [webhooks](#webhooks). |
 | `balancing.yaml` | How the world moves: how long each state lasts, how often it reconsiders and how often Blight comes. See [Balancing](#balancing). |
-| `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
 | `hardship.yaml` | How dangerous each state is; the Scourge of a Blight, its night and its surges. See [Hardship](#hardship). |
+| `loot.yaml` | What kills are worth, and golden apples in Plenty. |
+
+Everything else has its default until you ask for the file. `/faf config` lists these files, and
+`/faf config edit <file>` puts one into the folder, for example `/faf config edit states/blight`:
+
+| File | Contents |
+|---|---|
+| `states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
 | `blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
 | `scourges/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
-| `loot.yaml` | What kills are worth, and golden apples in Plenty. |
 | `bounties.yaml` | Goals for players, and their rewards. |
-| `webhooks.yaml` | Discord / HungerNet Bot notifications. |
-| `link.yaml` | What a linked server shows on its website. See [Website link](#website-link). |
+
+A new file in `scourges/` is a new Scourge. To go back to a default, delete the file and run `/faf reload`.
+`storage/` belongs to the mod: `storage/defaults/` has every default to read, and `storage/backups/` what an update replaced.
+
+**Updates** never touch a file you changed. A file you left as it was gets the new version's defaults, and the
+console says which ones did.
 
 Every file explains its own keys in comments; `states/balance.yaml` has the full reference.
 Durations always need units (`90s`, `20m`, `1h 30m`), and chances are percentages (`6%`,
@@ -343,8 +352,8 @@ Good to know:
 | `/faf scourge weapon <weapon> [player]` | `scourge` | 3 | Gives one of their weapons. |
 | `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
+| `/faf config [edit <file>]` | `reload` | 3 | The files you can change; `edit` puts one with its defaults into the [configuration folder](#configuration). |
 | `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
-| `/faf link [status\|setup <token>\|send\|remove]` | console only | – | The [website link](#website-link). `send` sends everything now. |
 | `/faf debug [evaluate\|webhook\|hardship]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook; `hardship` shows spawn and loot rates, what is loaded and the sky. |
 
 Levels are set under `permissions:` in `settings.yaml` (0 = everyone, 1–4 = vanilla op levels).
@@ -373,38 +382,12 @@ the evaluations held, the timing, when the next tier begins and a pending change
 | `<world>/feastandfamine/hardship.json` | This Blight's Scourge and the surge. |
 | `<world>/feastandfamine/bounties.json` | Bounty progress and rewards that wait to be claimed. |
 
-| `<configuration folder>/link-token` | The [website link](#website-link)'s token. Only there while the server is linked. Keep it to yourself. |
-
 If `state.json` is unreadable, the mod uses `state.json.bak`. If both are unreadable, it moves
 the broken file aside as `state.json.corrupt-<time>`, logs an error and starts fresh.
 
-## Website link
-
-Optional, and off until you set it up. A linked server tells HungerNet its timings, drops, Blighted Creatures and Scourges, and what the world is like
-right now. Its website shows them, for example <https://hungersmp.com/feast-and-famine>.
-
-1. On admin.hungernet.dev, open **Hunger SMP → Feast & Famine** and create a token. It is shown once.
-2. In the server console, run `faf link setup <token>`.
-
-The mod sends everything when it starts, right after a change or `/faf reload`, and once a minute, so the website never
-shows values that are no longer in use. It only makes outgoing requests, so no port has to be open. If the website
-can't be reached, the server doesn't notice, and the console says so once. `faf link remove` ends the link.
-
-`link.yaml` chooses what is shared, each `true` or `false`:
-
-| Key | Shares |
-|---|---|
-| `share.timings` | How long states last on average, how often the world reconsiders, tier ages, warnings, and when Scourges and surges can come. |
-| `share.drops` | Drop rates per state, what can drop, Scourges and their weapons, bounties and golden apples. |
-| `share.creatures` | How strong Blighted Creatures and Scourges are, their traits, abilities and phases. |
-| `share.world` | The state, tier and age right now, whether a change was announced, a surge, and Scourges in the world. |
-
-Never sent: the chance of a change, where a change leads, when the world evaluates next, how likely a surge is, a
-Scourge that was drawn but not announced, and anything about players.
-
 ## Webhooks
 
-With `enabled: true` in `webhooks.yaml`, world events are POSTed as JSON to each endpoint, with
+With `enabled: true` under `webhooks:` in `settings.yaml`, world events are POSTed as JSON to each endpoint, with
 the header `x-webhook-token: <token>`. This is the same scheme HungerCore's `WebhookServer`
 uses. Delivery runs in the background and retries up to `max-attempts` times. Every URL has its
 own queue, so an endpoint that is down never delays the others. Each endpoint can limit itself to
@@ -453,23 +436,21 @@ uncertainty: they never include chances, timers or where a pending change leads.
 should ignore unknown fields, and should use `event_id` to drop duplicates, because a retry
 after a lost response is delivered again.
 
-### Discord via HungerNet Bot
+## For other mods
 
-The HungerNet Bot's optional Feast and Famine integration turns these webhooks into Discord
-embeds:
+Another mod or plugin on the same server can read what the world is like and hear what happens, through
+`com.feastandfamine.api.FeastAndFamineApi`. It uses only Java's own types, so it can be called by reflection, without
+depending on Feast and Famine:
 
-1. In the bot's `data/config.yaml`, enable `feast-and-famine`. The bot's
-   `webhook-secrets.hungercore` is the token for this mod's endpoint.
-2. In the bot's `server.yaml`, set `faf-id:` to this mod's `server-id` in `webhooks.yaml`.
-3. Point the endpoint at the bot: `url: "http://<bot host>:<port>/webhook"`. The port is the
-   bot's `WEBHOOK_PORT` (default 8000).
-4. In Discord, run `/<bot-id> faf channel` in the channel for the embeds. `/<bot-id> faf status`
-   shows the last state, tier and age the server reported.
+| Method | Gives |
+|---|---|
+| `String snapshot()` | JSON: `states`, `timings`, `drops`, `creatures` as they are configured, and the `world` right now. `null` while the server starts. |
+| `Runnable onChange(Runnable)` | Calls you when the snapshot changed. |
+| `Runnable onEvent(Consumer<String>)` | Calls you with every event, as JSON like a webhook's body. Webhooks can be off. |
 
-The bot's `notify:` settings choose which events are posted. By default only state changes
-are posted. Tier changes (`notify.tier-changes`) and warnings (`notify.warnings`) are off,
-because a tier is age and mood only, and a warning is followed by the state change within a
-minute or two. Scourges and surges are posted by default, bounties are not. See the bot's README.
+Run what the last two return to stop listening. Listeners are called on the server's thread, so do slow work elsewhere.
+The snapshot has a `format` (1), and gains fields without a new one. It keeps the players' uncertainty too: the chance
+of a change, where it leads and a Scourge that was drawn but not announced are not in it.
 
 ## Building
 

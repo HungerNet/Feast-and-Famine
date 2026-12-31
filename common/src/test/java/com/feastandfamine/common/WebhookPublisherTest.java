@@ -87,7 +87,7 @@ class WebhookPublisherTest {
     record Running(WorldEngine engine, WebhookPublisher publisher, TestWorld world) {}
 
     Running start(String token, String events, String to) throws Exception {
-        TestWorld w = new TestWorld(root).quick().write(ConfigLoader.WEBHOOKS, webhooks(token, events));
+        TestWorld w = new TestWorld(root).quick().webhooks("", webhooks(token, events));
         if (to != null) w.quickChange("{ start: 100% }", to);
         WorldEngine engine = w.engine(1);
         WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
@@ -111,7 +111,7 @@ class WebhookPublisherTest {
         Running run = start("good-token", "[]", null);
         // Thirty quiet seconds without evaluations: Balance still grows older twice (tier_2 at 3s,
         // tier_3 at 6s of age), then an admin change.
-        run.world().write(ConfigLoader.SETTINGS, TestWorld.QUICK_SETTINGS + "world: { evaluations: false }\n");
+        run.world().webhooks("world: { evaluations: false }\n", webhooks("good-token", "[]"));
         assertTrue(run.engine().reload().ok());
         TestWorld.ticks(run.engine(), 20 * 30);
         assertTrue(run.engine().setState(WorldState.FAMINE_1, null, "Admin").ok());
@@ -234,7 +234,7 @@ class WebhookPublisherTest {
     void anEndpointThatDoesNotAnswerDelaysOnlyItself() throws Exception {
         // Accepts connections and never answers, like a host that hangs.
         try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
-            TestWorld w = new TestWorld(root).quick().write(ConfigLoader.WEBHOOKS, """
+            TestWorld w = new TestWorld(root).quick().webhooks("", """
                     enabled: true
                     timeout-seconds: 60
                     endpoints:
@@ -267,11 +267,39 @@ class WebhookPublisherTest {
         assertEquals("faf_webhook_test", received.get(0).event());
         assertEquals("balance", received.get(0).body().getAsJsonObject("world").getAsJsonObject("state").get("id").getAsString());
 
-        run.world().write(ConfigLoader.WEBHOOKS, "enabled: false\n");
+        run.world().webhooks("", "enabled: false\n");
         assertTrue(run.engine().reload().ok());
         run.engine().setState(WorldState.PLENTY, null, "Admin");
         assertEquals(0, run.publisher().sendTest("Admin"));
         run.publisher().close(1_000);
         assertEquals(1, received.size(), "nothing is sent once webhooks are disabled");
+    }
+
+    @Test
+    void otherModsHearEventsWithoutWebhooks() throws Exception {
+        TestWorld w = new TestWorld(root).quick();
+        WorldEngine engine = w.engine(1);
+        WebhookPublisher publisher = new WebhookPublisher(engine, INFO, Logger.NOOP);
+        engine.addListener(publisher);
+        engine.start();
+        List<String> heard = new java.util.ArrayList<>();
+        Runnable broken = com.feastandfamine.api.FeastAndFamineApi.onEvent(json -> { throw new IllegalStateException("a bug of theirs"); });
+        Runnable stop = com.feastandfamine.api.FeastAndFamineApi.onEvent(heard::add);
+        try {
+            assertTrue(engine.setState(WorldState.BLIGHT, null, "Admin").ok());
+            assertEquals(1, publisher.sendTest("Admin"));
+        } finally {
+            stop.run();
+            broken.run();
+        }
+        assertTrue(engine.setState(WorldState.BALANCE, null, "Admin").ok());
+        assertEquals(2, heard.size());
+        JsonObject body = JsonParser.parseString(heard.get(0)).getAsJsonObject();
+        assertEquals("faf_state_changed", body.get("event").getAsString());
+        assertEquals("blight", body.getAsJsonObject("world").getAsJsonObject("state").get("id").getAsString());
+        assertTrue(heard.get(1).contains("faf_webhook_test"));
+        assertEquals(0, publisher.sendTest("Admin"));
+        assertEquals(0, received.size());
+        publisher.close(0);
     }
 }

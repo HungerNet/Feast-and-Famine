@@ -1,11 +1,10 @@
-package com.feastandfamine.common.link;
+package com.feastandfamine.common.share;
 
 import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.config.ItemSpec;
-import com.feastandfamine.common.config.LinkSettings;
 import com.feastandfamine.common.config.StateDefinition;
 import com.feastandfamine.common.config.Tier;
 import com.feastandfamine.common.config.Timing;
@@ -23,25 +22,24 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * What a linked server tells its website (format 1): the configuration in use and, like a player
+ * What other mods on the server can read (format 1): the configuration in use and, like a player
  * in the game, the state of the world now.
  *
- * <p>Averages and windows are published because the owner chose to; the next change is not. The
+ * <p>Averages and windows are in it, because the owner can publish them; the next change is not. The
  * chance of a change, where it leads, when the world evaluates next and a drawn champion that was
- * not announced are left out here, so the website cannot show them by mistake.
+ * not announced are left out here, so that nobody shows them by mistake.
  */
-public final class LinkSnapshot {
+public final class WorldSnapshot {
 
     public static final int FORMAT = 1;
 
-    private LinkSnapshot() {}
+    private WorldSnapshot() {}
 
     /** The server's software, and what is in the world now. */
-    public record Server(String platform, String minecraftVersion, String modVersion, boolean surge, List<String> champions) {}
+    public record Server(String platform, String minecraftVersion, String modVersion, boolean surge, List<String> scourges) {}
 
     public static JsonObject build(WorldEngine engine, Server server) {
         FafConfig config = engine.config();
-        LinkSettings share = config.link();
         JsonObject o = new JsonObject();
         o.addProperty("format", FORMAT);
         o.addProperty("mod_version", server.modVersion());
@@ -55,10 +53,10 @@ public final class LinkSnapshot {
             states.add(state);
         }
         o.add("states", states);
-        o.add("timings", share.timings() ? timings(config) : JsonNull.INSTANCE);
-        o.add("drops", share.drops() ? drops(config) : JsonNull.INSTANCE);
-        o.add("creatures", share.creatures() ? creatures(config.hardship()) : JsonNull.INSTANCE);
-        o.add("world", share.world() ? world(engine, server) : JsonNull.INSTANCE);
+        o.add("timings", timings(config));
+        o.add("drops", drops(config));
+        o.add("creatures", creatures(config.hardship()));
+        o.add("world", world(engine, server));
         return o;
     }
 
@@ -327,7 +325,7 @@ public final class LinkSnapshot {
         o.addProperty("change_coming", engine.pending().isPresent() && engine.config().settings().warningsEnabled());
         o.addProperty("surge", server.surge());
         JsonArray champions = new JsonArray();
-        for (String name : server.champions()) champions.add(plain(name));
+        for (String name : server.scourges()) champions.add(plain(name));
         o.add("champions", champions);
         o.addProperty("paused", engine.standsStill());
         return o;

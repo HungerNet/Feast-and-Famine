@@ -39,7 +39,7 @@ class FafCommandHandlerTest {
         engine = w.started(1);
         players = new PlayerSettings(w.world, () -> engine.config().settings().playerDefaults(), Logger.NOOP);
         players.load();
-        ctx = new FafCommandHandler.Context(engine, null, players, null, null, "1.0-test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, "1.0-test");
     }
 
     List<FafMessage> run(CommandSender sender, String... args) {
@@ -92,7 +92,7 @@ class FafCommandHandlerTest {
         };
         engine = new WorldEngine(world.config, world.store(), Logger.NOOP, clock);
         engine.start();
-        ctx = new FafCommandHandler.Context(engine, null, players, null, null, "1.0-test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, "1.0-test");
         assertFalse(text(run(CONSOLE, "state")).contains("paused"));
         now[0] = now[0].plusSeconds(90);
         assertTrue(text(run(CONSOLE, "state")).contains("paused because nobody is online"));
@@ -257,7 +257,22 @@ class FafCommandHandlerTest {
         assertTrue(evaluate.contains("Draw: "), evaluate);
         assertEquals(1, engine.snapshot().evaluationCount);
 
-        assertTrue(text(run(CONSOLE, "debug", "webhook")).contains("disabled"));
+        assertTrue(text(run(CONSOLE, "debug", "webhook")).contains("Webhooks are off"));
+    }
+
+    @Test
+    void configPutsAFileInTheFolder() {
+        String list = text(run(CONSOLE, "config"));
+        assertTrue(list.contains("With their defaults: ") && list.contains("scourges/mirage"), list);
+        assertTrue(FafCommandHandler.complete(ctx, CONSOLE, "config", "edit", "states/bl").contains("states/blight"));
+        assertTrue(text(run(CONSOLE, "config", "edit", "states/blight.yaml")).contains("states/blight.yaml is in the folder now"));
+        assertTrue(java.nio.file.Files.exists(engine.configDir().resolve("states/blight.yaml")));
+        assertEquals(List.of(), FafCommandHandler.complete(ctx, CONSOLE, "config", "edit", "states/bl"));
+        assertTrue(text(run(CONSOLE, "config", "edit", "blight")).contains("already"));
+        assertFalse(hasError(run(CONSOLE, "reload")));
+        for (String wrong : List.of("nothing", "../settings", "storage/written.json")) assertTrue(hasError(run(CONSOLE, "config", "edit", wrong)), wrong);
+        assertTrue(hasError(run(PLAYER, "config")));
+        assertEquals(List.of(), FafCommandHandler.complete(ctx, PLAYER, "config", ""));
     }
 
     @Test
@@ -290,7 +305,7 @@ class FafCommandHandlerTest {
         TestWorld w = new TestWorld(root.resolve("numbers")).quick();
         w.write("states/balance.yaml", TestWorld.QUICK_BALANCE + "effects: { exhaustion-multiplier: 1.001, nutrition-multiplier: 10, saturation-multiplier: 0.5 }\n");
         engine = w.started(1);
-        ctx = new FafCommandHandler.Context(engine, null, players, null, null, "test");
+        ctx = new FafCommandHandler.Context(engine, null, players, null, "test");
         String out = text(run(PLAYER, "info"));
         assertTrue(out.contains("Exhaustion: x1\n"), out);
         assertTrue(out.contains("Nutrition: x10\n"), out);

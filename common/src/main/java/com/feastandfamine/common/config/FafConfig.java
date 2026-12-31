@@ -21,19 +21,17 @@ public final class FafConfig {
     private final Map<WorldState, StateDefinition> states;
     private final WebhookSettings webhooks;
     private final HardshipConfig hardship;
-    private final LinkSettings link;
     private final List<String> warnings;
 
     FafConfig(Settings settings, Map<WorldState, Balancing> balancing, boolean balancingFromTargets,
               Map<WorldState, StateDefinition> states, WebhookSettings webhooks,
-              HardshipConfig hardship, LinkSettings link, List<String> warnings) {
+              HardshipConfig hardship, List<String> warnings) {
         this.settings = settings;
         this.balancing = Collections.unmodifiableMap(new EnumMap<>(balancing));
         this.balancingFromTargets = balancingFromTargets;
         this.states = Collections.unmodifiableMap(new EnumMap<>(states));
         this.webhooks = webhooks;
         this.hardship = hardship;
-        this.link = link;
         this.warnings = List.copyOf(warnings);
     }
 
@@ -52,8 +50,6 @@ public final class FafConfig {
     public WebhookSettings webhooks() { return webhooks; }
     /** Blighted Creatures, champions, surges, loot and bounties. */
     public HardshipConfig hardship() { return hardship; }
-    /** What a linked server shows on its website. */
-    public LinkSettings link() { return link; }
     /** Problems that did not stop the load (shown on startup and to the sender of /faf reload). */
     public List<String> warnings() { return warnings; }
     public boolean debug() { return settings.debug(); }

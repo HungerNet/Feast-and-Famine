@@ -3,11 +3,11 @@ package com.feastandfamine.common.command;
 import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigException;
+import com.feastandfamine.common.config.ConfigFolder;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.config.HardshipConfig;
-import com.feastandfamine.common.config.LinkSettings;
 import com.feastandfamine.common.config.Settings;
 import com.feastandfamine.common.config.StateDefinition;
 import com.feastandfamine.common.config.Tier;
@@ -16,8 +16,6 @@ import com.feastandfamine.common.config.WebhookSettings;
 import com.feastandfamine.common.engine.Evaluation;
 import com.feastandfamine.common.engine.WorldEngine;
 import com.feastandfamine.common.hardship.Hardship;
-import com.feastandfamine.common.link.LinkPublisher;
-import com.feastandfamine.common.link.LinkToken;
 import com.feastandfamine.common.message.FafMessage;
 import com.feastandfamine.common.persistence.PersistedState;
 import com.feastandfamine.common.player.PlayerSetting;
@@ -26,8 +24,7 @@ import com.feastandfamine.common.state.WorldState;
 import com.feastandfamine.common.webhook.WebhookPublisher;
 
 import java.io.IOException;
-import java.time.Duration;
-import java.time.Instant;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -46,10 +43,6 @@ import java.util.UUID;
  * appear only in {@code /faf debug}.
  */
 public final class FafCommandHandler {
-
-    /** Not a permission: only the console may link, because the token must not end up in chat or a player's history. */
-    public static final String LINK = "link";
-    public static final List<String> LINK_COMMANDS = List.of("status", "setup", "send", "remove");
 
     /** One help entry: usage, permission node, description. */
     public record Usage(String usage, String node, String description) {}
@@ -71,20 +64,18 @@ public final class FafCommandHandler {
             new Usage("/faf scourge weapon <weapon> [player]", "scourge", "give a Scourge's weapon"),
             new Usage("/faf surge [query|start|stop]", "surge", "the Blight Surge"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
+            new Usage("/faf config [edit <file>]", "reload", "the files you can change; edit: put one in the folder"),
             new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
-            new Usage("/faf debug [evaluate|webhook|hardship]", "debug", "internals; evaluate now; test webhook; hardship"),
-            new Usage("/faf link [setup <token>|send|remove]", LINK, "show this configuration on the website (console only)"));
+            new Usage("/faf debug [evaluate|webhook|hardship]", "debug", "internals; evaluate now; test webhook; hardship"));
 
     /** Everything the handler needs from the running mod. */
-    public record Context(WorldEngine engine, WebhookPublisher webhooks, PlayerSettings players, Hardship hardship,
-                          LinkPublisher link, String modVersion) {}
+    public record Context(WorldEngine engine, WebhookPublisher webhooks, PlayerSettings players, Hardship hardship, String modVersion) {}
 
     private FafCommandHandler() {}
 
     /** Permission check used both here and by the platform's Brigadier {@code requires}. */
     public static boolean allowed(WorldEngine engine, CommandSender sender, String node) {
         if (sender.isConsole()) return true;
-        if (node.equals(LINK)) return false;
         return sender.hasPermission(node, engine.config().settings().permissionLevel(node));
     }
 
@@ -119,12 +110,8 @@ public final class FafCommandHandler {
                 case "debug" -> {
                     if (permitted(ctx, sender, "debug", "Debug", out)) debug(ctx, sender, args, out);
                 }
-                case "link" -> {
-                    if (sender.isConsole()) link(ctx, args, out);
-                    else {
-                        out.add(FafMessage.header("Link"));
-                        out.add(FafMessage.error("Only the server console can use this command"));
-                    }
+                case "config" -> {
+                    if (permitted(ctx, sender, "reload", "Configuration", out)) config(ctx, sender, args, out);
                 }
                 default -> {
                     out.add(FafMessage.header("Commands"));
@@ -174,7 +161,7 @@ public final class FafCommandHandler {
                     if (allowed(ctx.engine(), sender, node)) options.add(node);
                 }
                 if (allowed(ctx.engine(), sender, "debug")) options.add("balance");
-                if (allowed(ctx.engine(), sender, LINK)) options.add(LINK);
+                if (allowed(ctx.engine(), sender, "reload")) options.add("config");
             }
             case 2 -> {
                 if (sub.equals("state")) {
@@ -193,8 +180,8 @@ public final class FafCommandHandler {
                     options.addAll(SURGE_COMMANDS);
                 } else if (sub.equals("balance") && allowed(ctx.engine(), sender, "debug")) {
                     options.add("check");
-                } else if (sub.equals(LINK) && allowed(ctx.engine(), sender, LINK)) {
-                    options.addAll(LINK_COMMANDS);
+                } else if (sub.equals("config") && allowed(ctx.engine(), sender, "reload")) {
+                    options.add("edit");
                 }
             }
             case 3 -> {
@@ -202,6 +189,7 @@ public final class FafCommandHandler {
                 else if (sub.equals("state") && second.equals("next") && next) options.addAll(List.of("query", "set", "roll", "clear"));
                 else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) options.addAll(List.of("true", "false"));
                 else if (sub.equals("scourge") && allowed(ctx.engine(), sender, "scourge")) options.addAll(championIds(ctx, second));
+                else if (sub.equals("config") && second.equals("edit") && allowed(ctx.engine(), sender, "reload")) options.addAll(editable(ctx));
             }
             case 4 -> {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(tierIds(args[2]));
@@ -550,77 +538,45 @@ public final class FafCommandHandler {
         if (sub.equals("check")) out.add(FafMessage.info("Nothing was applied. /faf reload applies it."));
     }
 
-    /** {@code /faf link}: the optional link to the website, for the console only. */
-    private static void link(Context ctx, String[] args, List<FafMessage> out) {
-        LinkPublisher link = ctx.link();
-        out.add(FafMessage.header("Link"));
-        try {
-            switch (args.length > 1 ? lower(args[1]) : "status") {
-                case "status" -> linkStatus(ctx, out);
-                case "setup" -> {
-                    if (args.length < 3) {
-                        out.add(FafMessage.error("Missing <token>"));
-                        out.add(FafMessage.info("Create one on admin.hungernet.dev under Hunger SMP > Feast & Famine"));
-                    } else if (!LinkToken.isToken(args[2])) {
-                        out.add(FafMessage.error("That is not a complete token. It starts with hnff_ and is shown once, when it is created."));
-                    } else {
-                        link.setUp(args[2]);
-                        out.add(FafMessage.success("Saved the token"));
-                        out.add(FafMessage.info("Connecting; the result is in the log in a moment, or run /faf link"));
-                    }
-                }
-                case "send" -> {
-                    if (!link.linked()) {
-                        notLinked(out);
-                        return;
-                    }
-                    link.sendNow();
-                    out.add(FafMessage.success("Sending the configuration in use"));
-                }
-                case "remove" -> {
-                    if (!link.remove()) {
-                        out.add(FafMessage.info("This server was not linked"));
-                        return;
-                    }
-                    out.add(FafMessage.success("The token is deleted from this server; nothing is sent any more"));
-                    out.add(FafMessage.info("To take the values off the website too, unlink the server on admin.hungernet.dev"));
-                }
-                default -> {
-                    out.add(FafMessage.error("Unknown link command: " + args[1]));
-                    out.add(FafMessage.info("Commands: " + String.join(", ", LINK_COMMANDS)));
-                }
+    /** The files {@code /faf config edit} can put into the folder, without {@code .yaml}. */
+    public static List<String> editable(Context ctx) {
+        return ConfigFolder.hidden(ctx.engine().configDir()).stream().map(f -> f.substring(0, f.length() - ".yaml".length())).toList();
+    }
+
+    /** {@code /faf config}: which files are in the folder; {@code edit <file>} puts one there. */
+    private static void config(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        Path dir = ctx.engine().configDir();
+        String sub = args.length > 1 ? lower(args[1]) : "";
+        out.add(FafMessage.header("Configuration"));
+        List<String> hidden = editable(ctx);
+        if (sub.isEmpty()) {
+            List<String> there = ConfigLoader.shippedFiles().stream().filter(f -> !hidden.contains(f.substring(0, f.length() - ".yaml".length()))).toList();
+            out.add(FafMessage.detail("In the folder", String.join(", ", there)));
+            if (!hidden.isEmpty()) {
+                out.add(FafMessage.detail("With their defaults", String.join(", ", hidden)));
+                out.add(FafMessage.usage("/faf config edit <file>", "put one of them in the folder to change it"));
             }
-        } catch (IOException e) {
-            out.add(FafMessage.error("The token could not be changed: " + e.getMessage()));
+        } else if (!sub.equals("edit")) {
+            out.add(FafMessage.error("Unknown config command: " + args[1]));
+            usage(ctx, sender, out, "/faf config");
+        } else if (args.length < 3) {
+            out.add(FafMessage.error("Missing <file>"));
+            out.add(FafMessage.info("Files: " + (hidden.isEmpty() ? "all are in the folder" : String.join(", ", hidden))));
+        } else {
+            String file = ConfigFolder.find(args[2]);
+            if (file == null) {
+                out.add(FafMessage.error("There is no file called " + args[2]));
+                out.add(FafMessage.info("Files: " + String.join(", ", hidden)));
+                return;
+            }
+            try {
+                boolean made = ConfigFolder.takeOut(dir, file);
+                out.add(FafMessage.success(file + (made ? " is in the folder now" : " is in the folder already")));
+                out.add(FafMessage.info("Edit " + dir.getFileName() + "/" + file + " and run /faf reload. To go back to its default, delete it and reload"));
+            } catch (IOException e) {
+                out.add(FafMessage.error(file + " could not be created: " + e.getMessage()));
+            }
         }
-    }
-
-    private static void linkStatus(Context ctx, List<FafMessage> out) {
-        LinkPublisher link = ctx.link();
-        if (!link.linked()) {
-            if (link.problem() != null) out.add(FafMessage.error(link.problem()));
-            notLinked(out);
-            return;
-        }
-        if (link.problem() != null) out.add(FafMessage.error(link.problem()));
-        else if (link.connectedTo() != null) out.add(FafMessage.success("Linked as " + link.connectedTo()));
-        else out.add(FafMessage.info("Connecting"));
-        if (ctx.engine().usingFallbackConfig()) out.add(FafMessage.warning("Nothing is sent until the configuration loads"));
-        Instant last = link.lastSent();
-        if (last != null) out.add(FafMessage.detail("Last sent", Units.describeSeconds(Duration.between(last, Instant.now()).toSeconds()) + " ago"));
-        LinkSettings share = ctx.engine().config().link();
-        List<String> shared = new ArrayList<>();
-        if (share.timings()) shared.add("timings");
-        if (share.drops()) shared.add("drops");
-        if (share.creatures()) shared.add("creatures");
-        if (share.world()) shared.add("world");
-        out.add(FafMessage.detail("Shares", (shared.isEmpty() ? "nothing" : String.join(", ", shared)) + " (link.yaml)"));
-        out.add(FafMessage.detail("Address", share.apiUrl().toString()));
-    }
-
-    private static void notLinked(List<FafMessage> out) {
-        out.add(FafMessage.info("This server is not linked, and nothing is sent. Create a token on admin.hungernet.dev under Hunger SMP > Feast & Famine."));
-        out.add(FafMessage.usage("/faf link setup <token>", "link this server"));
     }
 
     private static String percent(double share) {
@@ -653,13 +609,13 @@ public final class FafCommandHandler {
             }
             case "webhook" -> {
                 out.add(FafMessage.header("Debug webhook"));
-                if (ctx.webhooks() == null || !engine.config().webhooks().enabled()) {
-                    out.add(FafMessage.error("Webhooks are disabled in webhooks.yaml"));
+                int queued = ctx.webhooks() == null ? 0 : ctx.webhooks().sendTest(sender.name());
+                if (queued == 0 && !engine.config().webhooks().enabled()) {
+                    out.add(FafMessage.error("Webhooks are off (webhooks: in settings.yaml), and no other mod listens"));
                     return;
                 }
-                int queued = ctx.webhooks().sendTest(sender.name());
                 if (queued == 0) out.add(FafMessage.warning("No usable endpoint accepts faf_webhook_test"));
-                else out.add(FafMessage.success("faf_webhook_test queued for " + queued + " endpoint(s); see the server log"));
+                else out.add(FafMessage.success("faf_webhook_test queued for " + queued + " receiver(s); see the server log"));
                 out.add(FafMessage.detail("Last delivery", ctx.webhooks().lastResult()));
             }
             case "hardship" -> {

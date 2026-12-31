@@ -1,0 +1,45 @@
+# Blight: what this state is like. (How often it ends is in balancing.yaml; Blight always
+# recovers to Balance.) Every key and the message format are explained in states/balance.yaml.
+#
+# Blight has no tiers: it stands alone as the culmination of the world's decline. It can only
+# end in recovery, so hinting that life will return is honest; when is not.
+
+name: "Blight"
+color: "&4&l"
+
+arrival:
+  - chat: "{prefix}&4The {state}&4 has come. Nothing grows."
+    title: "{state}"
+    subtitle: "&7Survive until the land recovers"
+    sound: { id: "minecraft:entity.wither.spawn", volume: 0.5, pitch: 0.8 }
+  - chat: "{prefix}&4Fields lie withered and the air tastes of ash. The {state}&4 has come."
+    title: "{state}"
+    subtitle: "&7Survive until the land recovers"
+    sound: { id: "minecraft:entity.wither.spawn", volume: 0.5, pitch: 0.8 }
+
+join:
+  - "{prefix}&4The {state}&4 has gripped the world for {age}. People survive on what they hid away."
+  - "{prefix}&4The {state}&4 has lasted {age}. Beneath the ash, something may yet stir."
+
+warning:
+  messages:
+    - { chat: "{prefix}&7The ash begins to shift. Something is about to change.", actionbar: "&7Something is about to change" }
+    - { chat: "{prefix}&7A wind from far away stirs the dust. Change is near.", actionbar: "&7Change is near" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.6 }
+  toward: {}
+
+bossbar:
+  text: "{state}"
+  pending: "{state} &8· &7The ash is shifting"
+  color: purple
+  overlay: notched_20
+
+effects:
+  exhaustion-multiplier: 2.0
+  hunger-drain-per-minute: 2.0
+  nutrition-multiplier: 0.5
+  saturation-multiplier: 0.25
+  regeneration-multiplier: 0.25
+  potion-effects:
+    - { effect: "minecraft:weakness", amplifier: 0, show-particles: false, show-icon: true }
+    - { effect: "minecraft:hunger", amplifier: 0, show-particles: false, show-icon: true }

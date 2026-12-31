@@ -11,17 +11,13 @@ import org.yaml.snakeyaml.nodes.ScalarNode;
 import org.yaml.snakeyaml.nodes.SequenceNode;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,35 +27,20 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
- * Brings the files of 1.0-dev.9 to 1.0-dev.12, which said champion, to what is read now. A file its
- * owner never changed is replaced by the current default. In any other, only what is out of date is
- * rewritten in place, so values, order and comments stay. Every file is copied to {@link #BACKUP} first.
+ * Brings the files of 1.0-dev.9 to 1.0-dev.12, which said champion, to what is read now. Only what is
+ * out of date is rewritten in place, so values, order and comments stay, and the file is copied to
+ * {@link #BACKUP} first. Files nobody changed are left to {@link ConfigFolder}.
  */
 final class ScourgeMigration {
 
-    static final String BACKUP = "before-1.0-dev.13";
+    static final String BACKUP = ConfigFolder.BACKUPS + "/before-1.0-dev.13";
     private static final String OLD_FOLDER = "champions";
     private static final List<String> SHARED = List.of(ConfigLoader.SETTINGS, "hardship.yaml", "loot.yaml", "bounties.yaml",
-            ConfigLoader.WEBHOOKS, ConfigLoader.LINK);
+            ConfigFolder.OLD_WEBHOOKS);
     /** The weapons of the shipped Scourges, which no other file may have as well. */
     private static final Map<String, String> SHIPPED_WEAPONS = Map.of("windfall", "barren_gale", "tidebreaker", "drowned_king",
             "stormcaller", "drowned_king", "voidrender", "hollow", "shatterglass", "mirage", "famines_fang", "starved",
             "bow_of_decay", "withered_archer");
-    /** SHA-256 of what earlier versions wrote. */
-    private static final Map<String, Set<String>> OLD_DEFAULTS = Map.ofEntries(
-            Map.entry("bounties.yaml", Set.of("6ed14225c3157da92b3b852d773fb469af4dec87654d70da7daea8051ca624c2", "6d416c3ac527da599aa327d6a1815e50bcbb9aefbaa66ad3562dfb9e55055eee")),
-            Map.entry("scourges/barren_gale.yaml", Set.of("d1951d58054f1d88cee56fc364a4b0e75371a7be259780baf62f27f2fd879a6b", "00bf1fcbe3bf17858c7bad29d8759a47e5ca543a326091b867b2b4838d3533be")),
-            Map.entry("scourges/drowned_king.yaml", Set.of("bdd561c2fa97d3a5574a90bf4f1b9dde7852a4d2b28153cd7a941330b2951af6", "cbe2bf21e3eb583ea073859358cb83fa87556314734fa4a85779b54bc1a2f60c")),
-            Map.entry("scourges/hollow.yaml", Set.of("ff6fed889d4368b995a60d54df4f8c400a4c426d129a87043502bc1e60367d10", "b2dc773622ad52b72a4f7ff45164e9a69e56c188028bbef66bec12a75fd0d8d5")),
-            Map.entry("scourges/mirage.yaml", Set.of("4b2f1dfc99f11b0cd3a27ac95cfbb23db5c3688aab3379dc785dce0261d04d3d", "7af2e75fb21e0c48fb0dc6db8d87323b34aa81830f4abce8c37bf450a4d6968b", "5246a896369e1c0bd5cde4894a9d150ae2d14e8d8b7eef73ac04b496388127b7")),
-            Map.entry("scourges/starved.yaml", Set.of("bcd082ca9ed4c14e06a7d48528cdf3da2091848b3c2ea669b74dd04951d7527f", "50a7719ad44e2ed15eace82045f4ba8f9ae7e06069a6cd5c6cd868789f7b032b", "d3e7212f0b08c377f854efe7454c6d8a0fb99f13cc7558790de5bb1e0b2c3dfa")),
-            Map.entry("scourges/withered_archer.yaml", Set.of("bfb4e1fc7e3161ffe6250b527b0802b69a8703a080ed14150c4fd30e2e532a09", "6732099ccb95d7516779ca85c1a93ff809618bfaa837807f4582abadde5abbfc")),
-            Map.entry("hardship.yaml", Set.of("2f2518c4b3a221b9af2aef0e758d2bee587d6dc0010cf1c0eb329179ef123243")),
-            Map.entry("loot.yaml", Set.of("c1515270fb665aa350467e3d4ae4dc90d9a1fb4ad79939b5ff384c68f9747667")),
-            Map.entry("settings.yaml", Set.of("5d5f934e82a42f574e0c2a8f249b3287be832f8d779d25e69c6c8ccc266adfb9", "a8c4a2266e17024cd53949218e71f7ef34b5fc14bd6c0981e798c7c6558317e6")),
-            Map.entry("webhooks.yaml", Set.of("93ea0821137ac5f58158a24e7a37f21c9124d977c1fc354ae861f0c1e157c6c9")),
-            Map.entry("link.yaml", Set.of("f4bbac5b9f54f8b08a18ff1c5c209a67cf6a10c8f0ded4250c4c9ece8d1ab9a4")));
-
     private final Path dir;
     private final Set<String> weapons = new TreeSet<>();
     private final List<String> changed = new ArrayList<>();
@@ -103,12 +84,16 @@ final class ScourgeMigration {
                     problems.add(OLD_FOLDER + "/" + file + " was left where it is, because " + name + " exists");
                     continue;
                 }
-                backup(from, OLD_FOLDER + "/" + file);
-                if (!shipped(name, Files.readAllBytes(from))) {
+                if (!ConfigFolder.earlier(name, Files.readAllBytes(from))) {
+                    backup(from, OLD_FOLDER + "/" + file);
                     problems.add(name + " exists already and is used. Your " + OLD_FOLDER + "/" + file + " is in " + BACKUP + "/");
                 }
                 Files.delete(from);
             } else if (Files.isRegularFile(from) && file.endsWith(".yaml")) {
+                if (ConfigFolder.earlier(name, Files.readAllBytes(from))) {
+                    Files.move(from, to);
+                    continue;
+                }
                 backup(from, OLD_FOLDER + "/" + file);
                 Path part = dir.resolve(name + ".part");
                 Files.copy(from, part, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
@@ -131,29 +116,21 @@ final class ScourgeMigration {
      */
     private boolean file(Path file, String name, String backup, boolean comments) throws IOException {
         byte[] bytes = Files.readAllBytes(file);
-        byte[] now;
-        if (shipped(name, bytes)) {
-            try (InputStream in = ScourgeMigration.class.getResourceAsStream("/autogen/" + name)) {
-                if (in == null) return false;
-                now = in.readAllBytes();
-            }
-        } else {
-            String text = new String(bytes, StandardCharsets.UTF_8);
-            // Whoever loads it says what is wrong with its encoding.
-            if (!java.util.Arrays.equals(text.getBytes(StandardCharsets.UTF_8), bytes)) return false;
-            String next;
-            try {
-                next = rewrite(name, text, comments);
-                new Yaml().load(next);
-            } catch (YAMLException e) {
-                if (comments) problems.add(name + " could not be updated, because it is not valid YAML. Correct it, and replace champion by scourge in it");
-                return false;
-            }
-            if (next.equals(text)) return false;
-            now = next.getBytes(StandardCharsets.UTF_8);
+        if (ConfigFolder.earlier(name, bytes)) return false;
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        // Whoever loads it says what is wrong with its encoding.
+        if (!java.util.Arrays.equals(text.getBytes(StandardCharsets.UTF_8), bytes)) return false;
+        String next;
+        try {
+            next = rewrite(name, text, comments);
+            new Yaml().load(next);
+        } catch (YAMLException e) {
+            if (comments) problems.add(name + " could not be updated, because it is not valid YAML. Correct it, and replace champion by scourge in it");
+            return false;
         }
+        if (next.equals(text)) return false;
         if (backup != null) backup(file, backup);
-        Files.write(file, now);
+        Files.writeString(file, next);
         changed.add(name);
         return true;
     }
@@ -163,17 +140,6 @@ final class ScourgeMigration {
         for (int i = 2; Files.exists(to); i++) to = dir.resolve(BACKUP).resolve(name + "." + i);
         Files.createDirectories(to.getParent());
         Files.copy(file, to, StandardCopyOption.COPY_ATTRIBUTES);
-    }
-
-    private static boolean shipped(String name, byte[] bytes) {
-        Set<String> known = OLD_DEFAULTS.get(name);
-        if (known == null) return false;
-        String text = new String(bytes, StandardCharsets.UTF_8).replace("\r\n", "\n");
-        try {
-            return known.contains(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     // --- the text of a file --------------------------------------------------------------------------
@@ -200,7 +166,7 @@ final class ScourgeMigration {
                     }
                 }
             }
-            case ConfigLoader.WEBHOOKS -> {
+            case ConfigFolder.OLD_WEBHOOKS -> {
                 if (value(root, "endpoints") instanceof SequenceNode endpoints) {
                     for (Node endpoint : endpoints.getValue()) {
                         if (!(value(endpoint, "events") instanceof SequenceNode events)) continue;

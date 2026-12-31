@@ -6,6 +6,9 @@
 #   loot.yaml         what kills are worth, and golden apples in Plenty
 #   bounties.yaml     goals for players
 #
+# Get those that are not in this folder with /faf config edit <file>. A new file in scourges/ is a
+# Scourge of your own.
+#
 # Chances are percentages (6%), durations have units (90s, 20m, 1h 30m). /faf reload applies changes.
 
 # false: none of it: no Blighted Creatures, Scourges, Illusioners, surges or endless night.

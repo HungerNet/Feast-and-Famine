@@ -68,7 +68,7 @@ def configure(cfg: Path):
     (cfg / "scourges" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
     # As 1.0-dev.12 had it. The mod brings it up to date when it starts, and everything below needs that.
     (cfg / "scourges").rename(cfg / "champions")
-    for f in [cfg / n for n in ("settings.yaml", "hardship.yaml", "loot.yaml", "bounties.yaml", "webhooks.yaml")] + sorted((cfg / "champions").iterdir()):
+    for f in [cfg / n for n in ("settings.yaml", "hardship.yaml", "loot.yaml", "bounties.yaml")] + sorted((cfg / "champions").iterdir()):
         old = f.read_text(encoding="utf-8").replace("faf_scourge_", "faf_champion_").replace("{scourge}", "{champion}").replace("scourge-loot:", "champion-loot:")
         old = re.sub(r"(?m)^( *)scourge:", r"\1champion:", re.sub(r"kill_(different_)?scourges", r"kill_\1champions", old))
         f.write_text(old, encoding="utf-8")
@@ -288,8 +288,9 @@ def main():
     shutil.copytree(a.config, cfg)
     configure(cfg)
     port, webhooks = receiver(work / "webhooks.jsonl")
-    edit(cfg / "webhooks.yaml", (r"^(\s*)enabled: false", r"\1enabled: true"), (r"http://127\.0\.0\.1:8000/webhook", f"http://127.0.0.1:{port}/webhook"),
-         ("CHANGE_ME", "test"))
+    # A file of its own up to 1.0-dev.14; it becomes a part of settings.yaml.
+    (cfg / "webhooks.yaml").write_text("# Webhooks\n\nenabled: true\nserver-id: smp\nendpoints:\n"
+                                       f'  - url: "http://127.0.0.1:{port}/webhook"\n    token: "test"\n    events: []\n', encoding="utf-8")
     vanilla = work / "vanilla" / "server.jar"
     vanilla.parent.mkdir()
     download(vanillaJarUrl(a.minecraft), vanilla)

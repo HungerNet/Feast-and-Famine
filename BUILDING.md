@@ -4,7 +4,7 @@
 
 ```
 common/                          loader-independent core (Java 21) + JUnit tests
-  config/      ConfigLoader (the config folder), FafConfig, Balancing (balancing.yaml),
+  config/      ConfigLoader (the config folder), ConfigFolder (its layout, defaults and migrations), FafConfig, Balancing (balancing.yaml),
                StateDefinition (states/<state>.yaml), Tier, Timing, Settings, WebhookSettings,
                Units (durations, chances), YamlNode
   engine/      WorldEngine (ticks, evaluations, tiers, pending changes, warnings, reload),
@@ -13,7 +13,7 @@ common/                          loader-independent core (Java 21) + JUnit tests
   persistence/ PersistedState, StateStore, AtomicJsonFile (atomic write + .bak)
   player/      PlayerSettings (players.json): per-player /faf settings
   webhook/     WebhookPayloads (schema 3), WebhookPublisher (async, one queue per URL, retries)
-  link/        LinkSnapshot (what the website gets), LinkPublisher (sends it), LinkToken
+  share/       WorldSnapshot (what other mods can read), SnapshotFeed (when it changed)
   command/     FafCommandHandler: /faf output as FafMessage lines
   display/     DisplayText (placeholders, & colours), MessagePicker (random, no repeats),
                WorldDisplay (who sees which message and boss bar), Announcement, BossbarView
@@ -31,8 +31,7 @@ fabric/mc1_21_1|mc1_21_11|mc26|mc26_4/
 fabric/fabric.mod.json           the root Fabric mod: no code, nests the runtimes
 fabric/variant.gradle            what the runtimes' build scripts share
 paper/                           Paper / Purpur / Folia plugin; scheduler/ hides Folia's threads
-autogen/FeastAndFamine/          the shipped config folder: bundled into the jar, copied file
-                                 by file only when missing
+autogen/FeastAndFamine/          every default, bundled into the jar. ConfigFolder.MAIN goes into a new folder
 ci/                              boot_test.py and hardship_test.py (real servers) and their helpers
 .github/workflows/               build-and-test.yml: tests, one build, boot tests, release
 ```
@@ -118,6 +117,9 @@ that player's region.
 * the whole runtime on a fake server: who is sent which message, boss bar, effects, food multipliers;
 * webhook payloads, the auth header, retries and an endpoint that hangs, against a local HTTP server.
 
+When a default in `autogen/FeastAndFamine/` changes, add the SHA-256 of the version that was released to
+`common/src/main/resources/earlier-defaults.txt`. That's how an update knows a file its owner never changed.
+
 To send one real state, tier and warning webhook to any receiver:
 
 ```bash
@@ -143,10 +145,6 @@ on Fabric a small test-only helper mod) and boots it twice. On the real console 
 * an invalid `settings.yaml` is refused by `/faf reload`, and a valid reload applies new timing
   (`balancing.yaml` with 1s evaluations);
 * evaluations happen on real server ticks, and `state.json` stores no future outcome;
-* with `--receiver-python`, HungerNet Bot's real webhook app receives the state, tier and
-  warning webhooks, builds the embeds (the warning does not reveal the destination) and stores
-  the world. This uses `ci/bot_receiver.py`, which turns on the bot's tier and warning posts
-  (off by default) and needs the bot installed in that Python;
 * a restart resumes the exact saved state, its memory (evaluations held) and its age (and so the
   tier);
 * **with a real player online** (`ci/test_client.py`, a minimal client that takes the packet ids from
@@ -172,8 +170,7 @@ python ci/boot_test.py --loader paper --minecraft 26.4.1 --jar build/libs/FeastA
 python ci/boot_test.py --loader fabric --minecraft 26.4.1 --functional \
     --jar build/libs/FeastAndFamine-<version>.jar \
     --helper ci/boottest-mod/faf-boottest.jar --java /path/to/jdk25/bin/java \
-    --workdir boot-server --config autogen/FeastAndFamine \
-    [--receiver-python ../HungerBot/Bot/.venv/bin/python --receiver ci/bot_receiver.py]
+    --workdir boot-server --config autogen/FeastAndFamine
 ```
 
 For 1.21.x, use a JDK 21. On Fabric, also pass `--fooddata net.minecraft.class_1702` and omit
@@ -186,8 +183,7 @@ that is only a file, and a restart while a Scourge is there. Folia lacks `/data`
 checked there. Not covered by any test: anvils, and how the fights feel.
 
 Both tests accept the Minecraft EULA in their throwaway server folders. They run offline-mode,
-bound to 127.0.0.1, on ports 25599 and 25598 (`--port` changes it). The receiver uses port 18765 and exits after its three
-embeds, so later deliveries in the same run fail by design.
+bound to 127.0.0.1, on ports 25599 and 25598 (`--port` changes it).
 
 ## Versioning
 

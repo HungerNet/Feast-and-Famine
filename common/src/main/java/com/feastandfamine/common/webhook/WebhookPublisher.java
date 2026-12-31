@@ -1,5 +1,6 @@
 package com.feastandfamine.common.webhook;
 
+import com.feastandfamine.api.FeastAndFamineApi;
 import com.feastandfamine.common.Logger;
 import com.feastandfamine.common.config.MessageVariant;
 import com.feastandfamine.common.config.WebhookSettings;
@@ -32,11 +33,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * Sends HungerCore-compatible webhooks: {@code POST <url>} with a JSON body
  * {@code {"event": ..., ...}} and the header {@code x-webhook-token: <token>}, exactly what
  * {@code hungercore.webhook.WebhookClient} sends and {@code hungercore.webhook.WebhookServer}
- * (used by HungerNet Bot) authenticates.
+ * authenticates.
  *
  * <p>Events: {@code faf_state_changed}, {@code faf_tier_changed} (Balance and Plenty aging; at
  * most two per visit), {@code faf_transition_warning}, {@code faf_surge_started}, {@code faf_surge_ended},
- * {@code faf_champion_warning}, {@code faf_champion_appeared}, {@code faf_champion_defeated},
+ * {@code faf_scourge_warning}, {@code faf_scourge_appeared}, {@code faf_scourge_defeated},
  * {@code faf_bounty_completed} and {@code faf_webhook_test}.
  *
  * <p>Bodies are built on the server thread. Every URL has its own queue and daemon thread, with
@@ -95,48 +96,54 @@ public final class WebhookPublisher implements EngineListener {
     @Override
     public void onStateEntered(StateChange change) {
         WebhookSettings s = settings;
-        if (!s.enabled()) return;
+        if (!wanted(s)) return;
         publish(WebhookPayloads.STATE_CHANGED, WebhookPayloads.stateChanged(engine, change, s.serverId(), info));
     }
 
     @Override
     public void onTierChanged(TierChange change) {
         WebhookSettings s = settings;
-        if (!s.enabled()) return;
+        if (!wanted(s)) return;
         publish(WebhookPayloads.TIER_CHANGED, WebhookPayloads.tierChanged(engine, change, s.serverId(), info));
     }
 
     @Override
     public void onTransitionWarning(TransitionWarning warning) {
         WebhookSettings s = settings;
-        if (!s.enabled()) return;
+        if (!wanted(s)) return;
         publish(WebhookPayloads.TRANSITION_WARNING, WebhookPayloads.transitionWarning(engine, warning, s.serverId(), info));
     }
 
     /**
-     * Sends one of the hardship events ({@code faf_surge_*}, {@code faf_champion_*}, {@code faf_bounty_completed}).
+     * Sends one of the hardship events ({@code faf_surge_*}, {@code faf_scourge_*}, {@code faf_bounty_completed}).
      *
      * @param values placeholders of {@code message} in addition to the usual ones
      * @param fields adds what is special about this event
      */
     public void hardship(String event, MessageVariant message, Map<String, String> values, Consumer<JsonObject> fields) {
         WebhookSettings s = settings;
-        if (!s.enabled()) return;
+        if (!wanted(s)) return;
         publish(event, WebhookPayloads.hardship(engine, event, message, values, fields, s.serverId(), info));
     }
 
-    /** Sends {@code faf_webhook_test}. Returns the number of endpoints it was queued for. */
+    /** Whether anybody wants events: an endpoint, or another mod ({@link FeastAndFamineApi}). */
+    private static boolean wanted(WebhookSettings s) {
+        return s.enabled() || FeastAndFamineApi.heard();
+    }
+
+    /** Sends {@code faf_webhook_test}. Returns the number of endpoints and mods that get it. */
     public int sendTest(String actor) {
         WebhookSettings s = settings;
-        if (!s.enabled()) return 0;
+        if (!wanted(s)) return 0;
         return publish(WebhookPayloads.WEBHOOK_TEST, WebhookPayloads.webhookTest(engine, actor, s.serverId(), info));
     }
 
-    /** Queues {@code body} for every endpoint that accepts {@code event}; returns how many. */
+    /** Tells other mods, and queues {@code body} for every endpoint that accepts {@code event}; returns how many get it. */
     public int publish(String event, JsonObject body) {
         WebhookSettings s = settings;
         String json = GSON.toJson(body);
-        int queued = 0;
+        int queued = FeastAndFamineApi.event(json, e -> logger.warn("Another mod failed on " + event + ": " + e));
+        if (!s.enabled()) return queued;
         for (WebhookSettings.Endpoint endpoint : s.endpoints()) {
             if (!endpoint.accepts(event)) continue;
             queued++;

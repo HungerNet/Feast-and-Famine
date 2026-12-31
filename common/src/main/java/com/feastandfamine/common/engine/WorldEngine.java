@@ -68,7 +68,7 @@ public final class WorldEngine {
     private final StateStore store;
     private final Logger logger;
     private final Clock clock;
-    /** Also read by the link's thread, which goes on while the server is paused. */
+    /** Also read by other mods' threads, which go on while the server is paused. */
     private volatile Instant lastTick;
     private final RandomGenerator random;
     private final MessagePicker picker;

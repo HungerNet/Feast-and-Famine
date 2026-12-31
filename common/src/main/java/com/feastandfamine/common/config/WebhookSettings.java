@@ -3,7 +3,7 @@ package com.feastandfamine.common.config;
 import java.util.List;
 import java.util.Set;
 
-/** {@code webhooks.yaml}: HungerCore-compatible event delivery. */
+/** {@code webhooks} in {@code settings.yaml}: HungerCore-compatible event delivery. */
 public record WebhookSettings(boolean enabled, String serverId, int timeoutSeconds, int maxAttempts,
                               int retryDelaySeconds, List<Endpoint> endpoints) {
 

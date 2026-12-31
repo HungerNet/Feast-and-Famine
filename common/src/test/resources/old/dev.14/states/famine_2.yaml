@@ -1,0 +1,44 @@
+# Famine II: what this state is like. (How often it changes, and how it splits between recovery
+# and getting worse, is in balancing.yaml.) Every key and the message format are explained in
+# states/balance.yaml.
+#
+# Famines have no tiers: their progression is their severity. Famine II can still recover.
+# These messages describe hardship and stubborn hope, not how it ends.
+
+name: "Famine II"
+color: "&6"
+
+arrival:
+  - chat: "{prefix}&6Granaries run dry. The famine deepens to {state}&6."
+    title: "{state}"
+    subtitle: "&7Food nourishes less"
+    sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.6 }
+  - chat: "{prefix}&6Bread is scarce and every crumb is shared. The famine deepens to {state}&6."
+    title: "{state}"
+    subtitle: "&7Food nourishes less"
+    sound: { id: "minecraft:block.bell.use", volume: 1.0, pitch: 0.6 }
+
+join:
+  - "{prefix}&7The world has suffered {state}&7 for {age}. Hardship is everywhere; so is stubborn hope."
+  - "{prefix}&7{state}&7 has lasted {age}. Seed grain is guarded like gold, in case the land gives it a chance."
+
+warning:
+  messages:
+    - { chat: "{prefix}&eThunder rolls in the distance. The famine is about to turn.", actionbar: "&eThe famine is about to turn" }
+    - { chat: "{prefix}&eThe land holds its breath. Change is close.", actionbar: "&eChange is close" }
+  sound: { id: "minecraft:block.bell.resonate", volume: 0.8, pitch: 0.8 }
+  toward: {}
+
+bossbar:
+  text: "{state}"
+  pending: "{state} &8· &eThe famine is turning"
+  color: yellow
+  overlay: notched_10
+
+effects:
+  exhaustion-multiplier: 1.4
+  hunger-drain-per-minute: 1.0
+  nutrition-multiplier: 0.8
+  saturation-multiplier: 0.6
+  regeneration-multiplier: 0.75
+  potion-effects: []

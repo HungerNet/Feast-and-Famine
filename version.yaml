@@ -1,6 +1,9 @@
 run: true
-version: 1.0-dev.14
+version: 1.0-dev.15
 description: |
-  The website says when the world is paused.
-  - An empty server is paused, and so is the world. A linked website now shows that instead of an age that does not move
-  - A state set from the console of a paused server shows on the website at once
+  A small configuration folder, and no setup for websites and bots.
+  - The folder has four files: `settings.yaml`, `balancing.yaml`, `hardship.yaml` and `loot.yaml`. `/faf config edit <file>` adds any other when you want to change it
+  - Files you never changed follow the defaults of new versions. Files you changed are never touched
+  - Webhooks are set in `settings.yaml`
+  - `/faf link` is gone. Other mods on the server can read the world and hear its events instead
+  - Your files are moved and updated at the next start, with a copy in `storage/backups/`

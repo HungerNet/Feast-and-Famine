@@ -5,7 +5,7 @@ Modelled on HungerBridge's ci/boot_test.py. Loaders: Fabric, Paper, Purpur and F
 Boot 1: fresh start in Balance, tier_1; on Fabric, mixins applied (FoodData is force-loaded by a
 helper mod); a command block has operator level 2, not the console's; /reload keeps /faf; the /faf command set (state query/set with tiers, next query/set/roll/clear, settings,
 info, debug, reload); honest transition warnings (warning first, change after the delay);
-webhooks delivered to HungerNet Bot's real webhook app (optional); gameplay hooks (26.x); a bad
+gameplay hooks (26.x); a bad
 reload is refused; live evaluations on real ticks.
 
 Boot 2: the restart resumes the exact persisted state, its memory (evaluations held) and its age
@@ -17,12 +17,11 @@ effects, /faf settings, tab completion, and what eating and healing do in a fami
 
     python ci/boot_test.py --loader fabric --minecraft 26.4.1 --functional --jar <faf jar> \\
         --helper ci/boottest-mod/faf-boottest.jar --java <jdk25>/bin/java --workdir boot-server \\
-        --config autogen/FeastAndFamine \\
-        [--receiver-python <python with HungerNet Bot installed> --receiver ci/bot_receiver.py]
+        --config autogen/FeastAndFamine
 
 For 1.21.x: a JDK 21. On Fabric also --fooddata net.minecraft.class_1702 and no --functional (obfuscated
 at runtime, so only mixin application is checked). See BUILDING.md. Exit code 0 = pass.
-Standard library only (the optional receiver runs in its own Python).
+Standard library only.
 """
 from __future__ import annotations
 
@@ -179,19 +178,16 @@ def commandBlock(server, command):
 
 
 def prepare(cfg: Path, template: Path, receiver_port: int):
-    """Copies the shipped folder and points its webhook at the local receiver; a short warning delay."""
+    """Copies the shipped folder and points its webhook at a local port; a short warning delay."""
     shutil.copytree(template, cfg)
-    webhooks = cfg / "webhooks.yaml"
-    text = webhooks.read_text(encoding="utf-8")
-    on = text.replace("enabled: false", "enabled: true", 1) \
+    settings = cfg / "settings.yaml"
+    text = settings.read_text(encoding="utf-8")
+    on = text.replace("webhooks:\n  enabled: false", "webhooks:\n  enabled: true", 1) \
         .replace('"http://127.0.0.1:8000/webhook"', f'"http://127.0.0.1:{receiver_port}/webhook"', 1) \
         .replace('token: "CHANGE_ME"', 'token: "cross-secret"', 1)
-    check(on != text and "enabled: true" in on, "webhooks.yaml prepared with the local receiver")
-    webhooks.write_text(on, encoding="utf-8")
-    settings = cfg / "settings.yaml"
-    s = settings.read_text(encoding="utf-8")
-    quick = re.sub(r"(?m)^  delay: .*$", "  delay: 3s", s, count=1)
-    check(quick != s, "settings.yaml prepared with a 3s transition warning")
+    check("webhooks:\n  enabled: true" in on and "cross-secret" in on, "settings.yaml prepared with webhooks on")
+    quick = re.sub(r"(?m)^  delay: .*$", "  delay: 3s", on, count=1)
+    check(quick != on, "settings.yaml prepared with a 3s transition warning")
     settings.write_text(quick, encoding="utf-8")
 
 
@@ -222,6 +218,7 @@ effects:
 def playerChecks(server, cfg: Path, port: int, spec: dict):
     """A real player: messages, boss bar, potion effects, /faf settings, eating and healing."""
     (cfg / "settings.yaml").write_text(PLAYER_SETTINGS, encoding="utf-8")
+    (cfg / "states").mkdir(exist_ok=True)
     (cfg / "states" / "famine_3.yaml").write_text(PLAYER_FAMINE, encoding="utf-8")
     server.run("faf reload", r"Configuration reloaded")
     server.run("faf state set blight", r"World state: .* -> Blight|Blight")
@@ -348,12 +345,10 @@ def main():
     p.add_argument("--java", required=True)
     p.add_argument("--workdir", type=Path, required=True)
     p.add_argument("--config", type=Path, default=Path("autogen/FeastAndFamine"), help="the shipped config folder")
-    p.add_argument("--receiver-python")
-    p.add_argument("--receiver", type=Path)
     p.add_argument("--fooddata", default="net.minecraft.world.food.FoodData")
     p.add_argument("--functional", action="store_true", help="FoodData has Mojang names at runtime (Fabric 26.x)")
     p.add_argument("--port", type=int, default=25599)
-    p.add_argument("--receiver-port", type=int, default=18765, help="where the webhooks go (give each parallel run its own)")
+    p.add_argument("--receiver-port", type=int, default=18765, help="where webhooks go; nobody listens there")
     a = p.parse_args()
 
     work = a.workdir.resolve()
@@ -378,12 +373,6 @@ def main():
     cfg = work / ("config" if fabric else "plugins") / "FeastAndFamine"
     cfg.parent.mkdir(parents=True, exist_ok=True)
     prepare(cfg, a.config, a.receiver_port)
-
-    receiver = None
-    if a.receiver_python:
-        receiver = subprocess.Popen([a.receiver_python, str(a.receiver), str(a.receiver_port)], stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-        print("receiver:", receiver.stdout.readline().strip(), flush=True)
 
     props = [] if not fabric else [f"-Dfaf.boottest.fooddata={a.fooddata}"] + (["-Dfaf.boottest.functional=true"] if a.functional else [])
 
@@ -501,6 +490,12 @@ def main():
         line, _ = s.run("faf debug webhook", r"(?i)webhook", 20)
         check(True, "`/faf debug webhook`: " + tail(line))
 
+        # The test copied every file; those it did not change are not needed and leave the folder.
+        there = sorted(p.name for p in cfg.iterdir())
+        check(there == ["balancing.yaml", "hardship.yaml", "loot.yaml", "settings.yaml", "storage"], f"the folder has four files and storage/: {there}")
+        s.run("faf config edit states/blight", r"states/blight\.yaml is in the folder now")
+        check((cfg / "states" / "blight.yaml").is_file(), "`/faf config edit` puts a file there")
+
         # A bad reload keeps the previous configuration.
         settings = cfg / "settings.yaml"
         good = settings.read_text(encoding="utf-8")
@@ -539,24 +534,6 @@ def main():
           f"evaluations happened on real ticks ({evaluated} in ~15 s at 1 s, with {changes} changes of 3 s each)")
     check(not any(k in saved for k in ("seed", "rng_seed", "next_state")), "no future outcome is stored")
 
-    if receiver:
-        try:
-            out, _ = receiver.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
-            receiver.kill()
-            out, _ = receiver.communicate()
-        print("   receiver:\n      " + "\n      ".join(out.strip().splitlines()), flush=True)
-        embeds = [l for l in out.splitlines() if l.startswith("EMBED ")]
-        check("DONE" in out and "TIMEOUT" not in out, "HungerNet Bot received state, tier and warning webhooks")
-        check(any(l.startswith("EMBED state") and "Plenty" in l for l in embeds),
-              "HungerNet Bot built the state embed from the in-game webhook")
-        check(any(l.startswith("EMBED tier") and "Waning" in l for l in embeds),
-              "HungerNet Bot built the tier embed (`/faf state set plenty tier_2`)")
-        warning = out[out.find("EMBED warning"):].split("\nEMBED ")[0] if "EMBED warning" in out else ""
-        check(warning and "Famine" not in warning, "the warning embed does not reveal where the world is heading")
-        check(any(l.startswith("WORLD {") for l in out.splitlines()),
-              "HungerNet Bot stored the reported world")
-
     # ---------------- boot 2 ----------------
     s = Server(work, a.java, props)
     try:
@@ -577,7 +554,7 @@ def main():
     check(s.process.returncode == 0, f"server 2 stopped cleanly (exit {s.process.returncode})")
     errors = [l for l in (work / "console.log").read_text(encoding="utf-8").splitlines()
               if re.search(r"FeastAndFamine|feastandfamine", l) and re.search(r"ERROR|Exception", l)
-              and "Webhook " not in l   # the one-shot receiver has exited; later deliveries fail by design
+              and "Webhook " not in l   # nobody receives them
               and "Reload failed" not in l and "  settings.yaml" not in l]
     check(not errors, f"no Feast and Famine errors in the console {errors[:3]}")
     print(f"\n{'ALL PASSED' if not FAILURES else str(len(FAILURES)) + ' FAILED'} ({a.loader} {a.minecraft})", flush=True)

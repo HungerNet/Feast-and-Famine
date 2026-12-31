@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0-dev.15: Four files
+
+### Changed
+* **The configuration folder has only the files most servers change**: `settings.yaml`, `balancing.yaml`, `hardship.yaml` and
+  `loot.yaml`. States, Scourges, Blighted Creatures and bounties keep their defaults until you ask for a file:
+  `/faf config` lists them, and `/faf config edit states/blight` puts one into the folder. All defaults can be read in
+  `storage/defaults/`.
+* **Files you never changed get the defaults of each new version**, and the console says which. Files you changed keep your
+  values.
+* **Webhooks are set in `settings.yaml`**, under `webhooks:`.
+
+### Added
+* **Other mods on the same server can read the world and hear its events**, without webhooks. See "For other mods" in the
+  README.
+
+### Removed
+* `/faf link`, `link.yaml` and the token. The mod no longer sends anything to a website; another mod on the server can.
+
+### Fixed
+* `/faf` names the right permission for Scourges in the plugin's own list: `feastandfamine.scourge`.
+
+### Upgrading
+* **Your files are updated at the next start.** `webhooks.yaml` moves into `settings.yaml`. Files you never changed leave the
+  folder or get the new defaults, and `link.yaml` and the token go. Everything that is replaced and had changes of yours is
+  kept in `storage/backups/before-1.0-dev.15/`.
+
 ## 1.0-dev.14: The website says when the world is paused
 
 ### Added

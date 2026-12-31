@@ -1,11 +1,15 @@
 # Feast & Famine: settings.
 #
 # The configuration is a folder:
-#   settings.yaml        this file: how the mod runs
-#   balancing.yaml       how the world moves between states (durations, how often Blight comes)
-#   states/<state>.yaml  what each state is like: name, effects, boss bar, messages, tiers
-#   webhooks.yaml        Discord / HungerNet Bot notifications
-#   link.yaml            the optional link to a website
+#   settings.yaml    this file: how the mod runs
+#   balancing.yaml   how the world moves between states (durations, how often Blight comes)
+#   hardship.yaml    how dangerous each state is, Scourges and surges
+#   loot.yaml        what kills are worth
+#   storage/         kept by the mod: defaults/ to read, backups/ of what updates replaced
+#
+# Everything else has its default until you ask for the file: /faf config lists what there is
+# (states, Scourges, Blighted Creatures, bounties), and /faf config edit <file> puts it here. To go
+# back to the default, delete the file and run /faf reload. Files you never change follow new defaults.
 #
 # Edit any file and run /faf reload. A reload is all or nothing: if any file has a problem,
 # nothing changes and every problem is listed (with its file and key).
@@ -80,3 +84,35 @@ player-defaults:
   join-messages: true
   actionbar: true
   bossbar: true
+
+# --- Webhooks ---
+#
+# Tells programs of your own what happens in the world: a POST with JSON {"event": ..., ...} and the
+# header x-webhook-token. Webhooks share the players' uncertainty: they never include chances, timers
+# or where a pending change leads.
+#
+# Events:
+#   faf_state_changed       the world entered a new state
+#   faf_tier_changed        Balance or Plenty grew older (tier_1 -> tier_2 -> tier_3)
+#   faf_transition_warning  a change has been decided and comes soon
+#   faf_scourge_warning     the Scourge of a Blight comes soon
+#   faf_scourge_appeared    it is at the world spawn
+#   faf_scourge_defeated    by whom, and whether it left its weapon
+#   faf_surge_started, faf_surge_ended
+#   faf_bounty_completed    a player completed a bounty
+#   faf_webhook_test        sent by /faf debug webhook
+webhooks:
+  enabled: false
+
+  # Identifies this server to receivers: sent as "faf_id".
+  server-id: "smp"
+
+  timeout-seconds: 5
+  max-attempts: 3
+  retry-delay-seconds: 2
+
+  endpoints:
+    - url: "http://127.0.0.1:8000/webhook"
+      token: "CHANGE_ME"
+      # Event names to send to this endpoint; empty = all.
+      events: []

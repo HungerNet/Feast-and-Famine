@@ -105,6 +105,11 @@ final class TestWorld {
         return this;
     }
 
+    /** The quick settings with {@code more} and this section of webhooks. */
+    TestWorld webhooks(String more, String yaml) throws IOException {
+        return write(ConfigLoader.SETTINGS, QUICK_SETTINGS + more + "webhooks:\n" + yaml.indent(2));
+    }
+
     /** The quick Balance and settings; Balance never changes on its own. */
     TestWorld quick() throws IOException {
         return write(ConfigLoader.SETTINGS, QUICK_SETTINGS)

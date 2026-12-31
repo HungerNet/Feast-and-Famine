@@ -30,11 +30,12 @@ public final class SendTestWebhook {
         Path root = Files.createTempDirectory("faf-webhook");
         Path config = root.resolve("config");
         Files.createDirectories(config);
-        Files.writeString(config.resolve("webhooks.yaml"), """
-                enabled: true
-                server-id: "%s"
-                max-attempts: 1
-                endpoints:
+        Files.writeString(config.resolve("settings.yaml"), """
+                webhooks:
+                  enabled: true
+                  server-id: "%s"
+                  max-attempts: 1
+                  endpoints:
                   - { url: "%s", token: "%s" }
                 """.formatted(id, url, token));
         Logger log = (level, message) -> System.out.println(level + " " + message);
