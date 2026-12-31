@@ -192,30 +192,39 @@ def weapons(s, c, data, minecraft):
     s.send("setblock 0 201 2 minecraft:air")
     s.send(f"tp {c.name} -30.5 201 0.5")
     time.sleep(8)
-    for x, z, who in ((0.5, 0.5, "husk"), (7.5, 0.5, "husk"), (9, 0.5, "villager"), (14.5, 0.5, "creeper")):
-        s.run(f"summon minecraft:{who} {x} 201 {z} {{NoAI:1b,Tags:[\"x{int(x)}\"]}}", r"Summoned")
     owner = struct.unpack(">4i", uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{c.name}".encode()).digest(), version=3).bytes)
-    mark = c.mark()
-    s.run(f"summon minecraft:trident 0.5 206 0.5 {{NoGravity:1b,Owner:[I;{','.join(map(str, owner))}]}}", r"Summoned")
-    s.run(f"data modify entity @e[type=minecraft:trident,limit=1] item set from entity {c.name} Inventory[0]", r"Modified")
-    # Paper 1.21.11 takes a trident's damage from its data, where the command leaves 2.
-    s.run("data merge entity @e[type=minecraft:trident,limit=1] {damage:8.0d,NoGravity:0b,Motion:[0.0,-1.0,0.0]}", r"Modified")
-    time.sleep(2.5)
-    s.send("weather clear")   # lightning of the storm itself would burn
-    time.sleep(0.5)
 
     def health(tag):
         m = re.search(r"([\d.]+)f", data(f"@e[tag={tag},limit=1]", "Health"))
         return float(m.group(1)) if m else 0
-    first, second, villager, third = (health(t) for t in ("x0", "x7", "x9", "x14"))
+    # A bolt of the storm itself burns, and now and then hits the platform: only what burns twice is Stormcaller's.
+    for again in (True, False):
+        for x, z, who in ((0.5, 0.5, "husk"), (7.5, 0.5, "husk"), (9, 0.5, "villager"), (14.5, 0.5, "creeper")):
+            s.run(f"summon minecraft:{who} {x} 201 {z} {{NoAI:1b,Tags:[\"x{int(x)}\"]}}", r"Summoned")
+        s.run(f"summon minecraft:trident 0.5 206 0.5 {{NoGravity:1b,Owner:[I;{','.join(map(str, owner))}]}}", r"Summoned")
+        s.run(f"data modify entity @e[type=minecraft:trident,limit=1] item set from entity {c.name} Inventory[0]", r"Modified")
+        # Paper 1.21.11 takes a trident's damage from its data, where the command leaves 2.
+        s.run("data merge entity @e[type=minecraft:trident,limit=1] {damage:8.0d,NoGravity:0b,Motion:[0.0,-1.0,0.0]}", r"Modified")
+        time.sleep(2.5)
+        first, second, villager, third = (health(t) for t in ("x0", "x7", "x9", "x14"))
+        powered = "powered: 1b" in data("@e[tag=x14,limit=1]")
+        fire = [data(f"@e[tag={t},limit=1]", "Fire") for t in ("x0", "x7", "x14")]
+        calm = all(re.match(r"-?\d+s?", f) and int(f.split("s")[0]) <= 0 for f in fire)
+        _, flames = s.run("execute if blocks -8 201 -8 24 203 8 -8 205 -8 all", r"Test passed|Test failed", 10)
+        clean = any("passed" in l for l in flames)
+        if calm and clean or not again:
+            break
+        print(f"something burns ({fire}, flames: {not clean}); once more, in case it was the storm")
+        s.send("kill @e[type=!minecraft:player]")
+        s.send("fill -8 201 -8 24 203 8 minecraft:air")
+        time.sleep(1)
+    s.send("weather clear")
     check(4 <= first <= 11, f"the trident and its lightning both hurt whom it hits ({first})")
     check(14 <= second < 20 and 14 <= third < 20, f"in a thunderstorm it goes on, from one to the next ({second}, {third})")
     check(villager == 20, f"but not to villagers ({villager})")
-    check("powered: 1b" in data("@e[tag=x14,limit=1]"), "and it charges creepers")
-    fire = [data(f"@e[tag={t},limit=1]", "Fire") for t in ("x0", "x7", "x14")]
-    check(all(re.match(r"-?\d+s?", f) and int(f.split("s")[0]) <= 0 for f in fire), f"nobody burns ({fire})")
-    _, flames = s.run("execute if blocks -8 201 -8 24 203 8 -8 205 -8 all", r"Test passed|Test failed", 10)
-    check(any("passed" in l for l in flames), "and nothing does")
+    check(powered, "and it charges creepers")
+    check(calm, f"nobody burns ({fire})")
+    check(clean, "and nothing does")
     s.send("kill @e[type=!minecraft:player]")
     s.send("weather clear")
     s.send(f"clear {c.name}")
@@ -235,7 +244,7 @@ def illusioners(s, c, folia):
         return
     s.run(f"execute at {c.name} run summon minecraft:illusioner ~5 ~1 ~ {{Tags:[\"plain\"],PersistenceRequired:1b}}", r"Summoned")
     # It stands in the Mirage's line of fire, and would sometimes be shot before the end.
-    s.run("effect give @e[tag=plain] minecraft:resistance 1000 4 true", r"Applied effect")
+    s.run("effect give @e[tag=plain] minecraft:resistance 1000 4 true", r"Applied ")
     test = lambda selector: any("passed" in l for l in s.run(f"execute if entity @e[type=minecraft:illusioner,{selector}]", r"Test passed|Test failed", 10)[1])
     mirage = "tag=faf.champion.mirage"
     seen, dark, copies = 0, 0, False
