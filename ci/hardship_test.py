@@ -539,7 +539,8 @@ def main():
             c.useItem()
             time.sleep(2.5)
             after = int(re.search(r"(\d+)", data(c.name, "foodLevel")).group(1))
-            check(before <= 14 and before + 5 <= after <= before + 6, f"Grave Bread feeds as in Balance ({before} -> {after})")
+            # 5 points, and 3 at most if the Blight halved it. One can be lost to hunger before the last bite.
+            check(before <= 14 and before + 4 <= after <= before + 6, f"Grave Bread feeds as in Balance ({before} -> {after})")
             check(c.waitFor("set_action_bar_text", b"hunger lets go", 5, mark) is not None, "and gives relief")
 
         # --- one file back to its default
