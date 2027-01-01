@@ -12,6 +12,10 @@ health: 250
 damage: 5
 ranged-damage: 6
 speed: 1.1
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
 equipment: { mainhand: "minecraft:bow" }
 
 phases:
@@ -40,8 +44,10 @@ weapons:
       - "&7Taken from The Mirage. Probably."
       - "&8One of these arrows is real. So are the others."
     enchantments: { multishot: 3, piercing: 4, unbreaking: 5 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
     locked: true
     merge: { multishot: 10 }
+    reach: 0                       # extra attack reach in blocks
 
 bossbar: { range: 96 }
 arrival:

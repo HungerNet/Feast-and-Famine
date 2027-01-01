@@ -25,6 +25,7 @@ rare-drops:
 #
 #   count: 3 or 2-5 · enchant-with-levels: 15-25 (like an enchanting table) · worn: true (used gear)
 #   enchantments: { sharpness: 5 } · name · lore
+#   reach: 1 (extra attack reach in blocks when held, up to 16)
 bonus-drops:
   enabled: true
   chance: { famine_1: 0.4%, famine_2: 0.8%, famine_3: 1.5%, blight: 3% }

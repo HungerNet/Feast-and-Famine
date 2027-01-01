@@ -8,13 +8,19 @@ weight: 1
 health: 100
 damage: 8
 ranged-damage: 9
+speed: 1                       # multiplier
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
 equipment:
   mainhand: "minecraft:trident"
   head: "minecraft:golden_helmet"
 
 abilities:
-  pull: { cooldown: 14s, warning: 0.75s, duration: 2s, range: 12, strength: 1.2 }
-  dash: { cooldown: 7s, warning: 0.5s, range: 14, strength: 1.2 }
+  pull: { cooldown: 14s, warning: 0.75s, duration: 2s, range: 12, strength: 1.2, burst: false, in-water: false }
+  dash: { cooldown: 7s, warning: 0.5s, range: 14, strength: 1.2, in-water: false }
+phases: []                     # { below, message, abilities }: more abilities as its health falls
 
 weapon-chance: 50%
 weapons:
@@ -25,6 +31,10 @@ weapons:
       - "&7The sceptre of The Drowned King."
       - "&8Every tide has somewhere to be."
     enchantments: { riptide: 5, unbreaking: 5, mending: 1 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: false                  # true: takes no other enchantments
+    merge: {}                      # { <enchantment>: <level> }: two in an anvil raise it, up to this level
+    reach: 0                       # extra attack reach in blocks
   stormcaller:
     name: "&bStormcaller"
     item: "minecraft:trident"
@@ -32,7 +42,10 @@ weapons:
       - "&7The Drowned King raised it, and the sky answered."
       - "&8The storm still listens to it."
     enchantments: { channeling: 2, loyalty: 5, unbreaking: 5, mending: 1 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: false                  # true: takes no other enchantments
     merge: { channeling: 3 }
+    reach: 0                       # extra attack reach in blocks
     lightning: { cooldown: 3s, creepers: 32 }
 
 bossbar: { range: 64 }

@@ -7,12 +7,20 @@ color: purple
 weight: 1
 health: 100
 damage: 9
+ranged-damage: 9               # with projectiles
+speed: 1                       # multiplier
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
+equipment: {}                  # mainhand, offhand, head, chest, legs, feet
 
 abilities:
   # Level II, because Famine III and Blight already weaken everyone with level I.
   on_hit_effect: { effect: "minecraft:weakness", level: 2, duration: 4s }
   blink_strike: { cooldown: 10s, warning: 0.75s, range: 16 }
-  swap_places: { below-health: 50%, warning: 0.5s }
+  swap_places: { below-health: 50%, warning: 0.5s, range: 24 }
+phases: []                     # { below, message, abilities }: more abilities as its health falls
 
 weapon-chance: 50%
 weapons:
@@ -23,7 +31,10 @@ weapons:
       - "&7Torn from The Hollow."
       - "&8It wants nothing added to it."
     enchantments: { sharpness: 7, sweeping_edge: 3 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
     locked: true
+    merge: {}                      # { <enchantment>: <level> }: two in an anvil raise it, up to this level
+    reach: 0                       # extra attack reach in blocks
 
 bossbar: { range: 64 }
 arrival:

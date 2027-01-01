@@ -4,6 +4,7 @@
 #
 #   objective   kill_blighted, kill_scourges, kill_different_scourges or surge_kills
 #               (surge_kills: monsters defeated within one surge)
+#   enabled     false turns this one off
 #   scourge     only this Scourge counts (the name of its file, without .yaml)
 #   states      where progress counts; all of them if left out
 #   rewards     items as in loot.yaml. They go to the inventory; what does not fit waits for
@@ -21,6 +22,7 @@ completed:
 
 bounties:
   cull:
+    enabled: true
     name: "Cull the Blighted"
     description: "Defeat 10 Blighted Creatures"
     objective: kill_blighted
@@ -29,6 +31,7 @@ bounties:
       - { item: "minecraft:diamond", count: 3 }
       - { item: "minecraft:golden_apple" }
   named_prey:
+    enabled: true
     name: "Named Prey"
     description: "Defeat a Scourge"
     objective: kill_scourges
@@ -37,6 +40,7 @@ bounties:
       - { item: "minecraft:diamond", count: 5 }
       - { item: "minecraft:book", enchant-with-levels: 30 }
   ride_the_surge:
+    enabled: true
     name: "Ride the Surge"
     description: "Defeat 8 monsters in a single Blight Surge"
     objective: surge_kills
@@ -46,6 +50,7 @@ bounties:
       - { item: "minecraft:golden_apple", count: 2 }
       - { item: "minecraft:experience_bottle", count: 16 }
   three_crowns:
+    enabled: true
     name: "Three Crowns"
     description: "Defeat 3 different Scourges"
     objective: kill_different_scourges
@@ -55,6 +60,7 @@ bounties:
       - { item: "minecraft:netherite_scrap" }
       - { item: "minecraft:diamond", count: 8 }
   shatter_the_mirage:
+    enabled: true
     name: "Shatter the Mirage"
     description: "Defeat The Mirage"
     objective: kill_scourges

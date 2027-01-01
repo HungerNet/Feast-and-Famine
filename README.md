@@ -156,8 +156,9 @@ Everything else is in `advanced/`:
 A new file in `advanced/scourges/` is a new Scourge. To go back to a default, delete the file and run `/faf reload`, which
 writes it again. `storage/` belongs to the mod; `storage/backups/` has what an update replaced.
 
-**Updates** never touch a file you changed. A file you left as it was gets the new version's defaults, and the
-console says which ones did.
+**Updates** keep what you set. A file you left as it was gets the new version's defaults. In `hardship.yaml`,
+`advanced/bounties.yaml` and the Scourge files, also those you made, options that are missing are added once, with the
+value they had anyway. The console says which files changed.
 
 Every file explains its own keys in comments; `advanced/states/balance.yaml` has the full reference.
 Durations always need units (`90s`, `20m`, `1h 30m`), and chances are percentages (`6%`,

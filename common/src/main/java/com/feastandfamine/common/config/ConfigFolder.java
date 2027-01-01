@@ -52,9 +52,12 @@ public final class ConfigFolder {
     private static final String OLD_DEFAULTS = STORAGE + "/defaults";
     /** Before a file's name in the record: the default this version has for it. */
     private static final String DEFAULT = "default:";
+    /** Before a file's name in the record: which missing options were added to it. Once, so that the owner can take them out again. */
+    private static final String OPTIONS = "options:", OPTIONS_NOW = "1.0-dev.17";
     public static final String BACKUPS = STORAGE + "/backups";
     /** The backup folders of the move of the webhooks, and of the move to {@link #ADVANCED}. */
-    private static final String BEFORE = "before-1.0-dev.15", BEFORE_ADVANCED = "before-1.0-dev.16";
+    private static final String BEFORE = "before-1.0-dev.15", BEFORE_ADVANCED = "before-1.0-dev.16",
+            BEFORE_OPTIONS = "before-1.0-dev.17";
     private static final String WRITTEN = STORAGE + "/written.json";
     static final String OLD_WEBHOOKS = "webhooks.yaml";
     private static final String OLD_LINK = "link.yaml", OLD_TOKEN = "link-token";
@@ -70,6 +73,7 @@ public final class ConfigFolder {
     private final List<String> updated = new ArrayList<>();
     private final List<String> moved = new ArrayList<>();
     private final List<String> newer = new ArrayList<>();
+    private final List<String> completed = new ArrayList<>();
 
     private ConfigFolder(Path dir, Logger logger) throws IOException {
         this.dir = dir;
@@ -124,6 +128,7 @@ public final class ConfigFolder {
         f.comments();
         f.link();
         f.create();
+        f.options();
         f.remember();
         f.report();
         return f.created;
@@ -246,6 +251,36 @@ public final class ConfigFolder {
             backup(file, BEFORE_ADVANCED, name);
             write(name, next);
             written.remove(name);
+        }
+    }
+
+    /** Writes the options that are missing in files the owner changed or made ({@link MissingOptions}). */
+    private void options() throws IOException {
+        Set<String> names = new LinkedHashSet<>(List.of(HardshipLoader.HARDSHIP, HardshipLoader.BOUNTIES));
+        Path folder = dir.resolve(HardshipLoader.CHAMPIONS);
+        if (Files.isDirectory(folder)) {
+            try (Stream<Path> files = Files.list(folder)) {
+                files.map(p -> p.getFileName().toString()).sorted().filter(n -> n.endsWith(".yaml")
+                        && HardshipLoader.CHAMPION_ID.matcher(n.substring(0, n.length() - ".yaml".length())).matches())
+                        .forEach(n -> names.add(HardshipLoader.CHAMPIONS + n));
+            }
+        }
+        for (String name : names) {
+            Path file = dir.resolve(name);
+            if (OPTIONS_NOW.equals(written.get(OPTIONS + name)) || !Files.isRegularFile(file)) continue;
+            String text = text(file), now = shipped(name);
+            if (text == null) continue;
+            if (now == null || !same(file, now)) {
+                String next = MissingOptions.add(name, text);
+                if (next == null) continue; // not now: it may have a problem that the owner will correct
+                if (!next.equals(text)) {
+                    backup(file, BEFORE_OPTIONS, name);
+                    write(name, next);
+                    written.remove(name);
+                    completed.add(name);
+                }
+            }
+            written.put(OPTIONS + name, OPTIONS_NOW);
         }
     }
 
@@ -378,6 +413,11 @@ public final class ConfigFolder {
                     + " in " + dir);
         }
         if (!updated.isEmpty()) logger.info("Updated to this version's defaults, because you had not changed them: " + String.join(", ", updated));
+        if (!completed.isEmpty()) {
+            logger.info("Options that were missing are written out now, with the values they had: " + String.join(", ", completed)
+                    + ". The files as they were are in " + BACKUPS + "/" + BEFORE_OPTIONS + "/");
+        }
+        newer.removeAll(completed);
         if (!newer.isEmpty()) {
             logger.info("This version has new defaults for files you changed. Yours are used as they are: " + String.join(", ", newer)
                     + ". To see a new one, move yours somewhere else and run /faf reload");

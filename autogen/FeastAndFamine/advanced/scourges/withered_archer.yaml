@@ -8,6 +8,11 @@ weight: 1
 health: 60
 damage: 4
 ranged-damage: 6
+speed: 1                       # multiplier
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
 equipment:
   mainhand: "minecraft:bow"
   head: "minecraft:chainmail_helmet"
@@ -16,6 +21,7 @@ abilities:
   on_hit_effect: { effect: "minecraft:wither", level: 2, duration: 5s }
   volley: { cooldown: 9s, warning: 1s, arrows: 3, spread: 9, range: 24 }
   backstep: { cooldown: 6s, range: 4 }
+phases: []                     # { below, message, abilities }: more abilities as its health falls
 
 weapon-chance: 50%
 weapons:
@@ -26,6 +32,10 @@ weapons:
       - "&7Drawn by The Withered Archer."
       - "&8Everything it touched is dust. It is not finished."
     enchantments: { power: 5, punch: 3, infinity: 1, unbreaking: 5 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: false                  # true: takes no other enchantments
+    merge: {}                      # { <enchantment>: <level> }: two in an anvil raise it, up to this level
+    reach: 0                       # extra attack reach in blocks
 
 bossbar: { range: 64 }
 arrival:

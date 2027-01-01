@@ -119,6 +119,7 @@ that player's region.
 
 When a default in `autogen/FeastAndFamine/` changes, add the SHA-256 of the version that was released to
 `common/src/main/resources/earlier-defaults.txt`. That's how an update knows a file its owner never changed.
+A new option of a Scourge, bounty or `hardship.yaml` also goes into `MissingOptions`, with a new `OPTIONS_NOW` in `ConfigFolder`.
 
 To send one real state, tier and warning webhook to any receiver:
 

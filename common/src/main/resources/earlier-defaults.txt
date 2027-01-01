@@ -1,4 +1,4 @@
-# SHA-256 of every file that Feast and Famine wrote up to 1.0-dev.15 (with \n line ends), so that files nobody
+# SHA-256 of every file that Feast and Famine wrote up to 1.0-dev.16 (with \n line ends), so that files nobody
 # changed can be told from edited ones. Later versions remember what they wrote in storage/written.json.
 57b2646e07b1008695d6239f6ccfcef1afeb585daee17f748f16ae975b0051a6  balancing.yaml
 a455b5aee3ef1ae876d5538046233e121ce8ca7ef8afc5a9b18672e9a3c00f0d  balancing.yaml
@@ -13,6 +13,7 @@ b7b2164a28991c0a3d156c7348c7278c31ce538eec0eb5f8332efe460e4a14ae  bounties.yaml
 2f2518c4b3a221b9af2aef0e758d2bee587d6dc0010cf1c0eb329179ef123243  hardship.yaml
 5fc078971bc61ac75a1c7b2208967bb8c31a65762c2572b29cbaa6922abcfeac  hardship.yaml
 7dca00c2096fec670101cf4a56260f5adc0d3eff5aaeecc2656914b3c4e96da5  hardship.yaml
+2413ea594a8d4b3d5582fc417cf85d9336270e228f1ff614a723dc5e630b5e79  hardship.yaml
 be9189a34dd711d4ada2017d8a0cc42fc6b2a75026f08ac360cf220ab7886cb6  link.yaml
 f4bbac5b9f54f8b08a18ff1c5c209a67cf6a10c8f0ded4250c4c9ece8d1ab9a4  link.yaml
 c3448ae1c219bb6922f1c673c858602dcc08c81f8cabc0333bc76d4ca1483210  link.yaml

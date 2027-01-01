@@ -9,20 +9,21 @@
 #   color             of its outline and boss bar: red, blue, green, yellow, purple, pink or white
 #   weight            how often this one is chosen, relative to the others
 #   health            for one player; +30% per further player nearby
-#   damage            in melee; ranged-damage: with projectiles (default: the same)
+#   damage            in melee; ranged-damage: with projectiles (if left out: the same)
 #   speed             multiplier · knockback-resistance: 0 to 1 · scale: size
-#   totems            Totems of Undying it uses up before it can die (default 1), so one lucky hit
+#   totems            Totems of Undying it uses up before it can die (0 to 100), so one lucky hit
 #                     never ends the fight. They are held in the offhand.
-#   follow-range      blocks from which it hunts players (default 64)
+#   follow-range      blocks from which it hunts players
 #   equipment         mainhand, offhand, head, chest, legs, feet. Never dropped.
 #   weapon-chance     that it leaves one of its weapons (or a chance per state)
 #   weapons           its unique items by id. To give it another one, add another entry.
 #
 # Each weapon has the settings of an item (see loot.yaml) and:
-#   weight            how often this is the one it leaves, relative to its others (default 1)
+#   weight            how often this is the one it leaves, relative to its others
 #   locked            true: takes no enchantments but its own. It can still be repaired.
 #   merge             { multishot: 10 }: two of this weapon in an anvil raise that enchantment by one
 #                     level, up to this one
+#   reach             extra attack reach in blocks (0 to 16)
 #   lightning         { cooldown, creepers }, for a trident with Channeling: in rain and thunderstorms it
 #                     calls lightning wherever it lands under the open sky. In a thunderstorm that goes on
 #                     to two more with Channeling II, and from one to the next, as real bolts, with III.
@@ -53,13 +54,19 @@ color: red
 weight: 1
 health: 80
 damage: 7
+ranged-damage: 7               # with projectiles
 speed: 1.15
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
 equipment: { head: { item: "minecraft:leather_helmet" } }   # against daylight
 
 abilities:
   on_hit_effect: { effect: "minecraft:hunger", level: 2, duration: 8s }
   leap: { cooldown: 8s, warning: 0.5s, min-range: 5, max-range: 12 }
   devour: { food-at-most: 6, heals: 6 }
+phases: []                     # { below, message, abilities }: more abilities as its health falls
 
 weapon-chance: 50%
 weapons:
@@ -70,6 +77,10 @@ weapons:
       - "&7Carried by The Starved."
       - "&8It was never full either."
     enchantments: { sharpness: 6, looting: 5, unbreaking: 5 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: false                  # true: takes no other enchantments
+    merge: {}                      # { <enchantment>: <level> }: two in an anvil raise it, up to this level
+    reach: 0                       # extra attack reach in blocks
 
 bossbar: { range: 64 }
 arrival:

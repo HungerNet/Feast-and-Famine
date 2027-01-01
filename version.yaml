@@ -1,8 +1,7 @@
 run: true
-version: 1.0-dev.16
+version: 1.0-dev.17
 description: |
-  Every configuration file is there again, without a command.
-  - `settings.yaml`, `balancing.yaml`, `hardship.yaml` and `loot.yaml` are in the main folder. States, Scourges, Blighted Creatures and bounties are in `advanced/`
-  - `/faf config` is gone. Edit any file and run `/faf reload`
-  - Delete a file and run `/faf reload` to get its default back
-  - Files you changed are moved for you at the next start, and keep your values
+  Every option is written out in the configuration files.
+  - Scourge files now show `totems`, `follow-range`, `scale`, `knockback-resistance` and everything else that was left out before
+  - Bounties have `enabled`, and every famine in `hardship.yaml` has `illusioners`
+  - Missing options are added to your own files at the next start, with the values they had anyway. Your settings and comments stay, and a copy is in `storage/backups/`

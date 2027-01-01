@@ -141,7 +141,7 @@ class ConfigMigrationTest {
         assertTrue(Files.readString(dir.resolve("advanced/scourges/hollow.yaml")).contains("\n# after it\n"));
         // The Barren Gale has a weapon of that name.
         assertEquals("baker_windfall", h.champions().get("baker").weapons().get(0).id());
-        assertTrue(Files.readString(dir.resolve("advanced/scourges/baker.yaml")).startsWith("name: \"&6The Baker\"   # mine\n"));
+        assertTrue(Files.readString(dir.resolve("advanced/scourges/baker.yaml")).contains("\nname: \"&6The Baker\"   # mine\n"));
     }
 
     @Test
@@ -164,7 +164,7 @@ class ConfigMigrationTest {
         Files.writeString(dir.resolve("champions/broken.yaml"), "arrival: {champion} is here: now\n");
         Files.writeString(dir.resolve("champions/notes.txt"), "champion");
         ConfigLoader.seed(dir, null);
-        assertEquals("mob: husk\nhealth: 5\n", Files.readString(dir.resolve("advanced/scourges/hollow.yaml")));
+        assertEquals(5, ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship().champions().get("hollow").health());
         assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.13/champions/hollow.yaml")).contains("speed: 2"));
         assertEquals("arrival: {champion} is here: now\n", Files.readString(dir.resolve("advanced/scourges/broken.yaml")));
         assertEquals("champion", Files.readString(dir.resolve("advanced/scourges/notes.txt")));
@@ -350,6 +350,51 @@ class ConfigMigrationTest {
         Files.delete(dir.resolve("advanced/bounties.yaml"));
         assertEquals(List.of("advanced/bounties.yaml"), ConfigFolder.restore(dir));
         assertEquals(List.of(), ConfigFolder.restore(dir));
+        ConfigLoader.seed(dir, (level, message) -> log.add(message));
+        assertEquals(List.of(), log);
+    }
+
+    @Test
+    void missingOptionsAreAddedOnceToFilesThatWereChanged() throws Exception {
+        Path fresh = root.resolve("fresh");
+        ConfigLoader.seed(fresh, null);
+        Path dir = root.resolve("dev.16");
+        ConfigLoader.seed(dir, null);
+        copy("dev.16", dir);
+        try (Stream<Path> files = Files.list(dir.resolve("scourges"))) {
+            for (Path f : files.toList()) Files.move(f, dir.resolve("advanced/scourges").resolve(f.getFileName()), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        Files.delete(dir.resolve("scourges"));
+        Files.move(dir.resolve("bounties.yaml"), dir.resolve("advanced/bounties.yaml"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Files.delete(dir.resolve("storage/written.json"));
+        Path starved = dir.resolve("advanced/scourges/starved.yaml"), baker = dir.resolve("advanced/scourges/baker.yaml"), broken = dir.resolve("advanced/scourges/broken.yaml");
+        edit(starved, "health: 80", "health: 90   # tougher\ntotems: 3");
+        edit(dir.resolve("hardship.yaml"), "blighted: 2%", "blighted: 5%");
+        Files.writeString(baker, "mob: husk\nhealth: 50\n");
+        Files.writeString(broken, "mob: husk\nhealth: lots\n");
+        HardshipConfig before = ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship();
+        List<String> log = new ArrayList<>();
+        ConfigLoader.seed(dir, (level, message) -> log.add(message));
+        assertEquals(before, ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship(), "nothing in the game changes");
+
+        String text = Files.readString(starved);
+        assertTrue(text.contains("health: 90   # tougher\n") && text.contains("totems: 3\n") && text.contains("follow-range: 64 "), text);
+        assertTrue(Files.readString(baker).contains("totems: 1 "));
+        assertTrue(Files.readString(dir.resolve("hardship.yaml")).contains("famine_1: { blighted: 5%, illusioners: 0% }"));
+        assertEquals(Files.readString(fresh.resolve("advanced/scourges/mirage.yaml")), Files.readString(dir.resolve("advanced/scourges/mirage.yaml")));
+        assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.17/advanced/scourges/baker.yaml")).equals("mob: husk\nhealth: 50\n"));
+        assertEquals("mob: husk\nhealth: lots\n", Files.readString(broken));
+        assertTrue(log.stream().anyMatch(l -> l.startsWith("Options that were missing") && l.contains("starved") && !l.contains("mirage")), log.toString());
+        assertTrue(log.stream().noneMatch(l -> l.contains("new defaults for files you changed")), log.toString());
+
+        // Taken out again, it stays out. Once the broken one is corrected, it gets them too.
+        Files.writeString(baker, "mob: husk\nhealth: 50\n");
+        Files.writeString(broken, "mob: husk\nhealth: 20\n");
+        log.clear();
+        ConfigLoader.seed(dir, (level, message) -> log.add(message));
+        assertEquals("mob: husk\nhealth: 50\n", Files.readString(baker));
+        assertTrue(Files.readString(broken).contains("health: 20\n") && Files.readString(broken).contains("totems: 1 "));
+        log.clear();
         ConfigLoader.seed(dir, (level, message) -> log.add(message));
         assertEquals(List.of(), log);
     }

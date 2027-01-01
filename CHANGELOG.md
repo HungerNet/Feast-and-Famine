@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0-dev.17: Every option is written out
+
+### Changed
+* **The Scourge files have every option in them**, such as `totems`, `follow-range`, `scale` and `knockback-resistance`, and for
+  weapons `weight`, `locked`, `merge` and `reach`. Before, some were left out and had to be looked up. Nothing in the game changes.
+* Bounties have `enabled`, and every famine in `hardship.yaml` has `illusioners`.
+
+### Upgrading
+* **Missing options are added to your files too**, also to Scourges you made, with the values they had anyway. Your values,
+  comments and order stay. The files as they were are in `storage/backups/before-1.0-dev.17/`. An option you take out again
+  stays out.
+
 ## 1.0-dev.16: Every file is there
 
 ### Changed

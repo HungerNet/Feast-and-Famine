@@ -21,9 +21,9 @@ worlds: ["minecraft:overworld"]
 #   blighted      share of natural monster spawns that become Blighted Creatures
 #   illusioners   share of natural monster spawns on land that become an Illusioner
 states:
-  famine_1: { blighted: 2% }
-  famine_2: { blighted: 4% }
-  famine_3: { blighted: 7% }
+  famine_1: { blighted: 2%, illusioners: 0% }
+  famine_2: { blighted: 4%, illusioners: 0% }
+  famine_3: { blighted: 7%, illusioners: 0% }
   blight: { blighted: 12%, illusioners: 2% }
 
 # A Blight can bring one Scourge, and never more than one. Whether it does, and which one, is drawn
