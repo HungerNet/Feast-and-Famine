@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.0-dev.18: The hunt
+
+### Added
+* **Blighted Creatures draw out more Scourges.** When a Blight's first Scourge is defeated, or when none came by itself, a bar
+  counts down the Blighted Creatures players defeat (12, and 6 more per further player). Then another Scourge comes. At most
+  three in a Blight, never two at once. Later ones are stronger and leave more loot, but a weapon half as often. Set it under
+  `hunt:` in `hardship.yaml`. With `chance: 0%` for the first one, the hunt is off unless you turn it on.
+* **Defeating a Blighted Creature in a Blight feeds you**, and its hunger does not touch you for a minute, or up to 5 minutes
+  with more of them. Farms are worth less and less, and mobs from spawners nothing.
+* **Grave Bread**, a food that some Blighted Creatures carry. Eaten in a Blight, it gives 3 minutes without its hunger.
+* **Six bounties, of which each Blight draws three**: The Long Hunt, Four Afflictions, Unbroken, The Last Crown, Storm Chaser
+  and Until the Dawn. Any bounty can do that with `rotates: true`, and `deathless: true` loses its progress on death.
+* **`/faf config reset <config>`** gives one file its default again, keeps yours in `storage/backups/reset/` and reloads.
+
+### Changed
+* **Scourges are much stronger**: 180 to 260 health instead of 60 to 100, and 400 instead of 250 for the Mirage, about a
+  quarter more damage, and 70% more health per further player instead of 30% (`health-per-player`).
+* **All of them fight harder as they weaken**, below 60% and 30% of their health.
+* **Better loot**: rare drops and treasure come more often, treasure is worth more, and a Scourge leaves 6 items instead of 4,
+  from a better list.
+
+### Fixed
+* The message of a Scourge's first phase is shown when that phase begins below full health.
+
+### Upgrading
+* **What is new is added to files you changed**, with its comments. A value you had left at the old default becomes the new
+  one, such as a Scourge's damage if you only changed its health. What you changed, added or took out stays. If you changed a
+  Scourge's abilities or phases, it keeps fighting your way. Copies are in `storage/backups/before-1.0-dev.18/`.
+
 ## 1.0-dev.17: Every option is written out
 
 ### Changed

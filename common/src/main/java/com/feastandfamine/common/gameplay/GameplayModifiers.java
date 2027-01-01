@@ -2,6 +2,8 @@ package com.feastandfamine.common.gameplay;
 
 import com.feastandfamine.common.config.Effects;
 
+import java.util.UUID;
+
 /**
  * The active state's food effects, read on the hot path by Fabric's {@code FoodDataMixin} and
  * Paper's {@code FoodListener}. Updated every tick from the engine (a single reference write);
@@ -11,8 +13,8 @@ import com.feastandfamine.common.config.Effects;
 public final class GameplayModifiers {
 
     private static volatile Effects current = Effects.NEUTRAL;
-    /** Set while the mod itself adds passive hunger drain, which is not scaled again. Fabric's server thread only. */
-    private static boolean bypassExhaustion;
+    /** Set while the mod itself changes hunger, which is not scaled again. Fabric's server thread only. */
+    private static boolean bypass;
 
     private GameplayModifiers() {}
 
@@ -21,25 +23,31 @@ public final class GameplayModifiers {
     }
 
     public static void runUnscaled(Runnable action) {
-        bypassExhaustion = true;
+        bypass = true;
         try {
             action.run();
         } finally {
-            bypassExhaustion = false;
+            bypass = false;
         }
     }
 
-    public static float exhaustion(float value) {
-        if (bypassExhaustion) return value;
-        return (float) (value * current.exhaustionMultiplier());
+    /** @param player who it is, or null if that is not known; with {@link Relief} no penalty is left */
+    public static float exhaustion(UUID player, float value) {
+        if (bypass) return value;
+        double m = current.exhaustionMultiplier();
+        return (float) (value * (m > 1 && Relief.active(player) ? 1 : m));
     }
 
-    public static int nutrition(int value) {
-        return Math.max(0, (int) Math.round(value * current.nutritionMultiplier()));
+    public static int nutrition(UUID player, int value) {
+        return bypass ? value : Math.max(0, (int) Math.round(value * food(player, current.nutritionMultiplier())));
     }
 
-    public static float saturation(float value) {
-        return Math.max(0f, (float) (value * current.saturationMultiplier()));
+    public static float saturation(UUID player, float value) {
+        return bypass ? value : Math.max(0f, (float) (value * food(player, current.saturationMultiplier())));
+    }
+
+    private static double food(UUID player, double multiplier) {
+        return multiplier < 1 && Relief.active(player) ? 1 : multiplier;
     }
 
     public static float regeneration(float value) {

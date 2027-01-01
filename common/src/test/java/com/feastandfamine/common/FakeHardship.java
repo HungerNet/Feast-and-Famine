@@ -31,6 +31,9 @@ class FakeHardship implements HardshipPlatform {
     int lured;
     @Override public void lure() { lured++; }
 
+    final List<String> fed = new ArrayList<>();
+    @Override public void feed(UUID player, int food, double saturation) { fed.add(food + " " + saturation); }
+
     @Override
     public void give(UUID player, List<ItemSpec> items, Consumer<List<Integer>> undelivered) {
         List<Integer> left = new ArrayList<>();

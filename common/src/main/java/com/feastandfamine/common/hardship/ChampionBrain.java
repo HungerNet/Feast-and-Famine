@@ -1,6 +1,7 @@
 package com.feastandfamine.common.hardship;
 
 import com.feastandfamine.common.config.AbilityType;
+import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.config.HardshipConfig.AbilityConfig;
 import com.feastandfamine.common.config.HardshipConfig.Champion;
 import com.feastandfamine.common.config.HardshipConfig.Phase;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
@@ -50,6 +52,8 @@ final class ChampionBrain {
     private final Champion champion;
     private final MobBody body;
     private final boolean summoned;
+    private final int order;
+    private final double tough;
     private final RandomGenerator random;
     private final Events events;
     private final long visit;
@@ -72,20 +76,21 @@ final class ChampionBrain {
     private boolean over;
 
     /**
-     * @param summoned an admin called it, so it stays in any state
-     * @param visit    the Blight it belongs to: the active tick at which that began
+     * @param tags where it came from ({@link Tags})
      */
-    ChampionBrain(Champion champion, MobBody body, boolean summoned, long visit, RandomGenerator random, Events events) {
+    ChampionBrain(Champion champion, MobBody body, Set<String> tags, RandomGenerator random, Events events) {
         this.champion = champion;
         this.body = body;
-        this.summoned = summoned;
-        this.visit = visit;
+        this.summoned = tags.contains(Tags.SUMMONED);
+        this.visit = Tags.blight(tags);
+        this.order = Tags.order(tags);
+        this.tough = Tags.tough(tags);
         this.spareTotems = Math.max(0, champion.totems() - 1);
         this.random = random;
         this.events = events;
         this.state = events.view().state();
         for (AbilityConfig c : champion.abilities()) add(c);
-        updatePhase();
+        updatePhase(false);
     }
 
     private void add(AbilityConfig c) {
@@ -96,8 +101,12 @@ final class ChampionBrain {
 
     Champion champion() { return champion; }
     MobBody body() { return body; }
+    /** An admin called it, so it stays in any state. */
     boolean summoned() { return summoned; }
+    /** The Blight it belongs to: the active tick at which that began. */
     long visit() { return visit; }
+    /** Which one of its Blight it is, from 1; 0: none. */
+    int order() { return order; }
     /** Where it is, for admins. */
     String place() { return place; }
     RandomGenerator random() { return random; }
@@ -132,7 +141,7 @@ final class ChampionBrain {
         // Nobody wins by waiting: out of a fight, or while it cannot reach anyone, it recovers.
         if (!fighting() || outOfReach >= OUT_OF_REACH_TICKS) body.heal(body.maxHealth() * 0.0125);
         if (target != null) keepInReach();
-        updatePhase();
+        updatePhase(true);
         act();
         if (thoughts % 2 == 0) {
             events.bossbar(this, new BossbarView(DisplayText.colorize(champion.name()), champion.color().bossbar(), "notched_10",
@@ -189,12 +198,12 @@ final class ChampionBrain {
         }
     }
 
-    private void updatePhase() {
+    /** @param said whether players hear of it; not of the one it begins with */
+    private void updatePhase(boolean said) {
         List<Phase> phases = champion.phases();
         int now = phase;
         while (now + 1 < phases.size() && healthShare() <= phases.get(now + 1).below()) now++;
         if (now == phase) return;
-        boolean first = phase < 0;
         phase = now;
         cancelActing();
         background.clear();
@@ -202,7 +211,7 @@ final class ChampionBrain {
         for (AbilityConfig c : champion.abilities()) add(c);
         for (AbilityConfig c : phases.get(now).abilities()) add(c);
         removeDecoys();
-        if (first) return;
+        if (!said) return;
         body.sound("minecraft:block.glass.break", 1.6, 0.6);
         events.say(this, phases.get(now).message(), false);
     }
@@ -314,7 +323,7 @@ final class ChampionBrain {
             spareTotems--;
             body.giveTotem();
         }
-        double counts = Math.min(amount, body.maxHealth() * MAX_HIT);
+        double counts = Math.min(amount / tough, body.maxHealth() * MAX_HIT);
         if (by != null) {
             sinceFight = 0;
             names.put(by, name);
@@ -336,8 +345,11 @@ final class ChampionBrain {
         ItemSpec weapon = null;
         HardshipView view = events.view();
         if (!credit.isEmpty()) {
-            loot = new ArrayList<>(LootDirector.champion(view, state, random));
-            if (byPlayers >= max * WEAPON_CREDIT && random.nextDouble() < champion.weaponChance(state)) weapon = LootDirector.weapon(champion, random);
+            HardshipConfig.Hunt hunt = view.config().hardship().hunt();
+            int later = Math.max(0, order - 1);
+            double chance = champion.weaponChance(state) * (later > 0 ? hunt.weaponChance() : 1);
+            loot = new ArrayList<>(LootDirector.champion(view, state, random, later * hunt.moreLoot()));
+            if (byPlayers >= max * WEAPON_CREDIT && random.nextDouble() < chance) weapon = LootDirector.weapon(champion, random);
             if (weapon != null) loot.add(weapon.roll(random));
         }
         finish();

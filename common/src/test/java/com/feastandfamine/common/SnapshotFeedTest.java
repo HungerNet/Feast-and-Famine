@@ -99,9 +99,9 @@ class SnapshotFeedTest {
 
         JsonObject drops = body.getAsJsonObject("drops");
         JsonObject blight = byId(drops.getAsJsonArray("states"), "blight");
-        assertEquals(2.5, blight.get("rare_multiplier").getAsDouble());
-        assertEquals(0.03, blight.get("bonus_chance").getAsDouble());
-        assertEquals(14, drops.getAsJsonArray("pool").size());
+        assertEquals(3, blight.get("rare_multiplier").getAsDouble());
+        assertEquals(0.05, blight.get("bonus_chance").getAsDouble());
+        assertEquals(16, drops.getAsJsonArray("pool").size());
         assertEquals(0.1, drops.get("golden_apple_chance").getAsDouble());
         JsonObject starved = byId(drops.getAsJsonArray("champions"), "starved");
         assertEquals("The Starved", starved.get("name").getAsString(), "no color codes");
@@ -114,7 +114,14 @@ class SnapshotFeedTest {
         assertEquals(3, storm.getAsJsonObject("merges").get("minecraft:channeling").getAsInt());
         assertFalse(storm.get("locked").getAsBoolean());
         assertEquals(6, drops.getAsJsonArray("champions").size());
-        assertTrue(drops.getAsJsonArray("bounties").size() > 0);
+        assertEquals(11, drops.getAsJsonArray("bounties").size());
+        assertTrue(byId(drops.getAsJsonArray("bounties"), "unbroken").get("rotates").getAsBoolean());
+        assertEquals(3, drops.get("bounty_rotation").getAsInt());
+        JsonObject hunt = drops.getAsJsonObject("hunt");
+        assertEquals(3, hunt.get("max_champions").getAsInt());
+        assertEquals(12, hunt.get("kills").getAsInt());
+        assertEquals(0.5, hunt.get("weapon_chance").getAsDouble());
+        assertEquals("Grave Bread", drops.getAsJsonObject("special_food").get("name").getAsString());
 
         JsonObject creatures = body.getAsJsonObject("creatures");
         JsonObject witch = byId(creatures.getAsJsonObject("blighted").getAsJsonArray("mobs"), "minecraft:witch");
@@ -123,7 +130,8 @@ class SnapshotFeedTest {
         assertEquals("[\"swift\",\"bulwark\"]", witch.get("traits").toString());
         JsonObject mirage = byId(creatures.getAsJsonArray("champions"), "mirage");
         assertEquals("minecraft:illusioner", mirage.get("mob").getAsString());
-        assertEquals(250, mirage.get("health").getAsDouble());
+        assertEquals(0.7, mirage.get("health_per_player").getAsDouble());
+        assertEquals(400, mirage.get("health").getAsDouble());
         JsonObject phase = mirage.getAsJsonArray("phases").get(1).getAsJsonObject();
         assertEquals(0.66, phase.get("below").getAsDouble());
         JsonObject decoys = phase.getAsJsonArray("abilities").get(0).getAsJsonObject();

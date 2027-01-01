@@ -35,7 +35,7 @@ final class FoodListener implements Listener {
         if (event.getExhaustionReason() == EntityExhaustionEvent.ExhaustionReason.REGEN) {
             amount = GameplayModifiers.regenerationCost(amount);
         }
-        event.setExhaustion(GameplayModifiers.exhaustion(amount));
+        event.setExhaustion(GameplayModifiers.exhaustion(event.getEntity().getUniqueId(), amount));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -58,7 +58,7 @@ final class FoodListener implements Listener {
         if (gained <= 0) return; // getting hungrier: already scaled as exhaustion
         // Peaceful refills the bar by itself; that is not eating.
         if (event.getItem() == null && player.getWorld().getDifficulty() == Difficulty.PEACEFUL) return;
-        event.setFoodLevel(Math.min(MAX_FOOD, before + GameplayModifiers.nutrition(gained)));
+        event.setFoodLevel(Math.min(MAX_FOOD, before + GameplayModifiers.nutrition(player.getUniqueId(), gained)));
 
         float saturationBefore = player.getSaturation();
         float ofFood = saturationOf(event.getItem());
@@ -68,7 +68,7 @@ final class FoodListener implements Listener {
             // The server has capped what it added at the food level, so the food's own value is what
             // counts. Without an item (cake, the saturation effect) only the added part is known.
             float full = Math.max(restored, ofFood);
-            float wanted = Math.min(player.getFoodLevel(), saturationBefore + GameplayModifiers.saturation(full));
+            float wanted = Math.min(player.getFoodLevel(), saturationBefore + GameplayModifiers.saturation(player.getUniqueId(), full));
             if (wanted == player.getSaturation()) return;
             player.setSaturation(wanted);
             player.sendHealthUpdate(); // the server only sends it by itself when the food level changes

@@ -1,0 +1,90 @@
+# Feast & Famine Scourge. Every file in this folder is one Scourge; the file's name is its id.
+# To add your own, copy a file, rename it (lowercase letters, digits and _) and run /faf reload.
+# To remove a shipped one, set enabled: false (a deleted file comes back at the next start).
+#
+# A Blight brings at most one Scourge; how often is set in hardship.yaml. More files do not mean
+# more Scourges, only a larger choice.
+#
+#   mob               any mob id this Minecraft version has
+#   color             of its outline and boss bar: red, blue, green, yellow, purple, pink or white
+#   weight            how often this one is chosen, relative to the others
+#   health            for one player; +30% per further player nearby
+#   damage            in melee; ranged-damage: with projectiles (if left out: the same)
+#   speed             multiplier · knockback-resistance: 0 to 1 · scale: size
+#   totems            Totems of Undying it uses up before it can die (0 to 100), so one lucky hit
+#                     never ends the fight. They are held in the offhand.
+#   follow-range      blocks from which it hunts players
+#   equipment         mainhand, offhand, head, chest, legs, feet. Never dropped.
+#   weapon-chance     that it leaves one of its weapons (or a chance per state)
+#   weapons           its unique items by id. To give it another one, add another entry.
+#
+# Each weapon has the settings of an item (see loot.yaml) and:
+#   weight            how often this is the one it leaves, relative to its others
+#   locked            true: takes no enchantments but its own. It can still be repaired.
+#   merge             { multishot: 10 }: two of this weapon in an anvil raise that enchantment by one
+#                     level, up to this one
+#   reach             extra attack reach in blocks (0 to 16)
+#   lightning         { cooldown, creepers }, for a trident with Channeling: in rain and thunderstorms it
+#                     calls lightning wherever it lands under the open sky. In a thunderstorm that goes on
+#                     to two more with Channeling II, and from one to the next, as real bolts, with III.
+#                     creepers: how many blocks away they notice whoever holds one with III (0: as usual)
+#
+# Abilities (all settings are optional, except effect):
+#   on_hit_effect     { effect, level, duration }
+#   devour            { food-at-most, heals }                      heals from hitting hungry players
+#   leap              { cooldown, warning, min-range, max-range }
+#   volley            { cooldown, warning, arrows, spread, range }
+#   backstep          { cooldown, range }
+#   blink_strike      { cooldown, warning, range }                 appears behind its target
+#   swap_places       { below-health, warning, range }             once per fight
+#   pull              { cooldown, warning, duration, range, strength, burst, in-water }
+#   dash              { cooldown, warning, range, strength, in-water }
+#   updraft           { cooldown, warning, height, range }         throws players up
+#   curse             { effect, level, duration, cooldown, warning, range }
+#   invisibility      { duration, cooldown }                         not for an illusioner
+#   decoys            { count, swap-every, cooldown }
+#
+# phases: a list of { below: 66%, message, abilities } adds abilities as its health falls
+# (see mirage.yaml). Messages can use {scourge}, {weapon} and {player}.
+
+enabled: true
+name: "&cThe Starved"
+mob: "minecraft:zombie"
+color: red
+weight: 1
+health: 80
+damage: 7
+ranged-damage: 7               # with projectiles
+speed: 1.15
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
+equipment: { head: { item: "minecraft:leather_helmet" } }   # against daylight
+
+abilities:
+  on_hit_effect: { effect: "minecraft:hunger", level: 2, duration: 8s }
+  leap: { cooldown: 8s, warning: 0.5s, min-range: 5, max-range: 12 }
+  devour: { food-at-most: 6, heals: 6 }
+phases: []                     # { below, message, abilities }: more abilities as its health falls
+
+weapon-chance: 50%
+weapons:
+  famines_fang:
+    name: "&6Famine's Fang"
+    item: "minecraft:iron_sword"
+    lore:
+      - "&7Carried by The Starved."
+      - "&8It was never full either."
+    enchantments: { sharpness: 6, looting: 5, unbreaking: 5 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: false                  # true: takes no other enchantments
+    merge: {}                      # { <enchantment>: <level> }: two in an anvil raise it, up to this level
+    reach: 0                       # extra attack reach in blocks
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{scourge} &7has smelled food."
+  sound: { id: "minecraft:entity.zombie_villager.ambient", pitch: 0.5 }
+defeat: "{prefix}{scourge} &7hungers no more. &8({player})"
+leave: "{prefix}{scourge} &7wanders off."

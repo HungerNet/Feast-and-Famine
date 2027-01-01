@@ -1,5 +1,6 @@
 package com.feastandfamine.common;
 
+import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.FakeHardship.Body;
 import com.feastandfamine.common.FakeHardship.Target;
 import com.feastandfamine.common.config.Settings;
@@ -118,7 +119,7 @@ class HardshipTest {
         BossbarView bar = bars.get(body.id.toString());
         assertEquals(engine.config().hardship().champions().get(Tags.championId(body.profile.tags())).color().bossbar(), bar.color());
 
-        // Defeated or not, there is never a second one in the same Blight.
+        // As long as it is not defeated, nothing else comes.
         body.removed = true;
         ticks(120 * 20);
         assertEquals(1, fake.placed.size());
@@ -463,5 +464,276 @@ class HardshipTest {
         assertEquals(0, hardship.claim(steve.id));
         assertEquals(List.of("3x diamond", "golden apple"), fake.given);
         assertTrue(hardship.bounties(steve.id).get(0).done());
+    }
+
+    // --- the hunt for more, and what Blighted Creatures give -------------------------------------------
+
+    void kill(String trait) {
+        hardship.died(new LootDirector.Death(UUID.randomUUID(), "minecraft:zombie", "minecraft:overworld", 0, 64, 0, steve.id, "Steve", 0,
+                Set.of(Tags.BLIGHTED, "faf.trait." + trait.toLowerCase(java.util.Locale.ROOT))));
+    }
+
+    /** Warned, here and defeated. */
+    Body fight() {
+        ticks(6 * 20);
+        Body body = fake.placed.get(fake.placed.size() - 1);
+        hardship.mobHurt(body.id, body.profile.tags(), steve, true, 10_000);
+        hardship.died(death(body.id, body.mob, body.profile.tags()));
+        body.removed = true;
+        ticks(20);
+        return body;
+    }
+
+    private static final String HUNT = QUICK.replace("chance: 100%", "chance: 0%")
+            + "hunt: { enabled: true, max-scourges: 3, kills: 4, stronger: 50%, weapon-chance: 0%, more-loot: 3, start: \"hunt {left}\" }\n";
+
+    private void noDamping() throws Exception {
+        world.write("loot.yaml", "farm-damping: { enabled: false }\nscourge-loot: { rolls: 1, pool: [{ item: diamond }] }\n");
+        assertTrue(engine.reload().ok());
+    }
+
+    @Test
+    void blightedKillsDrawOutUpToThreeDifferentScourges() throws Exception {
+        start(HUNT, 1);
+        noDamping();
+        blight();
+        ticks(40);
+        assertTrue(heard("hunt 4") && bars.containsKey("hunt"), said.toString());
+        Set<String> came = new java.util.HashSet<>();
+        for (int n = 1; n <= 3; n++) {
+            for (int i = 0; i < 3; i++) kill("SWIFT");
+            ticks(40);
+            assertEquals(n - 1, fake.placed.size());
+            assertEquals(0.75f, bars.get("hunt").progress(), 1e-4);
+            assertTrue(hardship.championStatus().toString().contains("1 more Blighted"), hardship.championStatus().toString());
+            kill("SWIFT");
+            ticks(20);
+            assertFalse(bars.containsKey("hunt"), "one is on its way");
+            for (int i = 0; i < 10; i++) kill("SWIFT");
+            Body body = fight();
+            assertEquals(n, fake.placed.size());
+            String id = Tags.championId(body.profile.tags());
+            assertTrue(came.add(id), "a different one each time");
+            assertEquals(engine.config().hardship().champions().get(id).health() * (1 + 0.5 * (n - 1)), body.maxHealth(), 1e-6);
+            if (n == 2) { // what a restart keeps
+                hardship.stop();
+                engine.stop();
+                boot(7);
+                ticks(20);
+            }
+        }
+        for (int i = 0; i < 20; i++) kill("SWIFT");
+        ticks(20 * 20);
+        assertEquals(3, fake.placed.size());
+        assertFalse(bars.containsKey("hunt"));
+        assertEquals(1, said.stream().filter(s -> s.startsWith("hunt")).count() / 3);
+    }
+
+    @Test
+    void laterScourgesLeaveMoreButFewerWeapons() throws Exception {
+        start(HUNT, 1);
+        noDamping();
+        blight();
+        for (int n = 0; n < 2; n++) {
+            for (int i = 0; i < 4; i++) kill("SWIFT");
+            ticks(6 * 20);
+            Body body = fake.placed.get(n);
+            hardship.mobHurt(body.id, body.profile.tags(), steve, true, 10_000);
+            List<String> items = hardship.died(death(body.id, body.mob, body.profile.tags())).items().stream().map(i -> i.describe()).toList();
+            body.removed = true;
+            ticks(20);
+            if (n == 1) assertEquals(4, items.size(), "1 and 3 more, and never a weapon: " + items);
+        }
+    }
+
+    @Test
+    void noneMeansNoHuntEither() throws Exception {
+        start(HUNT, 1);
+        noDamping();
+        blight();
+        assertTrue(hardship.setChampion("none").ok());
+        for (int i = 0; i < 20; i++) kill("SWIFT");
+        ticks(20 * 20);
+        assertEquals(0, fake.placed.size());
+        assertTrue(hardship.rollChampion().ok());
+        ticks(6 * 20);
+        assertEquals(1, fake.placed.size());
+    }
+
+    @Test
+    void moreHealthThanMinecraftAllowsBecomesToughness() throws Exception {
+        start(QUICK, 1);
+        world.write("advanced/scourges/giant.yaml", "mob: zombie\nhealth: 1000\ntotems: 0\nphases: [{ below: 50%, message: \"half\" }]\n");
+        assertTrue(engine.reload().ok());
+        for (int i = 0; i < 2; i++) fake.online.add(new Spot(UUID.randomUUID(), "A" + i, "minecraft:overworld", 1, 64, 0, 0, 0, true));
+        blight();
+        hardship.setChampion("giant");
+        ticks(12 * 20);
+        Body body = fake.placed.get(0);
+        assertEquals(1_024, body.maxHealth());
+        assertEquals(1_000 * 2.4 / 1_024, 10 / hardship.mobHurt(body.id, body.profile.tags(), steve, true, 10), 0.01);
+        assertFalse(heard("half"));
+        body.health = 400;
+        ticks(20);
+        assertTrue(heard("half"), "also the first phase is announced");
+    }
+
+    @Test
+    void blightedKillsFeedAndRelieve() throws Exception {
+        start(HUNT, 1);
+        world.write("loot.yaml", "farm-damping: { enabled: true, window: 10m, full-value-kills: 2, no-value-kills: 4 }\n")
+                .write("advanced/blighted.yaml", "spoils: { relief: 60s, relief-at-most: 100s, message: \"relief {time}\" }\nspecial-food: { chance: 100% }\n");
+        assertTrue(engine.reload().ok());
+        kill("SWIFT");
+        assertEquals(List.of(), fake.fed, "only in a Blight");
+        assertFalse(com.feastandfamine.common.gameplay.Relief.active(steve.id));
+        blight();
+        kill("SWIFT");
+        assertEquals(List.of("2 2.0"), fake.fed);
+        assertEquals(4f, com.feastandfamine.common.gameplay.GameplayModifiers.nutrition(steve.id, 4));
+        for (int i = 0; i < 10; i++) kill("SWIFT");
+        assertTrue(fake.fed.size() < 5, "a farm is worth nothing: " + fake.fed);
+        assertTrue(heard("relief 1m") && !heard("relief 2m"), said.toString());
+        hardship.stop();
+        assertFalse(com.feastandfamine.common.gameplay.Relief.active(steve.id));
+        hardship.eats(steve.id, "weapon:windfall");
+        assertFalse(com.feastandfamine.common.gameplay.Relief.active(steve.id));
+        hardship.eats(steve.id, HardshipConfig.SpecialFood.MARKER);
+        assertTrue(com.feastandfamine.common.gameplay.Relief.active(steve.id));
+        com.feastandfamine.common.gameplay.Relief.clear();
+    }
+
+    @Test
+    void someBlightedCreaturesCarryTheSpecialFood() throws Exception {
+        start(HUNT, 1);
+        world.write("loot.yaml", "farm-damping: { enabled: false }\nbonus-drops: { chance: {} }\nrare-drops: {}\n")
+                .write("advanced/blighted.yaml", "special-food: { chance: 20% }\n");
+        assertTrue(engine.reload().ok());
+        blight();
+        int found = 0;
+        for (int i = 0; i < 20_000; i++) {
+            found += (int) hardship.died(death(UUID.randomUUID(), "minecraft:zombie", Set.of(Tags.BLIGHTED))).items().stream()
+                    .filter(s -> HardshipConfig.SpecialFood.MARKER.equals(s.marker())).count();
+        }
+        assertEquals(0.2, found / 20_000.0, 0.01);
+    }
+
+    private void bounty(String yaml) throws Exception {
+        world.write("advanced/bounties.yaml", "rotation: 9\ndrawn: \"drawn {bounties}\"\nbounties:\n  it: { name: It, rotates: true, states: [blight], rewards: [{ item: diamond }], " + yaml + " }\n");
+        noDamping();
+    }
+
+    @Test
+    void rotatingBountiesStartOverInEveryBlight() throws Exception {
+        start(HUNT, 1);
+        bounty("objective: kill_different_traits, count: 2");
+        assertEquals(List.of(), hardship.bounties(steve.id), "only in a Blight");
+        blight();
+        ticks(20);
+        assertTrue(heard("drawn It"), said.toString());
+        kill("SWIFT");
+        kill("SWIFT");
+        assertEquals(1, hardship.bounties(steve.id).get(0).progress());
+        engine.setState(WorldState.BALANCE, null, "test");
+        ticks(20);
+        blight();
+        assertEquals(0, hardship.bounties(steve.id).get(0).progress());
+        for (int i = 0; i < 2; i++) for (String t : List.of("SWIFT", "ASHEN")) kill(t);
+        assertEquals(List.of("diamond"), fake.given, "once in a Blight");
+        engine.setState(WorldState.FAMINE_3, null, "test");
+        ticks(20);
+        blight();
+        for (String t : List.of("SWIFT", "ASHEN")) kill(t);
+        assertEquals(2, fake.given.size(), "and again in the next one of the same hardship");
+    }
+
+    @Test
+    void dyingLosesADeathlessBounty() throws Exception {
+        start(HUNT, 1);
+        bounty("objective: kill_blighted, count: 3, deathless: true");
+        blight();
+        kill("SWIFT");
+        kill("SWIFT");
+        hardship.playerDied(steve.id);
+        kill("SWIFT");
+        kill("SWIFT");
+        assertEquals(List.of(), fake.given);
+        kill("SWIFT");
+        assertEquals(1, fake.given.size());
+    }
+
+    @Test
+    void someBountiesWaitForTheEndOfTheBlight() throws Exception {
+        start(HUNT, 1);
+        bounty("objective: survive_blight, count: 2");
+        blight();
+        for (int i = 0; i < 5; i++) kill("SWIFT");
+        assertEquals("2/2", hardship.bounties(steve.id).get(0).progress() + "/2");
+        assertEquals(List.of(), fake.given);
+        engine.setState(WorldState.BALANCE, null, "test");
+        assertEquals(1, fake.given.size());
+    }
+
+    @Test
+    void twoSurgesAndTheThirdScourge() throws Exception {
+        start(HUNT.replace("chance-per-minute: 0%", "chance-per-minute: 1%"), 1);
+        bounty("objective: kill_in_different_surges, count: 2");
+        blight();
+        kill("SWIFT");
+        for (int i = 0; i < 2; i++) {
+            assertEquals(List.of(), fake.given);
+            hardship.startSurge();
+            kill("SWIFT");
+            hardship.stopSurge();
+            ticks(20);
+        }
+        assertEquals(1, fake.given.size());
+
+        bounty("objective: kill_scourges, count: 1, order: 2");
+        engine.setState(WorldState.BALANCE, null, "test");
+        blight();
+        fake.given.clear();
+        fake.placed.clear();
+        for (int n = 1; n <= 2; n++) {
+            assertEquals(List.of(), fake.given);
+            for (int i = 0; i < 4; i++) kill("SWIFT");
+            fight();
+        }
+        assertEquals(1, fake.given.size());
+    }
+
+    @Test
+    void aBlightDrawsOnlyBountiesItCanHave() throws Exception {
+        start(QUICK.replace("chance: 100%", "chance: 0%") + "hunt: { enabled: false }\n", 1);
+        bounty("objective: kill_scourges, count: 1");
+        blight();
+        assertEquals(List.of(), hardship.bounties(steve.id));
+    }
+
+    @Test
+    void aRunningBlightOfDev17GoesOn() throws Exception {
+        start(HUNT, 1);
+        noDamping();
+        blight();
+        hardship.setChampion("hollow");
+        ticks(6 * 20);
+        hardship.stop();
+        engine.stop();
+        java.nio.file.Path file;
+        try (var all = java.nio.file.Files.walk(world.world)) { file = all.filter(p -> p.endsWith("hardship.json")).findFirst().orElseThrow(); }
+        com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(file)).getAsJsonObject();
+        o.remove("bounties");
+        for (String k : List.of("number", "before", "none", "hunted", "told")) o.getAsJsonObject("champion").remove(k);
+        o.getAsJsonObject("champion").addProperty("defeated", true);
+        java.nio.file.Files.writeString(file, o.toString());
+        boot(3);
+        assertEquals(3, hardship.bounties(steve.id).stream().filter(Hardship.BountyLine::thisBlight).count());
+        ticks(40);
+        assertTrue(bars.containsKey("hunt"));
+        for (int i = 0; i < 4; i++) kill("SWIFT");
+        ticks(6 * 20);
+        Body second = fake.placed.get(fake.placed.size() - 1);
+        assertNotEquals("hollow", Tags.championId(second.profile.tags()));
+        assertTrue(second.profile.tags().contains("faf.order.2"));
     }
 }

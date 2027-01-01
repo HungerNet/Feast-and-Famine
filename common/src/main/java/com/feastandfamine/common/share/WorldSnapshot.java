@@ -160,6 +160,18 @@ public final class WorldSnapshot {
             }
         }
         o.add("champions", champions);
+        HardshipConfig.Hunt hunt = h.hunt();
+        JsonObject later = null;
+        if (h.enabled() && h.champion().enabled() && hunt.enabled()) {
+            later = new JsonObject();
+            later.addProperty("max_champions", hunt.maxScourges());
+            later.addProperty("kills", hunt.kills());
+            later.addProperty("kills_per_player", hunt.killsPerPlayer());
+            later.add("stronger", number(hunt.stronger()));
+            later.add("weapon_chance", number(hunt.weaponChance()));
+            later.addProperty("more_rolls", hunt.moreLoot());
+        }
+        o.add("hunt", orNull(later));
         o.addProperty("champion_rolls", loot.champion().rolls());
         o.add("champion_pool", pool(loot.champion().pool()));
 
@@ -173,10 +185,21 @@ public final class WorldSnapshot {
                 JsonArray rewards = new JsonArray();
                 for (ItemSpec reward : b.rewards()) rewards.add(item(reward));
                 bounty.add("rewards", rewards);
+                bounty.addProperty("rotates", b.rotates());
                 bounties.add(bounty);
             }
         }
         o.add("bounties", bounties);
+        o.addProperty("bounty_rotation", hardship.bounties().rotation());
+        HardshipConfig.SpecialFood food = hardship.blighted().food();
+        JsonObject special = null;
+        if (h.enabled() && hardship.blighted().enabled() && food.enabled()) {
+            special = new JsonObject();
+            special.addProperty("name", plain(food.item().name() == null || food.item().name().isEmpty() ? food.item().describe() : food.item().name()));
+            special.add("chance", number(food.chance()));
+            special.add("relief_seconds", number(food.relief()));
+        }
+        o.add("special_food", orNull(special));
 
         JsonObject farming = null;
         HardshipConfig.Damping d = loot.damping();
@@ -227,7 +250,7 @@ public final class WorldSnapshot {
                 champion.addProperty("color", c.color().bossbar());
                 champion.addProperty("mob", c.mob());
                 champion.add("health", number(c.health()));
-                champion.add("health_per_player", number(Hardship.HEALTH_PER_PLAYER));
+                champion.add("health_per_player", number(hardship.hardship().champion().healthPerPlayer()));
                 champion.add("damage", number(c.damage()));
                 champion.add("ranged_damage", number(c.rangedDamage()));
                 champion.add("speed", number(c.speed()));

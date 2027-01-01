@@ -26,20 +26,37 @@ states:
   famine_3: { blighted: 7%, illusioners: 0% }
   blight: { blighted: 12%, illusioners: 2% }
 
-# A Blight can bring one Scourge, and never more than one. Whether it does, and which one, is drawn
-# when the Blight begins. It appears at the world spawn and leaves with the Blight.
+# A Blight can bring a Scourge by itself. Whether it does, and which one, is drawn when the Blight
+# begins. It appears at the world spawn and leaves with the Blight. Players can draw out more (hunt:).
 # Admins: /faf scourge shows it, /faf scourge set <scourge|none> and /faf scourge roll change it.
 scourge:
   enabled: true
   chance: 75%                                          # that a Blight brings one
   appears-after: { min: 4m, typical: 6m, max: 9m }     # counted from the start of the Blight
   warning: 2m                                          # everyone is told this long before
+  health-per-player: 70%                               # more health for each further player near the world spawn
   # {scourge}: who is coming; {time}: how long is left
   ready:
     chat: "{prefix}{scourge} &7will appear at the world spawn in &f{time}&7. Get ready."
     title: "&4Get ready"
     subtitle: "{scourge} &7comes to the world spawn"
     sound: { id: "minecraft:event.raid.horn", volume: 1.0, pitch: 0.7 }
+
+# Once a Blight's first Scourge is defeated, or when none came by itself, Blighted Creatures that
+# players defeat draw out the next one. Never two at once, and a different one each time.
+hunt:
+  enabled: true
+  max-scourges: 3              # in one Blight, with the one that came by itself
+  kills: 12                    # Blighted Creatures to defeat for the next one, all players together
+  kills-per-player: 6          # this many more for each further player who is online and not idle
+  stronger: 25%                # more health for the second, twice as much more for the third
+  weapon-chance: 50%           # the later ones leave a weapon this often, compared with the first
+  more-loot: 2                 # more items of scourge-loot (loot.yaml) for the second, twice as many for the third
+  # {left}: how many are still to defeat
+  bossbar: { text: "&cThe Hunt &8· &7{left} more Blighted", color: red }
+  start:
+    chat: "{prefix}&7Something listens in the dark. Defeat &f{left} &7Blighted Creatures to draw out a Scourge."
+    sound: { id: "minecraft:block.sculk_shrieker.shriek", volume: 0.7, pitch: 0.7 }
 
 # While a Blight lasts it is midnight. The sky glides there, and to morning once it is over.
 night:

@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Periodic effects of the current state (every {@code effects.apply-interval-seconds}), on every
@@ -26,6 +27,7 @@ import java.util.Set;
 public abstract class WorldEffects<P> implements EngineListener {
 
     private static final int OVERLAP_TICKS = 60;
+    private static final String HUNGER = "minecraft:hunger";
 
     private final WorldEngine engine;
     private long tick;
@@ -35,6 +37,7 @@ public abstract class WorldEffects<P> implements EngineListener {
     }
 
     protected abstract Collection<? extends P> onlinePlayers();
+    protected abstract UUID id(P player);
 
     /**
      * Adds {@code drain} food exhaustion (unscaled) and the potion effects, if the player is alive
@@ -68,7 +71,16 @@ public abstract class WorldEffects<P> implements EngineListener {
         Effects effects = engine.currentEffects();
         float drain = (float) (effects.hungerDrainPerMinute() * interval / 60.0);
         if (drain <= 0f && effects.potionEffects().isEmpty()) return;
-        for (P player : onlinePlayers()) apply(player, drain, effects.potionEffects(), durationTicks());
+        List<Effects.PotionEffect> hunger = effects.potionEffects().stream().filter(p -> p.effect().equals(HUNGER)).toList();
+        List<Effects.PotionEffect> others = effects.potionEffects().stream().filter(p -> !p.effect().equals(HUNGER)).toList();
+        for (P player : onlinePlayers()) {
+            if (!Relief.active(id(player))) {
+                apply(player, drain, effects.potionEffects(), durationTicks());
+                continue;
+            }
+            if (!hunger.isEmpty()) remove(player, hunger, durationTicks());
+            if (!others.isEmpty()) apply(player, 0, others, durationTicks());
+        }
     }
 
     private int durationTicks() {

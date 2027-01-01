@@ -32,6 +32,7 @@ import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.food.FoodData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -157,6 +158,23 @@ public final class FabricHardship implements HardshipPlatform {
             else if (!stack.isEmpty()) Block.popResource(p.level(), p.blockPosition(), stack); // half of it fit
         }
         undelivered.accept(left);
+    }
+
+    @Override
+    public void feed(UUID player, int food, double saturation) {
+        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        if (p == null || !p.isAlive()) return;
+        // Set directly, which no state scales.
+        FoodData data = p.getFoodData();
+        int level = Math.max(data.getFoodLevel(), Math.min(20, data.getFoodLevel() + food));
+        data.setFoodLevel(level);
+        data.setSaturation(Math.max(data.getSaturationLevel(), (float) Math.min(level, data.getSaturationLevel() + saturation)));
+    }
+
+    /** Before what it ate counts. */
+    public void eats(ServerPlayer player, ItemStack item) {
+        String marker = FabricItems.marker(item);
+        if (marker != null) hardship.eats(player.getUUID(), marker);
     }
 
     // --- what this Minecraft has ---------------------------------------------------------------------
@@ -330,6 +348,7 @@ public final class FabricHardship implements HardshipPlatform {
 
     /** Its usual loot has been dropped. */
     public void died(LivingEntity dead) {
+        if (dead instanceof ServerPlayer player) hardship.playerDied(player.getUUID());
         Set<String> tags = Set.copyOf(FabricCompat.tags(dead));
         if (!(dead instanceof Enemy) && !Tags.ours(tags)) return;
         ServerPlayer killer = dead.getKillCredit() instanceof ServerPlayer p ? p : null;

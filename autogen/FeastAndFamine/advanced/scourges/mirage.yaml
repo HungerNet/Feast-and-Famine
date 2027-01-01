@@ -8,9 +8,9 @@ name: "&dThe Mirage"
 mob: "minecraft:illusioner"
 color: pink
 weight: 2                      # twice as likely as each of the others
-health: 250
-damage: 5
-ranged-damage: 6
+health: 400
+damage: 6
+ranged-damage: 7.5
 speed: 1.1
 knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
 scale: 1                       # size

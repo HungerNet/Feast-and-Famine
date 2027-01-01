@@ -21,6 +21,32 @@ strength: { health: 2.0, damage: 1.4, speed: 1.1 }
 #   bulwark    cannot be knocked back, but is slower
 traits: [ravenous, ashen, swift, bulwark]
 
+# What defeating one gives its player. relief: for that long a state's hunger penalties (exhaustion,
+# hunger drain, food that restores less, and the Hunger effect) do not touch them. More kills make it longer.
+spoils:
+  enabled: true
+  states: [blight]             # may also list famine_1, famine_2 and famine_3
+  food: 2                      # 2 is one drumstick
+  saturation: 2
+  relief: 60s
+  relief-at-most: 5m
+  # {time}: how long is left
+  message: { actionbar: "&6The hunger lets go of you &7for {time}" }
+
+# A food that some of them carry, in every state. It restores as much as in Balance and gives relief in
+# the states above, and is ordinary food everywhere else. It can be stored.
+special-food:
+  enabled: true
+  chance: 12%                  # per kill
+  surge-multiplier: 2          # in a surge
+  relief: 3m
+  item:
+    item: "minecraft:bread"
+    name: "&6Grave Bread"
+    lore:
+      - "&7Baked before the famine. It never went stale."
+      - "&8In a Blight it keeps the hunger away for a while."
+
 # {} uses the values above. A mob can have its own: { health: 1.5, damage: 1.2, speed: 1.0, traits: [swift] }
 mobs:
   "minecraft:zombie": {}

@@ -40,9 +40,9 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
     // --- hardship.yaml -------------------------------------------------------------------------
 
     /** @param worlds dimension ids in which anything dangerous may appear */
-    public record Hardship(boolean enabled, Set<String> worlds, Map<WorldState, Rates> states, ChampionPlan champion, Night night,
+    public record Hardship(boolean enabled, Set<String> worlds, Map<WorldState, Rates> states, ChampionPlan champion, Hunt hunt, Night night,
                            Surge surge, Limits limits) {
-        static final Hardship OFF = new Hardship(false, Set.of(), Map.of(), ChampionPlan.OFF, new Night(false, 20), Surge.OFF, new Limits(10, 60));
+        static final Hardship OFF = new Hardship(false, Set.of(), Map.of(), ChampionPlan.OFF, Hunt.OFF, new Night(false, 20), Surge.OFF, new Limits(10, 60));
 
         public Rates rates(WorldState state) {
             return enabled ? states.getOrDefault(state, Rates.NONE) : Rates.NONE;
@@ -62,14 +62,31 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
     public record Limits(int blightedPerPlayer, int blighted) {}
 
     /**
-     * The one champion a Blight can bring.
+     * The champion a Blight can bring by itself.
      *
      * @param chance         that a Blight brings one
      * @param after          how long after the Blight begins it appears
-     * @param warningSeconds how long before that everyone is told
+     * @param warningSeconds how long before that everyone is told; also for those of a hunt
+     * @param healthPerPlayer share of its health that each further player nearby adds
      */
-    public record ChampionPlan(boolean enabled, double chance, Timing after, double warningSeconds, MessageVariant ready) {
-        static final ChampionPlan OFF = new ChampionPlan(false, 0, new Timing(240, 360, 540), 120, MessageVariant.EMPTY);
+    public record ChampionPlan(boolean enabled, double chance, Timing after, double warningSeconds, double healthPerPlayer,
+                               MessageVariant ready) {
+        static final ChampionPlan OFF = new ChampionPlan(false, 0, new Timing(240, 360, 540), 120, 0, MessageVariant.EMPTY);
+    }
+
+    /**
+     * Defeated Blighted Creatures draw out more champions, one after the other.
+     *
+     * @param maxScourges    in one Blight, with the one that came by itself
+     * @param kills          for the next one
+     * @param killsPerPlayer more for each further player
+     * @param stronger       share of its health that the second has more; the third twice that
+     * @param weaponChance   multiplies a later one's chance to leave a weapon
+     * @param moreLoot       additional items from the second; from the third twice that
+     */
+    public record Hunt(boolean enabled, int maxScourges, int kills, int killsPerPlayer, double stronger, double weaponChance, int moreLoot,
+                       String bossbarText, String bossbarColor, MessageVariant start) {
+        static final Hunt OFF = new Hunt(false, 1, 1, 0, 0, 1, 0, "", "red", MessageVariant.EMPTY);
     }
 
     /** Midnight for as long as a Blight lasts. */
@@ -99,8 +116,25 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
      * @param followRange blocks from which it notices and hunts players
      * @param bonusLoot how much more often a Blighted Creature gives a bonus drop
      */
-    public record Blighted(boolean enabled, String name, double scale, boolean particles, double followRange, double bonusLoot, Map<String, BlightedMob> mobs) {
-        static final Blighted OFF = new Blighted(false, "{mob}", 1, false, 64, 1, Map.of());
+    public record Blighted(boolean enabled, String name, double scale, boolean particles, double followRange, double bonusLoot,
+                           Spoils spoils, SpecialFood food, Map<String, BlightedMob> mobs) {
+        static final Blighted OFF = new Blighted(false, "{mob}", 1, false, 64, 1,
+                new Spoils(false, Set.of(), 0, 0, 0, 0, MessageVariant.EMPTY), new SpecialFood(false, 0, 1, 0, null), Map.of());
+    }
+
+    /**
+     * What defeating one gives its player.
+     *
+     * @param states       where; also where the special food is more than food
+     * @param relief       seconds without hunger penalties
+     * @param reliefAtMost to which more kills can extend it
+     */
+    public record Spoils(boolean enabled, Set<WorldState> states, int food, double saturation, double relief, double reliefAtMost,
+                         MessageVariant message) {}
+
+    /** A food some of them carry. {@code surge} multiplies the chance in a surge; {@code item} is null when it is off. */
+    public record SpecialFood(boolean enabled, double chance, double surge, double relief, ItemSpec item) {
+        public static final String MARKER = "food:special";
     }
 
     /** The multipliers of one species; {@code traits}: one of them is chosen (none when empty). */
@@ -198,16 +232,25 @@ public record HardshipConfig(Hardship hardship, Blighted blighted, Map<String, C
 
     // --- bounties.yaml -------------------------------------------------------------------------
 
-    public enum Objective { KILL_BLIGHTED, KILL_SCOURGES, KILL_DIFFERENT_SCOURGES, SURGE_KILLS }
+    public enum Objective {
+        KILL_BLIGHTED, KILL_DIFFERENT_TRAITS, KILL_SCOURGES, KILL_DIFFERENT_SCOURGES, SURGE_KILLS, KILL_IN_DIFFERENT_SURGES, SURVIVE_BLIGHT;
 
-    public record Bounties(boolean enabled, Map<String, Bounty> bounties, MessageVariant completed) {
-        static final Bounties OFF = new Bounties(false, Map.of(), MessageVariant.EMPTY);
+        /** Counts different things instead of kills. */
+        public boolean different() { return this == KILL_DIFFERENT_TRAITS || this == KILL_DIFFERENT_SCOURGES || this == KILL_IN_DIFFERENT_SURGES; }
+    }
+
+    /** @param rotation how many of the rotating ones are drawn for each Blight */
+    public record Bounties(boolean enabled, int rotation, Map<String, Bounty> bounties, MessageVariant completed, MessageVariant drawn) {
+        static final Bounties OFF = new Bounties(false, 0, Map.of(), MessageVariant.EMPTY, MessageVariant.EMPTY);
     }
 
     /**
-     * @param champion only this champion counts, or "" for any
+     * @param rotates   only there in the Blights it is drawn for, and can be completed in each of them
+     * @param deathless dying loses the progress
+     * @param champion  only this champion counts, or "" for any
+     * @param order     only the champion that came as this one in its Blight counts, or 0 for any
      * @param states   the states in which progress counts
      */
-    public record Bounty(String id, String name, String description, Objective objective, int count, String champion,
-                         Set<WorldState> states, List<ItemSpec> rewards) {}
+    public record Bounty(String id, String name, String description, Objective objective, boolean rotates, boolean deathless, int count,
+                         String champion, int order, Set<WorldState> states, List<ItemSpec> rewards) {}
 }

@@ -53,11 +53,13 @@ public final class ConfigFolder {
     /** Before a file's name in the record: the default this version has for it. */
     private static final String DEFAULT = "default:";
     /** Before a file's name in the record: which missing options were added to it. Once, so that the owner can take them out again. */
-    private static final String OPTIONS = "options:", OPTIONS_NOW = "1.0-dev.17";
+    private static final String OPTIONS = "options:", OPTIONS_NOW = "1.0-dev.18";
+    /** The defaults as they were before the last change to them: what owners who changed a file started from. */
+    private static final String EARLIER_TEXTS = "/earlier/1.0-dev.17/";
     public static final String BACKUPS = STORAGE + "/backups";
     /** The backup folders of the move of the webhooks, and of the move to {@link #ADVANCED}. */
     private static final String BEFORE = "before-1.0-dev.15", BEFORE_ADVANCED = "before-1.0-dev.16",
-            BEFORE_OPTIONS = "before-1.0-dev.17";
+            BEFORE_OPTIONS = "before-1.0-dev.18", RESET = "reset";
     private static final String WRITTEN = STORAGE + "/written.json";
     static final String OLD_WEBHOOKS = "webhooks.yaml";
     private static final String OLD_LINK = "link.yaml", OLD_TOKEN = "link-token";
@@ -74,6 +76,7 @@ public final class ConfigFolder {
     private final List<String> moved = new ArrayList<>();
     private final List<String> newer = new ArrayList<>();
     private final List<String> completed = new ArrayList<>();
+    private final List<String> unable = new ArrayList<>();
 
     private ConfigFolder(Path dir, Logger logger) throws IOException {
         this.dir = dir;
@@ -142,9 +145,56 @@ public final class ConfigFolder {
         return f.created;
     }
 
+    /**
+     * The file somebody means: {@code loot}, {@code starved.yaml}, {@code scourges/starved} or
+     * {@code advanced/scourges/starved.yaml}. Null when the mod has no such file.
+     */
+    public static String find(String wanted) {
+        String w = bare(wanted);
+        for (String name : ConfigLoader.shippedFiles()) if (bare(name).equals(w) || shortName(name).equals(w)) return name;
+        return null;
+    }
+
+    /** What {@link #find} takes, one word for each file. */
+    public static List<String> names() { return ConfigLoader.shippedFiles().stream().map(ConfigFolder::shortName).toList(); }
+
+    /** Whether this is a Scourge that the owner made, which has no default. */
+    public static boolean own(Path dir, String wanted) {
+        String id = bare(wanted).replaceFirst("^scourges/", "");
+        return find(wanted) == null && HardshipLoader.CHAMPION_ID.matcher(id).matches() && Files.exists(dir.resolve(HardshipLoader.CHAMPIONS + id + ".yaml"));
+    }
+
+    private static String bare(String name) {
+        return name.strip().toLowerCase(java.util.Locale.ROOT).replace('\\', '/').replaceFirst("^" + ADVANCED, "").replaceFirst("\\.ya?ml$", "");
+    }
+
+    private static String shortName(String name) { return bare(name).substring(bare(name).lastIndexOf('/') + 1); }
+
+    /**
+     * Gives one file ({@link #find}) its default again.
+     *
+     * @return where the one that was there is now, from the configuration folder; "" when there was none, null when it was the default already
+     */
+    public static String reset(Path dir, String name) throws IOException {
+        ConfigFolder f = new ConfigFolder(dir, null);
+        Path file = dir.resolve(name);
+        String now = shipped(name), kept = "";
+        if (Files.exists(file)) {
+            if (same(file, now)) return null;
+            kept = dir.relativize(f.backup(file, RESET, name)).toString().replace('\\', '/');
+        }
+        f.write(name, now);
+        f.written.put(DEFAULT + name, hash(now));
+        f.written.put(OPTIONS + name, OPTIONS_NOW);
+        f.remember();
+        return kept;
+    }
+
     /** The text of a file as it comes with the mod, or null. */
-    static String shipped(String name) throws IOException {
-        try (InputStream in = ConfigFolder.class.getResourceAsStream("/autogen/" + name)) {
+    static String shipped(String name) throws IOException { return resource("/autogen/" + name); }
+
+    private static String resource(String path) throws IOException {
+        try (InputStream in = ConfigFolder.class.getResourceAsStream(path)) {
             return in == null ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
@@ -254,9 +304,9 @@ public final class ConfigFolder {
         }
     }
 
-    /** Writes the options that are missing in files the owner changed or made ({@link MissingOptions}). */
+    /** Brings the options of this version into files the owner changed or made ({@link MissingOptions}, {@link NewDefaults}). */
     private void options() throws IOException {
-        Set<String> names = new LinkedHashSet<>(List.of(HardshipLoader.HARDSHIP, HardshipLoader.BOUNTIES));
+        Set<String> names = new LinkedHashSet<>(List.of(HardshipLoader.HARDSHIP, HardshipLoader.LOOT, HardshipLoader.BLIGHTED, HardshipLoader.BOUNTIES));
         Path folder = dir.resolve(HardshipLoader.CHAMPIONS);
         if (Files.isDirectory(folder)) {
             try (Stream<Path> files = Files.list(folder)) {
@@ -271,8 +321,18 @@ public final class ConfigFolder {
             String text = text(file), now = shipped(name);
             if (text == null) continue;
             if (now == null || !same(file, now)) {
-                String next = MissingOptions.add(name, text);
-                if (next == null) continue; // not now: it may have a problem that the owner will correct
+                HardshipConfig before = MissingOptions.read(name, text);
+                if (before == null) continue; // not now: it has a problem that the owner will correct
+                String next = MissingOptions.add(name, text, !written.containsKey(OPTIONS + name)), old = resource(EARLIER_TEXTS + name);
+                if (next != null && now != null && old != null) {
+                    // Who wants no Scourges is not given a hunt for them.
+                    if (name.equals(HardshipLoader.HARDSHIP) && !before.hardship().hunt().enabled()) now = now.replace("\nhunt:\n  enabled: true\n", "\nhunt:\n  enabled: false\n");
+                    next = NewDefaults.merge(next, old, now);
+                }
+                if (next == null || MissingOptions.read(name, next) == null) {
+                    unable.add(name);
+                    next = text;
+                }
                 if (!next.equals(text)) {
                     backup(file, BEFORE_OPTIONS, name);
                     write(name, next);
@@ -414,13 +474,18 @@ public final class ConfigFolder {
         }
         if (!updated.isEmpty()) logger.info("Updated to this version's defaults, because you had not changed them: " + String.join(", ", updated));
         if (!completed.isEmpty()) {
-            logger.info("Options that were missing are written out now, with the values they had: " + String.join(", ", completed)
-                    + ". The files as they were are in " + BACKUPS + "/" + BEFORE_OPTIONS + "/");
+            logger.info("What is new in this version was added to files you changed: " + String.join(", ", completed)
+                    + ". What you had set yourself is as it was. The files as they were are in " + BACKUPS + "/" + BEFORE_OPTIONS + "/");
+        }
+        if (!unable.isEmpty()) {
+            logger.warn("What is new in this version could not be written into " + String.join(", ", unable)
+                    + ", so these files stay as they are. New options work with their defaults; /faf config reset <file> writes the new file");
         }
         newer.removeAll(completed);
+        newer.removeAll(unable);
         if (!newer.isEmpty()) {
             logger.info("This version has new defaults for files you changed. Yours are used as they are: " + String.join(", ", newer)
-                    + ". To see a new one, move yours somewhere else and run /faf reload");
+                    + ". /faf config reset <file> replaces one with the new default");
         }
     }
 
@@ -462,10 +527,11 @@ public final class ConfigFolder {
         written.put(name, hash(text));
     }
 
-    private void backup(Path file, String before, String name) throws IOException {
+    private Path backup(Path file, String before, String name) throws IOException {
         Path to = free(dir.resolve(BACKUPS).resolve(before).resolve(name));
         Files.createDirectories(to.getParent());
         Files.copy(file, to, StandardCopyOption.COPY_ATTRIBUTES);
+        return to;
     }
 
     private void move(Path file, String name) throws IOException {

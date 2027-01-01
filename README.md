@@ -141,7 +141,7 @@ Purpur and Folia) is created on first start, with every file in it. Most servers
 |---|---|
 | `settings.yaml` | Initial state, transition warnings, autosave, command permissions, display channels and the message prefix, join messages, boss bar, player defaults, [webhooks](#webhooks). |
 | `balancing.yaml` | How the world moves: how long each state lasts, how often it reconsiders and how often Blight comes. See [Balancing](#balancing). |
-| `hardship.yaml` | How dangerous each state is; the Scourge of a Blight, its night and its surges. See [Hardship](#hardship). |
+| `hardship.yaml` | How dangerous each state is; the Scourges of a Blight and the hunt for them, its night and its surges. See [Hardship](#hardship). |
 | `loot.yaml` | What kills are worth, and golden apples in Plenty. |
 
 Everything else is in `advanced/`:
@@ -149,16 +149,16 @@ Everything else is in `advanced/`:
 | File | Contents |
 |---|---|
 | `advanced/states/<state>.yaml` | What a state is **like**: name, colour, tiers (Balance and Plenty), arrival, join and warning messages, boss bar, gameplay effects. |
-| `advanced/blighted.yaml` | Which mobs can become Blighted Creatures, and how strong they are. |
+| `advanced/blighted.yaml` | Which mobs can become Blighted Creatures, how strong they are, and what defeating one gives: food, relief and Grave Bread. |
 | `advanced/scourges/<id>.yaml` | One file per Scourge: its mob, abilities, weapons and messages. |
 | `advanced/bounties.yaml` | Goals for players, and their rewards. |
 
-A new file in `advanced/scourges/` is a new Scourge. To go back to a default, delete the file and run `/faf reload`, which
-writes it again. `storage/` belongs to the mod; `storage/backups/` has what an update replaced.
+A new file in `advanced/scourges/` is a new Scourge. To go back to a default, run
+`/faf config reset <file>`, for example `/faf config reset loot`. It keeps a copy of yours. `storage/` belongs to the mod; `storage/backups/` has what an update replaced.
 
-**Updates** keep what you set. A file you left as it was gets the new version's defaults. In `hardship.yaml`,
-`advanced/bounties.yaml` and the Scourge files, also those you made, options that are missing are added once, with the
-value they had anyway. The console says which files changed.
+**Updates** keep what you set. A file you left as it was gets the new version's defaults. In one you changed, what is new is
+added with its comments, and a value you left at the old default becomes the new one. What you changed, added or took out
+stays that way. The console says which files changed, and a copy of each is in `storage/backups/`.
 
 Every file explains its own keys in comments; `advanced/states/balance.yaml` has the full reference.
 Durations always need units (`90s`, `20m`, `1h 30m`), and chances are percentages (`6%`,
@@ -267,17 +267,23 @@ long a state lasts or where it leads. Everything is vanilla mobs, items and soun
 |---|---|---|---|---|
 | Natural monsters that become Blighted | 2% | 4% | 7% | 12% (24% in a surge) |
 | Illusioners | | | | 2% |
-| Rare vanilla drops | ×1.25 | ×1.5 | ×2 | ×2.5 (×3.5 in a surge) |
-| Extra treasure per kill | 0.4% | 0.8% | 1.5% | 3% (4.5% in a surge) |
+| Rare vanilla drops | ×1.25 | ×1.5 | ×2 | ×3 (×4.2 in a surge) |
+| Extra treasure per kill | 0.8% | 1.5% | 3% | 5% (7.5% in a surge) |
 
 * **Blighted Creatures** are stronger, larger versions of ordinary monsters with one of four traits. They notice
   players from 64 blocks away and hunt them.
+* **In a Blight, defeating one feeds you** a little, and for a minute the Blight's hunger does not touch you. More of them
+  make that longer, up to 5 minutes. Some carry **Grave Bread**, which can be stored: eaten in a Blight, it gives 3 minutes.
 * **Endless night.** When a Blight comes, the sky glides to midnight and stays there. When it passes, the sky glides
   on to morning. This moves the main world's real time.
-* **One Scourge at most per Blight**, with a 75% chance. It appears at the world spawn a few minutes in, and everyone
+* **A Scourge** comes by itself in 75% of Blights. It appears at the world spawn a few minutes in, and everyone
   is told two minutes before (`warning`). It leaves with the Blight, but finishes a fight it is in (3 minutes at most).
+* **The hunt.** When it is defeated, or when none came, players can draw out the next: 12 Blighted Creatures, and 6 more for
+  each further player. A bar shows how many are left. At most three Scourges come in a Blight, never two at once, and each
+  is another one. The second has 25% more health, the third 50%. They leave more loot, but a weapon only half as often.
 * **Blight Surges** are short, unpredictable outbursts with more monsters and better loot.
-* **Bounties**: `/faf bounties`. Rewards go straight to the player.
+* **Bounties**: `/faf bounties`. Rewards go straight to the player. Five are always there, and each Blight draws three more
+  that only count in it.
 * **Golden apples**: in Plenty, 10% of the apples that fall from oak and dark oak leaves are golden.
 
 | Scourge | Is a | Color | Leaves (50%) |
@@ -290,8 +296,8 @@ long a state lasts or where it leads. Everything is vanilla mobs, items and soun
 | The Mirage (twice as likely to come as each of the others) | illusioner | pink | Shatterglass |
 
 The color is that of its outline and boss bar. A Scourge holds a Totem of Undying and loses at most a fifth of its
-health to one hit, so it cannot be killed at once. It gets 30% more health per further player near the spawn when it
-appears. Everyone who dealt at least a tenth of its health gets credit for bounties.
+health to one hit, so it cannot be killed at once. It gets 70% more health per further player near the spawn when it
+appears (`health-per-player`). Below 60% and 30% of its health it fights harder, the Mirage in three steps. Everyone who dealt at least a tenth of its health gets credit for bounties.
 
 **Their weapons:**
 
@@ -345,13 +351,14 @@ Good to know:
 | `/faf settings [<setting> [true\|false]]` | `settings` | 0 | A player's own preferences: `join-messages`, `actionbar`, `bossbar`. Saved per player. |
 | `/faf info` | `info` | 0 | What the current state does to hunger, and where it can lead. |
 | `/faf bounties [claim]` | `bounties` | 0 | A player's bounties. `claim`: rewards that did not fit into the inventory. |
-| `/faf scourge [query]` | `scourge` | 3 | This Blight's Scourge: who, when, and where it is. |
-| `/faf scourge set <scourge\|none>` | `scourge` | 3 | Chooses this Blight's Scourge. Players still get the whole warning. |
-| `/faf scourge roll` | `scourge` | 3 | Draws this Blight's Scourge again. It always picks one. |
+| `/faf scourge [query]` | `scourge` | 3 | This Blight's Scourge: who, when, and where it is, and how the hunt goes. |
+| `/faf scourge set <scourge\|none>` | `scourge` | 3 | Chooses this Blight's next Scourge. Players still get the whole warning. `none`: no more in this Blight. |
+| `/faf scourge roll` | `scourge` | 3 | Draws this Blight's next Scourge now. It always picks one. |
 | `/faf scourge spawn <scourge> [player]` | `scourge` | 3 | Calls one now, in any state, at the world spawn or near a player. It stays until it is defeated. |
 | `/faf scourge weapon <weapon> [player]` | `scourge` | 3 | Gives one of their weapons. |
 | `/faf surge [query\|start\|stop]` | `surge` | 2 | The Blight Surge. |
 | `/faf reload` | `reload` | 3 | Reloads the configuration folder. |
+| `/faf config reset <config>` | `reload` | 3 | Gives one file its default again and reloads: `loot`, `bounties`, `starved` or a path such as `advanced/states/blight.yaml`. The file as it was goes to `storage/backups/reset/`. |
 | `/faf balance [check]` | `debug` | 3 | What the balancing adds up to: time per state, tier ages, Blights a day. `check` reads the files on disk without applying them. |
 | `/faf debug [evaluate\|webhook\|hardship]` | `debug` | 3 | Internals and timing. `evaluate` runs a real evaluation now; `webhook` sends a test webhook; `hardship` shows spawn and loot rates, what is loaded and the sky. |
 
@@ -378,7 +385,7 @@ the evaluations held, the timing, when the next tier begins and a pending change
 | `config/FeastAndFamine/` or `plugins/FeastAndFamine/` | The configuration (see above). |
 | `<world>/feastandfamine/state.json` | The saved world: state, age, evaluations held and any pending change. The tier is not stored: it follows from the age. Written atomically; the previous copy is kept as `state.json.bak`. |
 | `<world>/feastandfamine/players.json` | Players' `/faf settings` choices. |
-| `<world>/feastandfamine/hardship.json` | This Blight's Scourge and the surge. |
+| `<world>/feastandfamine/hardship.json` | This Blight's Scourges, the hunt, its bounties and the surge. |
 | `<world>/feastandfamine/bounties.json` | Bounty progress and rewards that wait to be claimed. |
 
 If `state.json` is unreadable, the mod uses `state.json.bak`. If both are unreadable, it moves
@@ -397,8 +404,8 @@ some events with `events: [...]`.
 | `faf_state_changed` | The world entered a new state. |
 | `faf_tier_changed` | Balance or Plenty reached the age of its next tier (`tier_1` → `tier_2` → `tier_3`; at most two per visit, none while a change is pending), or an admin set a tier. |
 | `faf_transition_warning` | A change has been decided and comes soon. |
-| `faf_scourge_warning` | A Blight's Scourge comes soon. Adds `scourge` (`id`, `name`, `color`) and `seconds_left`. |
-| `faf_scourge_appeared` | It is at the world spawn. Adds `scourge`. |
+| `faf_scourge_warning` | A Blight's Scourge comes soon. Adds `scourge` (`id`, `name`, `color`), `seconds_left` and `number` (which one of this Blight, from 1). |
+| `faf_scourge_appeared` | It is at the world spawn. Adds `scourge` and `number`. |
 | `faf_scourge_defeated` | Adds `scourge`, `players` (who defeated it) and `weapon` (its name if it was left, else `null`). |
 | `faf_surge_started`, `faf_surge_ended` | A Blight Surge. |
 | `faf_bounty_completed` | Adds `player` and `bounty` (`id`, `name`). |

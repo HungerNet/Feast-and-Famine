@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Applies {@link WorldEffects} through the Bukkit API, on the thread that owns each player. */
@@ -45,6 +46,9 @@ final class PaperEffects extends WorldEffects<Player> {
     protected Collection<? extends Player> onlinePlayers() {
         return List.copyOf(Bukkit.getOnlinePlayers());
     }
+
+    @Override
+    protected UUID id(Player player) { return player.getUniqueId(); }
 
     @Override
     protected void apply(Player player, float drain, List<Effects.PotionEffect> effects, int durationTicks) {

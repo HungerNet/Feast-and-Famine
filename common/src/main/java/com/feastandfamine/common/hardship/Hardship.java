@@ -19,12 +19,14 @@ import com.feastandfamine.common.display.WorldDisplay;
 import com.feastandfamine.common.engine.EngineListener;
 import com.feastandfamine.common.engine.StateChange;
 import com.feastandfamine.common.engine.WorldEngine;
+import com.feastandfamine.common.gameplay.Relief;
 import com.feastandfamine.common.hardship.HardshipPlatform.Kind;
 import com.feastandfamine.common.hardship.HardshipPlatform.Place;
 import com.feastandfamine.common.hardship.HardshipPlatform.Spot;
 import com.feastandfamine.common.persistence.AtomicJsonFile;
 import com.feastandfamine.common.state.WorldState;
 import com.feastandfamine.common.webhook.WebhookPublisher;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import java.io.IOException;
@@ -55,10 +57,8 @@ public final class Hardship implements EngineListener {
     }
 
     private static final double NEAR_CHAMPION = 64;
-    /** Share of its health a champion gets for each further player near the spawn. */
-    public static final double HEALTH_PER_PLAYER = 0.3;
     private static final int RETRY_TICKS = 600;
-    private static final String SURGE_BAR = "surge";
+    private static final String SURGE_BAR = "surge", HUNT_BAR = "hunt";
 
     private final WorldEngine engine;
     private final WorldDisplay<?> display;
@@ -82,6 +82,10 @@ public final class Hardship implements EngineListener {
     private final Map<String, WorldDisplay.Bar> bars = new ConcurrentHashMap<>();
     private final Map<MobBody, Set<String>> early = new ConcurrentHashMap<>();
     private BountyBoard bounties = new BountyBoard();
+    /** The Blight that runs or ran last, and the rotating bounties it has. */
+    private long blight = -1;
+    private final Set<String> drawn = new LinkedHashSet<>();
+    private boolean announceDrawn;
     /** Counts famines, from the first stage until Balance returns; a bounty can be completed once in each. */
     private long hardship;
     private long tick;
@@ -109,6 +113,8 @@ public final class Hardship implements EngineListener {
         load();
         publish();
         report();
+        // A Blight that began before this version did not draw any.
+        if (engine.currentState() == WorldState.BLIGHT && blight != visit()) drawBounties();
         started = true;
         // Mobs that were loaded with the world, before its state was known.
         early.forEach((body, tags) -> body.every(1, () -> {
@@ -132,6 +138,9 @@ public final class Hardship implements EngineListener {
                 engine.pending().isPresent(), random));
         if (surges.running()) surgeBar();
         champion();
+        hunt();
+        if (announceDrawn) announceBounties();
+        if (tick % 200 == 0) save();
         if (tick % 1_200 == 0) damping.prune(config.loot().damping());
         if (bounties.takeChanged()) saveBounties();
     }
@@ -142,6 +151,7 @@ public final class Hardship implements EngineListener {
         save();
         saveBounties();
         bars.clear();
+        Relief.clear();
     }
 
     @Override
@@ -150,7 +160,13 @@ public final class Hardship implements EngineListener {
         if (to.famineStage() > 0 && change.from().famineStage() == 0) hardship++;
         if (surges.running() && !config().hardship().surge().states().contains(to)) surge(surges.end(config().hardship().surge(), active()));
         publish();
-        if (to == WorldState.BLIGHT) drawChampion();
+        if (change.from() == WorldState.BLIGHT && to != WorldState.BLIGHT && config().hardship().enabled()) {
+            for (Spot p : platform.players()) bounties.survived(config().bounties(), p.id(), hardship, blight, drawn).forEach(b -> completed(p.id(), b));
+        }
+        if (to == WorldState.BLIGHT) {
+            drawChampion();
+            drawBounties();
+        }
         save();
     }
 
@@ -185,6 +201,7 @@ public final class Hardship implements EngineListener {
             for (AbilityConfig a : abilities) if (a.settings().containsKey("effect")) check(out, where, Kind.EFFECT, a.text("effect"));
         }
         for (String mob : c.blighted().mobs().keySet()) check(out, "advanced/blighted.yaml", Kind.MOB, mob);
+        if (c.blighted().food().enabled()) check(out, "advanced/blighted.yaml", c.blighted().food().item());
         for (String leaves : c.loot().goldenApples().leaves()) check(out, "loot.yaml", Kind.BLOCK, leaves);
         for (PoolEntry e : c.loot().pool()) check(out, "loot.yaml", e.item());
         for (PoolEntry e : c.loot().champion().pool()) check(out, "loot.yaml", e.item());
@@ -201,22 +218,27 @@ public final class Hardship implements EngineListener {
         if (!platform.known(kind, id)) out.add(where + ": this Minecraft version has no " + kind.name().toLowerCase() + " " + id + "; it is left out");
     }
 
-    // --- the champion of a Blight --------------------------------------------------------------------
+    // --- the champions of a Blight --------------------------------------------------------------------
 
     private void drawChampion() {
         HardshipConfig.ChampionPlan p = config().hardship().champion();
         boolean comes = config().hardship().enabled() && p.enabled() && random.nextDouble() < p.chance();
-        Champion c = comes ? pick() : null;
+        Champion c = comes ? pick(Set.of()) : null;
         plan.begin(visit(), c == null ? null : c.id(), p.after().sampleTicks(random, 20));
     }
 
-    private Champion pick() {
+    /** @param without not one of these, unless there is no other */
+    private Champion pick(Set<String> without) {
         List<Champion> possible = new ArrayList<>();
         double total = 0;
         for (Champion c : config().champions().values()) {
             if (!c.enabled() || c.weight() <= 0 || !platform.known(Kind.MOB, c.mob())) continue;
             possible.add(c);
             total += c.weight();
+        }
+        if (!without.isEmpty() && possible.stream().anyMatch(c -> !without.contains(c.id()))) {
+            possible.removeIf(c -> without.contains(c.id()));
+            total = possible.stream().mapToDouble(Champion::weight).sum();
         }
         double draw = random.nextDouble() * total;
         for (Champion c : possible) if ((draw -= c.weight()) < 0) return c;
@@ -229,7 +251,10 @@ public final class Hardship implements EngineListener {
     private void champion() {
         if (!blight() || plan.visit != visit() || plan.champion == null || plan.came) return;
         Champion c = config().champions().get(plan.champion);
-        if (c == null || !c.enabled()) return;
+        if (c == null || !c.enabled()) {
+            plan.next(null, 0); // taken out of the configuration
+            return;
+        }
         long age = engine.stateAgeTicks(), warning = Math.round(config().hardship().champion().warningSeconds() * 20);
         if (!plan.warned && age >= plan.at - warning) {
             plan.warned = true;
@@ -241,6 +266,7 @@ public final class Hardship implements EngineListener {
                 webhooks.hardship("faf_scourge_warning", config().hardship().champion().ready(), values, o -> {
                     o.add("scourge", describe(c));
                     o.addProperty("seconds_left", (plan.at - age) / 20);
+                    o.addProperty("number", plan.number + 1);
                 });
             }
         }
@@ -250,8 +276,10 @@ public final class Hardship implements EngineListener {
         Place spawn = platform.spawn();
         int fighters = Math.max(1, Math.min(6, (int) players.active().stream()
                 .filter(p -> p.world().equals(spawn.world()) && Math.hypot(p.x() - spawn.x(), p.z() - spawn.z()) <= NEAR_CHAMPION).count()));
-        platform.place(null, c.mob(), SpawnDirector.championProfile(c, 1 + HEALTH_PER_PLAYER * (fighters - 1), Tags.blight(visit)), 0, 12, body -> {
-            if (body != null) roster.champion(body, c, false, visit);
+        double health = (1 + config().hardship().champion().healthPerPlayer() * (fighters - 1)) * (1 + config().hardship().hunt().stronger() * plan.number);
+        MobProfile profile = SpawnDirector.championProfile(c, health, Tags.blight(visit), Tags.order(plan.number + 1));
+        platform.place(null, c.mob(), profile, 0, 12, body -> {
+            if (body != null) roster.champion(body, c, profile.tags());
             platform.runGlobal(() -> arrived(c, visit, body != null, spawn));
         });
     }
@@ -268,12 +296,62 @@ public final class Hardship implements EngineListener {
             plan.complained = true;
             return;
         }
-        plan.came = true;
+        plan.arrived();
         save();
         Map<String, String> values = Map.of("scourge", c.name() + "&r");
         display.announce(c.arrival(), values, null);
-        webhooks.hardship("faf_scourge_appeared", c.arrival(), values, o -> o.add("scourge", describe(c)));
+        webhooks.hardship("faf_scourge_appeared", c.arrival(), values, o -> {
+            o.add("scourge", describe(c));
+            o.addProperty("number", plan.number);
+        });
         logger.info("The Scourge " + c.id() + " has appeared at the world spawn");
+    }
+
+    // --- the hunt for the next one -------------------------------------------------------------------
+
+    private boolean hunting() {
+        HardshipConfig.Hunt h = config().hardship().hunt();
+        return blight() && h.enabled() && config().hardship().champion().enabled() && plan.visit == visit() && !plan.none && !plan.underWay()
+                && plan.number < h.maxScourges();
+    }
+
+    /** Blighted Creatures the next one takes in all, with who is playing now. */
+    private int needed() {
+        HardshipConfig.Hunt h = config().hardship().hunt();
+        return h.kills() + h.killsPerPlayer() * Math.max(0, players.active().size() - 1);
+    }
+
+    private int huntLeft() { return Math.max(1, (int) Math.ceil((1 - plan.hunted) * needed() - 1e-6)); }
+
+    /** Every second. */
+    private void hunt() {
+        if (!hunting()) {
+            bars.remove(HUNT_BAR);
+            return;
+        }
+        HardshipConfig.Hunt h = config().hardship().hunt();
+        Map<String, String> values = Map.of("left", String.valueOf(huntLeft()));
+        if (!plan.told) {
+            plan.told = true;
+            save();
+            display.announce(h.start(), values, null);
+        }
+        if (!h.bossbarText().isEmpty()) {
+            bars.put(HUNT_BAR, new WorldDisplay.Bar(new BossbarView(DisplayText.colorize(h.bossbarText().replace("{left}", values.get("left"))), h.bossbarColor(),
+                    "progress", (float) Math.min(1, plan.hunted)), null, true));
+        }
+    }
+
+    /** A share, so that what was reached is not lost when somebody joins. */
+    private void hunted(double worth) {
+        if (!hunting()) return;
+        plan.hunted += worth / needed();
+        if (plan.hunted < 1 - 1e-6) return;
+        Champion c = pick(plan.before);
+        if (c == null) plan.none = true;
+        else plan.next(c.id(), engine.stateAgeTicks() + Math.round(config().hardship().champion().warningSeconds() * 20));
+        save();
+        hunt();
     }
 
     /** {@code /faf scourge}: what is known about this Blight's champion. */
@@ -282,7 +360,7 @@ public final class Hardship implements EngineListener {
         if (!blight()) {
             out.add("There is no Blight, so there is no Scourge.");
         } else if (plan.visit != visit() || plan.champion == null) {
-            out.add("This Blight has no Scourge.");
+            out.add(plan.number == 0 ? "This Blight has no Scourge." : "The next Scourge has not been drawn yet.");
         } else {
             String name = championName(plan.champion);
             if (!plan.came) {
@@ -296,6 +374,8 @@ public final class Hardship implements EngineListener {
                 out.add(name + (brain == null ? " has appeared, but nobody is near it (its chunk is not loaded) or it is gone." : " is here: " + brain.place() + "."));
             }
         }
+        if (hunting()) out.add("Hunt: " + huntLeft() + " more Blighted Creature(s) draw out the next one. " + plan.number + " of "
+                + config().hardship().hunt().maxScourges() + " came in this Blight.");
         for (ChampionBrain b : roster.champions()) if (b.summoned()) out.add("Called by an admin: " + championName(b.champion().id()) + ", " + b.place() + ".");
         return out;
     }
@@ -310,9 +390,10 @@ public final class Hardship implements EngineListener {
         Result refused = cannotChange();
         if (refused != null) return refused;
         if (id.equals("none")) {
-            plan.begin(visit(), null, 0);
+            plan.next(null, 0);
+            plan.none = true;
             save();
-            return Result.ok("This Blight will have no Scourge.");
+            return Result.ok("This Blight will have no " + (plan.number > 0 ? "other " : "") + "Scourge.");
         }
         Champion c = config().champions().get(id);
         if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
@@ -324,15 +405,16 @@ public final class Hardship implements EngineListener {
     public Result rollChampion() {
         Result refused = cannotChange();
         if (refused != null) return refused;
-        Champion c = pick();
+        Champion c = pick(plan.before);
         return c == null ? Result.no("No Scourge is enabled in advanced/scourges/.") : decide(c);
     }
 
     private Result cannotChange() {
         if (!config().hardship().enabled()) return Result.no("Hardship is turned off in hardship.yaml.");
         if (engine.currentState() != WorldState.BLIGHT) return Result.no("Scourges only come with a Blight, and there is none. /faf scourge spawn calls one at any time.");
-        if (plan.visit == visit() && (plan.came || plan.placing)) {
-            return Result.no("This Blight already had its Scourge: " + championName(plan.champion) + ". /faf scourge spawn calls another one.");
+        if (plan.visit != visit()) plan.begin(visit(), null, 0);
+        if (plan.underWay() && (plan.came || plan.placing)) {
+            return Result.no("This Blight's Scourge is already here: " + championName(plan.champion) + ". /faf scourge spawn calls another one.");
         }
         return null;
     }
@@ -340,8 +422,9 @@ public final class Hardship implements EngineListener {
     private Result decide(Champion c) {
         long age = engine.stateAgeTicks(), warning = Math.round(config().hardship().champion().warningSeconds() * 20);
         // Everyone gets the whole warning, also about a champion that was changed at the last moment.
-        boolean planned = plan.visit == visit() && plan.champion != null && !plan.warned;
-        plan.begin(visit(), c.id(), Math.max(planned ? plan.at : 0, age + warning));
+        boolean planned = plan.underWay() && !plan.warned;
+        plan.none = false;
+        plan.next(c.id(), Math.max(planned ? plan.at : 0, age + warning));
         save();
         return Result.ok(championName(c.id()) + " will appear at the world spawn in " + Units.describeSeconds((plan.at - age) / 20.0) + ".");
     }
@@ -351,9 +434,10 @@ public final class Hardship implements EngineListener {
         Champion c = config().champions().get(id);
         if (c == null) return Result.no("There is no Scourge " + id + " (" + String.join(", ", championIds()) + ").");
         if (!platform.known(Kind.MOB, c.mob())) return Result.no("This Minecraft version has no " + c.mob() + ".");
-        platform.place(near, c.mob(), SpawnDirector.championProfile(c, 1, Tags.SUMMONED), near == null ? 0 : 4, 12, body -> {
+        MobProfile profile = SpawnDirector.championProfile(c, 1, Tags.SUMMONED);
+        platform.place(near, c.mob(), profile, near == null ? 0 : 4, 12, body -> {
             if (body == null) logger.warn("The Scourge " + id + " could not be called: there is no room, or another plugin or the peaceful difficulty prevents it");
-            else roster.champion(body, c, true, -1);
+            else roster.champion(body, c, profile.tags());
         });
         return Result.ok("Calling " + championName(id) + ". It stays until it is defeated.");
     }
@@ -484,39 +568,109 @@ public final class Hardship implements EngineListener {
         ChampionBrain brain = roster.brain(death.mobId());
         if (brain != null) return new LootDirector.Drops(brain.died(), 0);
         if (LootDirector.counts(death) && Tags.championId(death.tags()) == null) {
+            double worth = loot.worth(death);
             boolean blighted = death.tags().contains(Tags.BLIGHTED);
-            if (blighted || view.surge()) platform.runGlobal(() -> credit(death.player(), blighted, null));
+            if (blighted || view.surge()) {
+                String trait = Tags.trait(death.tags());
+                platform.runGlobal(() -> {
+                    credit(death.player(), blighted, trait, null, 0);
+                    if (!blighted || worth <= 0) return;
+                    hunted(worth);
+                    spoils(death.player());
+                });
+            }
+            return loot.ordinary(death, worth);
         }
-        return loot.ordinary(death);
+        return LootDirector.Drops.NONE;
     }
+
+    /** Defeating a Blighted Creature feeds, and keeps the state's hunger away for a while. */
+    private void spoils(UUID player) {
+        HardshipConfig.Spoils s = config().blighted().spoils();
+        if (!s.enabled() || !s.states().contains(engine.currentState())) return;
+        if (s.food() > 0 || s.saturation() > 0) platform.feed(player, s.food(), s.saturation());
+        if (s.relief() > 0) relieved(player, Relief.grant(player, s.relief(), s.reliefAtMost()));
+    }
+
+    private void relieved(UUID player, double seconds) {
+        display.announce(config().blighted().spoils().message(), Map.of("time", Units.describeSeconds(Math.round(seconds))), Set.of(player));
+    }
+
+    /** A player is about to eat an item with this marker. It counts as eaten under what this grants. On their thread. */
+    public void eats(UUID player, String marker) {
+        HardshipConfig.Blighted b = view.config().blighted();
+        if (!HardshipConfig.SpecialFood.MARKER.equals(marker) || !b.food().enabled() || !b.spoils().states().contains(view.state())) return;
+        // At least for the bite itself.
+        double seconds = Relief.grant(player, Math.max(1, b.food().relief()), Math.max(b.food().relief(), Math.max(1, b.spoils().reliefAtMost())));
+        platform.runGlobal(() -> relieved(player, seconds));
+    }
+
+    /** On any thread. */
+    public void playerDied(UUID player) { platform.runGlobal(() -> bounties.died(config().bounties(), player)); }
 
     // --- bounties ------------------------------------------------------------------------------------
 
-    private void credit(UUID player, boolean blighted, String champion) {
-        for (Bounty b : bounties.kill(config().bounties(), player, engine.currentState(), hardship, blighted, champion, surges.running() ? surges.number : -1)) {
-            Map<String, String> values = Map.of("bounty", b.name() + "&r");
-            display.announce(config().bounties().completed(), values, Set.of(player));
-            Spot who = platform.players().stream().filter(p -> p.id().equals(player)).findFirst().orElse(null);
-            webhooks.hardship("faf_bounty_completed", null, values, o -> {
-                JsonObject bounty = new JsonObject();
-                bounty.addProperty("id", b.id());
-                bounty.addProperty("name", DisplayText.strip(DisplayText.colorize(b.name())));
-                o.add("bounty", bounty);
-                o.addProperty("player", who == null ? null : who.name());
-            });
-            saveBounties(); // before anything is handed out
-            claim(player);
-        }
+    /** The rotating bounties that are there now. */
+    private Set<String> drawn() { return blight() && blight == visit() ? drawn : Set.of(); }
+
+    private void drawBounties() {
+        blight = visit();
+        drawn.clear();
+        if (!config().hardship().enabled() || !config().bounties().enabled()) return;
+        List<Bounty> possible = new ArrayList<>(config().bounties().bounties().values().stream().filter(b -> b.rotates() && possible(b)).toList());
+        while (!possible.isEmpty() && drawn.size() < config().bounties().rotation()) drawn.add(possible.remove(random.nextInt(possible.size())).id());
+        announceDrawn = !drawn.isEmpty();
+        save();
     }
 
-    public record BountyLine(String name, String description, int progress, int count, boolean done, List<String> rewards) {}
+    /** Whether a Blight can have what this one asks for. */
+    private boolean possible(Bounty b) {
+        HardshipConfig.Hardship h = config().hardship();
+        int most = !h.champion().enabled() ? 0 : h.hunt().enabled() ? h.hunt().maxScourges() : h.champion().chance() > 0 ? 1 : 0;
+        return b.states().contains(WorldState.BLIGHT) && switch (b.objective()) {
+            case KILL_SCOURGES -> most >= Math.max(1, b.order()) && (b.champion().isEmpty() || config().champion(b.champion()).filter(Champion::enabled).isPresent());
+            case KILL_DIFFERENT_SCOURGES -> most >= b.count();
+            case SURGE_KILLS, KILL_IN_DIFFERENT_SURGES -> h.surge().enabled() && h.surge().states().contains(WorldState.BLIGHT) && h.surge().chancePerMinute() > 0;
+            default -> config().blighted().enabled() && h.rates(WorldState.BLIGHT).blighted() > 0;
+        };
+    }
+
+    private void announceBounties() {
+        announceDrawn = false;
+        List<String> names = config().bounties().bounties().values().stream().filter(b -> drawn().contains(b.id())).map(b -> b.name() + "&r").toList();
+        if (!names.isEmpty()) display.announce(config().bounties().drawn(), Map.of("bounties", String.join("&7, &f", names)), null);
+    }
+
+    private void credit(UUID player, boolean blighted, String trait, String champion, int order) {
+        BountyBoard.Kill kill = new BountyBoard.Kill(engine.currentState(), hardship, visit(), drawn(), blighted, trait, champion, order,
+                surges.running() ? surges.number : -1);
+        bounties.kill(config().bounties(), player, kill).forEach(b -> completed(player, b));
+    }
+
+    private void completed(UUID player, Bounty b) {
+        Map<String, String> values = Map.of("bounty", b.name() + "&r");
+        display.announce(config().bounties().completed(), values, Set.of(player));
+        Spot who = platform.players().stream().filter(p -> p.id().equals(player)).findFirst().orElse(null);
+        webhooks.hardship("faf_bounty_completed", null, values, o -> {
+            JsonObject bounty = new JsonObject();
+            bounty.addProperty("id", b.id());
+            bounty.addProperty("name", DisplayText.strip(DisplayText.colorize(b.name())));
+            o.add("bounty", bounty);
+            o.addProperty("player", who == null ? null : who.name());
+        });
+        saveBounties(); // before anything is handed out
+        claim(player);
+    }
+
+    public record BountyLine(String name, String description, int progress, int count, boolean done, boolean thisBlight, List<String> rewards) {}
 
     public List<BountyLine> bounties(UUID player) {
         List<BountyLine> out = new ArrayList<>();
         if (!config().bounties().enabled()) return out;
         for (Bounty b : config().bounties().bounties().values()) {
+            if (b.rotates() && !drawn().contains(b.id())) continue;
             out.add(new BountyLine(DisplayText.strip(DisplayText.colorize(b.name())), DisplayText.strip(DisplayText.colorize(b.description())),
-                    bounties.progress(player, b), b.count(), hardship > 0 && bounties.done(player, b, hardship), b.rewards().stream().map(ItemSpec::describe).toList()));
+                    bounties.progress(player, b, visit()), b.count(), hardship > 0 && bounties.done(player, b, hardship, visit()), b.rotates(), b.rewards().stream().map(ItemSpec::describe).toList()));
         }
         return out;
     }
@@ -575,12 +729,12 @@ public final class Hardship implements EngineListener {
                 display.announce(c.defeat(), values, null);
                 webhooks.hardship("faf_scourge_defeated", c.defeat(), values, o -> {
                     o.add("scourge", describe(c));
-                    com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+                    JsonArray names = new JsonArray();
                     contributors.values().forEach(names::add);
                     o.add("players", names);
                     o.addProperty("weapon", weapon == null ? null : DisplayText.strip(DisplayText.colorize(weapon.name())));
                 });
-                for (UUID id : contributors.keySet()) credit(id, false, c.id());
+                for (UUID id : contributors.keySet()) credit(id, false, null, c.id(), brain.order());
             });
         }
 
@@ -599,7 +753,7 @@ public final class Hardship implements EngineListener {
         List<String> out = new ArrayList<>();
         if (v.rates().blighted() > 0 && v.config().blighted().enabled()) out.add("Blighted Creatures");
         if (v.rates().illusioners() > 0) out.add("Illusioners");
-        if (blight() && v.config().hardship().champion().enabled()) out.add("a Scourge");
+        if (blight() && v.config().hardship().champion().enabled()) out.add(v.config().hardship().hunt().enabled() ? "Scourges" : "a Scourge");
         if (blight() && v.config().hardship().night().enabled()) out.add("endless night");
         if (v.rareDrops() > 1 || v.bonusDrops() > 0) out.add("better loot");
         if (v.goldenApples() > 0) out.add("golden apples among the leaves");
@@ -636,6 +790,21 @@ public final class Hardship implements EngineListener {
             plan.warned = c.get("warned").getAsBoolean();
             plan.came = c.get("came").getAsBoolean();
             plan.defeated = c.get("defeated").getAsBoolean();
+            // Files up to 1.0-dev.17 have only the one champion, and no bounties.
+            if (c.has("number")) {
+                plan.number = c.get("number").getAsInt();
+                c.getAsJsonArray("before").forEach(e -> plan.before.add(e.getAsString()));
+                plan.none = c.get("none").getAsBoolean();
+                plan.hunted = c.get("hunted").getAsDouble();
+                plan.told = c.get("told").getAsBoolean();
+            } else if (plan.came) {
+                plan.arrived();
+            }
+            if (o.has("bounties")) {
+                JsonObject b = o.getAsJsonObject("bounties");
+                blight = b.get("blight").getAsLong();
+                b.getAsJsonArray("drawn").forEach(e -> drawn.add(e.getAsString()));
+            }
             return true;
         });
         if (r.problem() != null) logger.warn(r.problem());
@@ -643,6 +812,8 @@ public final class Hardship implements EngineListener {
         if (b.problem() != null) logger.warn(b.problem());
         if (b.value() != null) bounties = b.value();
     }
+
+    private JsonObject saved;
 
     private void save() {
         JsonObject o = new JsonObject(), s = new JsonObject(), c = new JsonObject();
@@ -658,8 +829,22 @@ public final class Hardship implements EngineListener {
         c.addProperty("warned", plan.warned);
         c.addProperty("came", plan.came);
         c.addProperty("defeated", plan.defeated);
+        JsonArray before = new JsonArray(), ids = new JsonArray();
+        plan.before.forEach(before::add);
+        drawn.forEach(ids::add);
+        c.addProperty("number", plan.number);
+        c.add("before", before);
+        c.addProperty("none", plan.none);
+        c.addProperty("hunted", plan.hunted);
+        c.addProperty("told", plan.told);
+        JsonObject b = new JsonObject();
+        b.addProperty("blight", blight);
+        b.add("drawn", ids);
+        o.add("bounties", b);
         o.add("surge", s);
         o.add("champion", c);
+        if (o.equals(saved)) return;
+        saved = o;
         write(file, o);
     }
 

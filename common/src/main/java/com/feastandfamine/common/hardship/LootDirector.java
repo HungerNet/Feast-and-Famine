@@ -1,5 +1,6 @@
 package com.feastandfamine.common.hardship;
 
+import com.feastandfamine.common.config.HardshipConfig;
 import com.feastandfamine.common.config.HardshipConfig.Champion;
 import com.feastandfamine.common.config.HardshipConfig.PoolEntry;
 import com.feastandfamine.common.config.ItemSpec;
@@ -67,10 +68,16 @@ public final class LootDirector {
         return death.player() != null && !death.tags().contains(Tags.ARTIFICIAL) && !death.tags().contains(Tags.DECOY);
     }
 
-    Drops ordinary(Death death) {
+    /** What this kill is worth, from 1 to 0 for the ones on a farm. Counts it, so only asked once. */
+    double worth(Death death) {
         HardshipView v = view.get();
-        if (!counts(death) || SPLITTING.contains(death.mob()) || v.rareDrops() <= 1 && v.bonusDrops() <= 0) return Drops.NONE;
-        double worth = damping.kill(v.config().loot().damping(), death.player(), death.world(), death.x(), death.z());
+        boolean blighted = death.tags().contains(Tags.BLIGHTED);
+        if (!counts(death) || !blighted && (SPLITTING.contains(death.mob()) || v.rareDrops() <= 1 && v.bonusDrops() <= 0)) return 0;
+        return damping.kill(v.config().loot().damping(), death.player(), death.world(), death.x(), death.z());
+    }
+
+    Drops ordinary(Death death, double worth) {
+        HardshipView v = view.get();
         if (worth <= 0) return Drops.NONE;
         RandomGenerator r = random.get();
         List<ItemSpec> out = new ArrayList<>();
@@ -90,13 +97,17 @@ public final class LootDirector {
             ItemSpec found = pick(v.config().loot().pool(), v.state(), r);
             if (found != null) out.add(found);
         }
+        HardshipConfig.SpecialFood food = v.config().blighted().food();
+        if (death.tags().contains(Tags.BLIGHTED) && food.enabled() && r.nextDouble() < food.chance() * worth * (v.surge() ? food.surge() : 1)) {
+            out.add(food.item().roll(r));
+        }
         return new Drops(out, more);
     }
 
     /** What a defeated champion leaves besides its weapon. */
-    static List<ItemSpec> champion(HardshipView v, WorldState state, RandomGenerator r) {
+    static List<ItemSpec> champion(HardshipView v, WorldState state, RandomGenerator r, int more) {
         List<ItemSpec> out = new ArrayList<>();
-        for (int i = 0; i < v.config().loot().champion().rolls(); i++) {
+        for (int i = 0; i < v.config().loot().champion().rolls() + more; i++) {
             ItemSpec found = pick(v.config().loot().champion().pool(), state, r);
             if (found != null) out.add(found);
         }

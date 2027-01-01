@@ -1,7 +1,10 @@
 run: true
-version: 1.0-dev.17
+version: 1.0-dev.18
 description: |
-  Every option is written out in the configuration files.
-  - Scourge files now show `totems`, `follow-range`, `scale`, `knockback-resistance` and everything else that was left out before
-  - Bounties have `enabled`, and every famine in `hardship.yaml` has `illusioners`
-  - Missing options are added to your own files at the next start, with the values they had anyway. Your settings and comments stay, and a copy is in `storage/backups/`
+  Blights are worth staying for.
+  - Blighted Creatures you defeat draw out more Scourges, up to three in a Blight, and keep its hunger away for a while
+  - Scourges have two to three times the health, hit harder and fight harder as they weaken
+  - Six new bounties, three of them drawn for each Blight, and better loot everywhere
+  - Grave Bread, a food that some Blighted Creatures carry
+  - `/faf config reset <config>` gives one file its default again
+  - Everything new is added to the files you changed. Your own changes stay, and a copy is in `storage/backups/`

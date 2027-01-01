@@ -105,7 +105,7 @@ class ConfigMigrationTest {
         assertTrue(Files.readString(dir.resolve("hardship.yaml")).contains("\"{prefix}Beware, champion! {scourge} &7will"));
         assertEquals(9, h.loot().champion().rolls());
         assertTrue(Files.readString(dir.resolve("loot.yaml")).contains("rolls: 9   # my champion pays well"));
-        assertEquals(5, h.bounties().bounties().size());
+        assertEquals(11, h.bounties().bounties().size());
         assertEquals("mirage", h.bounties().bounties().get("shatter_the_mirage").champion());
         assertTrue(c.webhooks().endpoints().get(0).accepts("faf_scourge_defeated"));
         assertFalse(c.webhooks().endpoints().get(0).accepts("faf_scourge_appeared"));
@@ -372,19 +372,20 @@ class ConfigMigrationTest {
         edit(dir.resolve("hardship.yaml"), "blighted: 2%", "blighted: 5%");
         Files.writeString(baker, "mob: husk\nhealth: 50\n");
         Files.writeString(broken, "mob: husk\nhealth: lots\n");
-        HardshipConfig before = ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship();
         List<String> log = new ArrayList<>();
         ConfigLoader.seed(dir, (level, message) -> log.add(message));
-        assertEquals(before, ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship(), "nothing in the game changes");
+        HardshipConfig now = ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship();
+        assertEquals(90, now.champions().get("starved").health());
+        assertEquals(3, now.champions().get("starved").totems());
 
         String text = Files.readString(starved);
         assertTrue(text.contains("health: 90   # tougher\n") && text.contains("totems: 3\n") && text.contains("follow-range: 64 "), text);
         assertTrue(Files.readString(baker).contains("totems: 1 "));
         assertTrue(Files.readString(dir.resolve("hardship.yaml")).contains("famine_1: { blighted: 5%, illusioners: 0% }"));
         assertEquals(Files.readString(fresh.resolve("advanced/scourges/mirage.yaml")), Files.readString(dir.resolve("advanced/scourges/mirage.yaml")));
-        assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.17/advanced/scourges/baker.yaml")).equals("mob: husk\nhealth: 50\n"));
+        assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.18/advanced/scourges/baker.yaml")).equals("mob: husk\nhealth: 50\n"));
         assertEquals("mob: husk\nhealth: lots\n", Files.readString(broken));
-        assertTrue(log.stream().anyMatch(l -> l.startsWith("Options that were missing") && l.contains("starved") && !l.contains("mirage")), log.toString());
+        assertTrue(log.stream().anyMatch(l -> l.startsWith("What is new in this version was added") && l.contains("starved") && !l.contains("mirage")), log.toString());
         assertTrue(log.stream().noneMatch(l -> l.contains("new defaults for files you changed")), log.toString());
 
         // Taken out again, it stays out. Once the broken one is corrected, it gets them too.
@@ -397,5 +398,101 @@ class ConfigMigrationTest {
         log.clear();
         ConfigLoader.seed(dir, (level, message) -> log.add(message));
         assertEquals(List.of(), log);
+    }
+
+    /** A 1.0-dev.17 folder that nobody changed. */
+    private Path dev17() throws Exception {
+        Path dir = root.resolve("dev.17");
+        ConfigLoader.seed(dir, null);
+        Path written = dir.resolve("storage/written.json");
+        TreeMap<String, String> record = new Gson().fromJson(Files.readString(written), new TypeToken<TreeMap<String, String>>() {}.getType());
+        for (String name : ConfigLoader.shippedFiles()) {
+            try (var in = getClass().getResourceAsStream("/earlier/1.0-dev.17/" + name)) {
+                if (in == null) continue;
+                String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                Files.writeString(dir.resolve(name), text);
+                record.put(name, hash(text));
+                record.put("default:" + name, hash(text));
+            }
+        }
+        record.replaceAll((k, v) -> k.startsWith("options:") ? "1.0-dev.17" : v);
+        Files.writeString(written, new Gson().toJson(record));
+        return dir;
+    }
+
+    @Test
+    void whatIsNewInDev18ComesIntoFilesThatWereChanged() throws Exception {
+        Path fresh = root.resolve("fresh");
+        ConfigLoader.seed(fresh, null);
+        Path dir = dev17();
+        ConfigLoader.seed(dir, null);
+        assertEquals(read(fresh), read(dir), "nothing changed");
+
+        dev17();
+        edit(dir.resolve("hardship.yaml"), "chance: 75%", "chance: 60%   # ours", "warning: 2m ", "warning: 3m ");
+        edit(dir.resolve("loot.yaml"), "item: \"minecraft:emerald\", count: 4-8", "item: \"minecraft:emerald\", count: 9", "  rolls: 4", "  rolls: 9");
+        edit(dir.resolve("advanced/blighted.yaml"), "bonus-loot: 4", "bonus-loot: 7");
+        edit(dir.resolve("advanced/bounties.yaml"), "count: 10", "count: 12   # more", "bounties:\n", "bounties:\n  mine:\n    name: \"Mine\"\n    objective: kill_blighted\n    count: 2\n    states: [blight]\n    rewards:\n      - { item: \"minecraft:dirt\" }\n");
+        edit(dir.resolve("advanced/scourges/starved.yaml"), "health: 80", "health: 90", "warning: 0.5s", "warning: 0.6s");
+        edit(dir.resolve("advanced/scourges/hollow.yaml"), "damage: 9\n", "damage: 12\n");
+        Files.writeString(dir.resolve("loot.yaml"), Files.readString(dir.resolve("loot.yaml")).replace("\n", "\r\n"));
+        Path baker = dir.resolve("advanced/scourges/baker.yaml");
+        Files.writeString(baker, "mob: husk\nhealth: 50\n");
+        edit(dir.resolve("storage/written.json"), "{", "{\"options:advanced/scourges/baker.yaml\": \"1.0-dev.17\",");
+        List<String> log = new ArrayList<>();
+        ConfigLoader.seed(dir, (level, message) -> log.add(level + " " + message));
+        assertTrue(log.stream().noneMatch(l -> l.startsWith("WARN") || l.contains("new defaults for files you changed")), log.toString());
+        HardshipConfig h = load(dir).hardship(), now = load(fresh).hardship();
+
+        String hardship = Files.readString(dir.resolve("hardship.yaml"));
+        assertTrue(hardship.contains("chance: 60%   # ours") && hardship.contains("\nhunt:\n  enabled: true\n") && hardship.contains("  health-per-player: 70% "), hardship);
+        assertTrue(hardship.contains("# Once a Blight's first Scourge is defeated") && !hardship.contains("never more than one"), "comments too");
+        assertEquals(now.hardship().hunt(), h.hardship().hunt());
+        assertEquals(180, h.hardship().champion().warningSeconds());
+
+        String loot = Files.readString(dir.resolve("loot.yaml"));
+        assertTrue(loot.contains("count: 9 }\r\n") && !loot.replace("\r\n", "").contains("\n"));
+        assertEquals(9, h.loot().champion().rolls());
+        assertEquals(now.loot().champion().pool().size(), h.loot().champion().pool().size());
+        assertEquals(now.loot().bonus(), h.loot().bonus());
+
+        assertEquals(7, h.blighted().bonusLoot());
+        assertEquals(now.blighted().spoils(), h.blighted().spoils());
+        assertEquals(now.blighted().food(), h.blighted().food());
+
+        assertEquals(12, h.bounties().bounties().size());
+        assertEquals(12, h.bounties().bounties().values().stream().filter(b -> !b.id().equals("mine")).mapToInt(b -> b.count()).filter(c -> c == 12).findFirst().orElse(0));
+        String bounties = Files.readString(dir.resolve("advanced/bounties.yaml"));
+        assertTrue(bounties.contains("count: 12   # more") && bounties.contains("\nrotation: 3\n") && bounties.contains("#   deathless"), bounties);
+        assertTrue(bounties.contains("    objective: kill_blighted\n    rotates: false\n    deathless: false\n    count: 2\n"), "also theirs can rotate");
+
+        Champion starved = h.champions().get("starved"), hollow = h.champions().get("hollow");
+        assertEquals(90, starved.health());
+        assertEquals(9, starved.damage(), "left at the old default");
+        assertEquals(0, starved.phases().size(), "its abilities were changed, so how it fights stays");
+        assertEquals(12, hollow.damage());
+        assertEquals(240, hollow.health());
+        assertEquals(now.champions().get("hollow").phases(), hollow.phases());
+        assertEquals(now.champions().get("hollow").abilities(), hollow.abilities());
+        assertEquals("mob: husk\nhealth: 50\n", Files.readString(baker), "options taken out before are not added again");
+        assertTrue(Files.readString(dir.resolve("storage/backups/before-1.0-dev.18/hardship.yaml")).contains("never more than one"));
+
+        // Taken out, it stays out.
+        edit(dir.resolve("advanced/bounties.yaml"), "rotation: 3\n", "");
+        TreeMap<String, String> after = read(dir);
+        log.clear();
+        ConfigLoader.seed(dir, (level, message) -> log.add(message));
+        assertEquals(after, read(dir), "the next start changes nothing");
+        assertEquals(List.of(), log);
+    }
+
+    @Test
+    void whoWantsNoScourgesGetsNoHunt() throws Exception {
+        Path dir = dev17();
+        edit(dir.resolve("hardship.yaml"), "chance: 75%", "chance: 0%");
+        assertFalse(ConfigLoader.loadAtStartup(dir, new ArrayList<>()).hardship().hardship().hunt().enabled());
+        ConfigLoader.seed(dir, null);
+        assertFalse(load(dir).hardship().hardship().hunt().enabled());
+        assertTrue(Files.readString(dir.resolve("hardship.yaml")).contains("\nhunt:\n  enabled: false\n"));
     }
 }

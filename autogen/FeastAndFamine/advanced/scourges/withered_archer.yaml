@@ -5,9 +5,9 @@ name: "&fThe Withered Archer"
 mob: "minecraft:skeleton"
 color: white
 weight: 1
-health: 60
-damage: 4
-ranged-damage: 6
+health: 180
+damage: 5
+ranged-damage: 7.5
 speed: 1                       # multiplier
 knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
 scale: 1                       # size
@@ -21,7 +21,18 @@ abilities:
   on_hit_effect: { effect: "minecraft:wither", level: 2, duration: 5s }
   volley: { cooldown: 9s, warning: 1s, arrows: 3, spread: 9, range: 24 }
   backstep: { cooldown: 6s, range: 4 }
-phases: []                     # { below, message, abilities }: more abilities as its health falls
+phases:
+  - below: 60%
+    message: "{prefix}{scourge} &7nocks more than one arrow."
+    abilities:
+      volley: { cooldown: 6s, warning: 1s, arrows: 5, spread: 8, range: 28 }
+      curse: { effect: "minecraft:slowness", level: 2, duration: 4s, cooldown: 16s, warning: 1.5s, range: 14 }
+  - below: 30%
+    message: "{prefix}{scourge} &7does not stop."
+    abilities:
+      volley: { cooldown: 4s, warning: 0.75s, arrows: 7, spread: 7, range: 28 }
+      invisibility: { duration: 4s, cooldown: 12s }
+      curse: { effect: "minecraft:slowness", level: 2, duration: 4s, cooldown: 12s, warning: 1.5s, range: 14 }
 
 weapon-chance: 50%
 weapons:

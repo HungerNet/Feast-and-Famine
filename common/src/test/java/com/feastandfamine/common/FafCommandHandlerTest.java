@@ -231,6 +231,36 @@ class FafCommandHandlerTest {
         assertTrue(hasError(run(CONSOLE, "settings")), "the console has no settings");
     }
 
+    @Test
+    void oneFileIsResetAndTheOldOneKept() throws Exception {
+        java.nio.file.Path dir = engine.configDir(), loot = dir.resolve("loot.yaml"), starved = dir.resolve("advanced/scourges/starved.yaml");
+        String was = java.nio.file.Files.readString(loot), other = java.nio.file.Files.readString(dir.resolve("settings.yaml"));
+        for (String name : List.of("loot", "LOOT.yaml", "loot.yml")) {
+            java.nio.file.Files.writeString(loot, "scourge-loot: { rolls: 1 }\n");
+            List<FafMessage> out = run(CONSOLE, "config", "reset", name);
+            assertFalse(hasError(out), text(out));
+            assertTrue(text(out).contains("storage/backups/reset/loot.yaml"), text(out));
+            assertEquals(was, java.nio.file.Files.readString(loot));
+        }
+        assertEquals(6, engine.config().hardship().loot().champion().rolls(), "it is in use");
+        assertEquals("scourge-loot: { rolls: 1 }\n", java.nio.file.Files.readString(dir.resolve("storage/backups/reset/loot.yaml.3")));
+        assertTrue(text(run(CONSOLE, "config", "reset", "loot")).contains("already"));
+        for (String name : List.of("starved", "scourges/starved", "advanced/scourges/starved.yaml")) {
+            java.nio.file.Files.writeString(starved, "mob: zombie\nhealth: 5\n");
+            assertFalse(hasError(run(CONSOLE, "config", "reset", name)));
+            assertEquals(220, engine.config().hardship().champions().get("starved").health());
+        }
+        assertEquals(other, java.nio.file.Files.readString(dir.resolve("settings.yaml")), "nothing else is touched");
+        java.nio.file.Path mine = dir.resolve("advanced/scourges/baker.yaml");
+        java.nio.file.Files.writeString(mine, "mob: husk\nhealth: 5\n");
+        assertTrue(text(run(CONSOLE, "config", "reset", "baker")).contains("your own"));
+        assertTrue(java.nio.file.Files.exists(mine));
+        for (String bad : List.of("nothing", "../settings", "storage/written.json", "")) assertTrue(hasError(run(CONSOLE, "config", "reset", bad)), bad);
+        assertTrue(text(run(PLAYER, "config", "reset", "loot")).contains("You do not have permission"));
+        assertEquals(List.of("blight", "blighted"), FafCommandHandler.complete(ctx, CONSOLE, "config", "reset", "bligh").stream().sorted().toList());
+        assertTrue(text(run(CONSOLE, "config")).contains("/faf config reset"));
+    }
+
     // --- info / reload / debug -----------------------------------------------------------------
 
     @Test

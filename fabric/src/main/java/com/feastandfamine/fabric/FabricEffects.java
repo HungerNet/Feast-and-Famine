@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Applies {@link WorldEffects} to Minecraft's players. Server thread only. */
 final class FabricEffects extends WorldEffects<ServerPlayer> {
@@ -40,6 +41,9 @@ final class FabricEffects extends WorldEffects<ServerPlayer> {
     protected Collection<ServerPlayer> onlinePlayers() {
         return new ArrayList<>(server.getPlayerList().getPlayers());
     }
+
+    @Override
+    protected UUID id(ServerPlayer player) { return player.getUUID(); }
 
     @Override
     protected void apply(ServerPlayer player, float drain, List<Effects.PotionEffect> effects, int durationTicks) {

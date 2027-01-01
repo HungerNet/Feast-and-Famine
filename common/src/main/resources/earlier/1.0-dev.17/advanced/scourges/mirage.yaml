@@ -1,0 +1,61 @@
+# Feast & Famine Scourge. All settings are explained in starved.yaml.
+#
+# Its copies look and act like it. Only the real one sheds ash and casts aloud. They
+# are real mobs that break when they are hit, and it only trades places with one that sees who it fights.
+
+enabled: true
+name: "&dThe Mirage"
+mob: "minecraft:illusioner"
+color: pink
+weight: 2                      # twice as likely as each of the others
+health: 250
+damage: 5
+ranged-damage: 6
+speed: 1.1
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
+equipment: { mainhand: "minecraft:bow" }
+
+phases:
+  - below: 100%
+    abilities:
+      decoys: { count: 2, swap-every: 14s, cooldown: 25s }
+      volley: { cooldown: 8s, warning: 1s, arrows: 3, spread: 9, range: 28 }
+  - below: 66%
+    message: "{prefix}{scourge} &7is not where you think it is."
+    abilities:
+      decoys: { count: 3, swap-every: 12s, cooldown: 25s }
+      volley: { cooldown: 8s, warning: 1s, arrows: 3, spread: 9, range: 28 }
+  - below: 33%
+    message: "{prefix}&7The glass cracks. {scourge} &7is everywhere."
+    abilities:
+      decoys: { count: 4, swap-every: 9s, cooldown: 20s }
+      volley: { cooldown: 5s, warning: 0.75s, arrows: 5, spread: 8, range: 28 }
+      curse: { effect: "minecraft:blindness", level: 1, duration: 3s, cooldown: 18s, warning: 1.5s, range: 14 }
+
+weapon-chance: 50%
+weapons:
+  shatterglass:
+    name: "&dShatterglass"
+    item: "minecraft:crossbow"
+    lore:
+      - "&7Taken from The Mirage. Probably."
+      - "&8One of these arrows is real. So are the others."
+    enchantments: { multishot: 3, piercing: 4, unbreaking: 5 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: true
+    merge: { multishot: 10 }
+    reach: 0                       # extra attack reach in blocks
+
+bossbar: { range: 96 }
+arrival:
+  chat: "{prefix}{scourge} &7walks at the world spawn. Not every one of it is there."
+  title: "&dThe Mirage"
+  subtitle: "&7Trust nothing that comes in threes"
+  sound: { id: "minecraft:entity.illusioner.prepare_mirror", pitch: 0.7 }
+defeat:
+  chat: "{prefix}{scourge} &7shatters. &8({player})"
+  sound: { id: "minecraft:block.glass.break", pitch: 0.6 }
+leave: "{prefix}{scourge} &7fades. Perhaps it was never there."

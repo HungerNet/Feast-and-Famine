@@ -75,6 +75,11 @@ public final class FabricCompat {
         return StringArgument.word();
     }
 
+    /** Everything to the end of the command, for what a word cannot have. */
+    static ArgumentType<String> lineArgument() {
+        return StringArgument.greedyString();
+    }
+
     static String getWord(CommandContext<?> context, String name) {
         return StringArgument.getString(context, name);
     }

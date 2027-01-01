@@ -29,6 +29,9 @@ public interface HardshipPlatform {
      */
     void give(UUID player, List<ItemSpec> items, Consumer<List<Integer>> undelivered);
 
+    /** Fills up a player's hunger bar by this much, whatever the state does to food. */
+    void feed(UUID player, int food, double saturation);
+
     /**
      * Places a mob between {@code min} and {@code max} blocks from a player (null: at the world's spawn),
      * as if it had spawned naturally. {@code result} receives the body, or null if there was no

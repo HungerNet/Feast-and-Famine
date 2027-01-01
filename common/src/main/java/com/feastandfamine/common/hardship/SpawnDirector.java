@@ -38,6 +38,8 @@ public final class SpawnDirector {
 
     static final String ILLUSIONER = "minecraft:illusioner";
     private static final double SPAWN_RANGE = 128;
+    /** Minecraft allows no more. */
+    static final double MOST_HEALTH = 1_024;
     /** Ticks slower than this: no additional mobs. */
     private static final double BUSY_MILLIS = 45;
 
@@ -86,11 +88,15 @@ public final class SpawnDirector {
 
     /**
      * @param health how much more health than one player's fight needs
-     * @param origin the tag that says where it came from
+     * @param origin the tags that say where it came from
      */
-    static MobProfile championProfile(Champion c, double health, String origin) {
-        return new MobProfile(c.name(), c.health() * health, 1, c.damage(), 1, c.speed(), c.scale(), c.knockbackResistance(), true, true,
-                c.followRange(), c.color().glow, equipment(c), Set.of(Tags.champion(c.id()), origin));
+    static MobProfile championProfile(Champion c, double health, String... origin) {
+        double wanted = c.health() * health, has = Math.min(MOST_HEALTH, wanted);
+        Set<String> tags = new java.util.HashSet<>(List.of(origin));
+        tags.add(Tags.champion(c.id()));
+        if (wanted > has) tags.add(Tags.tough(wanted / has));
+        return new MobProfile(c.name(), has, 1, c.damage(), 1, c.speed(), c.scale(), c.knockbackResistance(), true, true,
+                c.followRange(), c.color().glow, equipment(c), Set.copyOf(tags));
     }
 
     /** A copy of a champion: looks the same, breaks at a touch. */

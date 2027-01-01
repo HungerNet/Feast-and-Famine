@@ -1,0 +1,45 @@
+# Feast & Famine Scourge. All settings are explained in starved.yaml.
+#
+# The wind that crosses empty fields once the harvest is gone. Like every breeze it throws arrows
+# back, so it has to be fought up close, or from above: its updraft and a mace go well together.
+
+enabled: true
+name: "&eThe Barren Gale"
+mob: "minecraft:breeze"
+color: yellow
+weight: 1
+health: 90
+damage: 6
+ranged-damage: 6
+speed: 1                       # multiplier
+knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
+scale: 1                       # size
+follow-range: 64               # blocks from which it hunts players
+totems: 1                      # Totems of Undying it uses up before it can die (0 to 100)
+equipment: {}                  # mainhand, offhand, head, chest, legs, feet
+
+abilities:
+  updraft: { cooldown: 14s, warning: 1s, height: 8, range: 5 }
+  pull: { cooldown: 20s, warning: 0.75s, duration: 3s, range: 8, burst: true, strength: 1, in-water: false }
+phases: []                     # { below, message, abilities }: more abilities as its health falls
+
+weapon-chance: 50%
+weapons:
+  windfall:
+    name: "&eWindfall"
+    item: "minecraft:mace"
+    lore:
+      - "&7Left behind by The Barren Gale."
+      - "&8What the wind takes, it may return."
+    enchantments: { wind_burst: 5, unbreaking: 5, mending: 1 }
+    weight: 1                      # how often this is the one it leaves, relative to its others
+    locked: false                  # true: takes no other enchantments
+    merge: {}                      # { <enchantment>: <level> }: two in an anvil raise it, up to this level
+    reach: 0                       # extra attack reach in blocks
+
+bossbar: { range: 64 }
+arrival:
+  chat: "{prefix}{scourge} &7crosses the empty fields."
+  sound: { id: "minecraft:entity.breeze.idle_ground", pitch: 0.6 }
+defeat: "{prefix}{scourge} &7settles, and is only dust. &8({player})"
+leave: "{prefix}{scourge} &7blows on."

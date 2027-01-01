@@ -64,10 +64,12 @@ def configure(cfg: Path):
     edit(cfg / "hardship.yaml",
          (r"^  chance: 75%", "  chance: 0%"),   # the test decides
          (r"^  warning: 2m", "  warning: 4s"),
+         (r"^  kills: 12 ", "  kills: 3  "),
          (r"^  transition: 20s", "  transition: 4s"),
          (r"^  blight: \{.*\}", "  blight: { blighted: 100%, illusioners: 0% }"),
          (r"^  chance-per-minute: 6%", "  chance-per-minute: 0%"))
     edit(cfg / "scourges" / "barren_gale.yaml", (r"^weapon-chance: 50%", "weapon-chance: 100%"))
+    edit(cfg / "blighted.yaml", (r"^  chance: 12%", "  chance: 100%"))
     edit(cfg / "loot.yaml", (r"^(\s*)chance: 10%", r"\1chance: 100%"))
     (cfg / "scourges" / "file_only.yaml").write_text(NEW_CHAMPION, encoding="utf-8")
     (cfg / "scourges").rename(cfg / "champions")
@@ -334,7 +336,9 @@ def main():
         mark = c.mark()
         s.run("faf scourge set starved", r"there is none")
         check(True, "a Scourge can only be set during a Blight")
+        blightMark = c.mark()
         s.run("faf state set blight", r"World state: Balance -> Blight")
+        check(c.waitFor("system_chat", b"Bounties of this Blight", 10, blightMark) is not None, "a Blight has bounties of its own")
         check("no Scourge" in query(), "a Blight can come without a Scourge")
         s.run("faf scourge roll", r"will appear at the world spawn in")
         s.run("faf scourge set nobody", r"There is no Scourge nobody")
@@ -348,8 +352,8 @@ def main():
         time.sleep(1)
         here = query()
         check("is here" in here, "`/faf scourge query` tells where it is: " + bt.tail(here)[-90:])
-        s.run("faf scourge roll", r"already had its Scourge")
-        check(True, "there is only one Scourge per Blight")
+        s.run("faf scourge roll", r"is already here")
+        check(True, "there is only one Scourge at a time")
         gale = "@e[tag=faf.champion.barren_gale,limit=1]"
         if not folia:
             nbt = data(gale)
@@ -417,6 +421,29 @@ def main():
             # Minecraft adds a few percent at random to every mob.
             m = re.search(r"is ([\d.]+)", out[-1]) or re.search(r"is ([\d.]+)", " ".join(out))
             check(m is not None and 50 < float(m.group(1)) < 80, f"they hunt from about 64 blocks: {bt.tail(out[-1])}")
+
+            # --- the hunt for the next Scourge, and what the kills give
+            check("3 more Blighted" in query(), "a defeated Scourge begins the hunt for the next: " + bt.tail(query())[-120:])
+            check(c.waitFor("boss_event", b"The Hunt", 10, blightMark) is not None, "the hunt has a bar")
+            mark = c.mark()
+            food = lambda: int(re.search(r"(\d+)", data(c.name, "foodLevel") or "-1").group(1))
+            killed, deadline = 0, time.monotonic() + 120
+            while killed < 3 and time.monotonic() < deadline:
+                hit = "@e[tag=faf.blighted,limit=1,sort=random]"
+                _, out = s.run(f"damage {hit} 1000 minecraft:player_attack by {c.name}", r"Applied|No entity|nvulnerable")
+                killed += any("Applied" in l for l in out)
+                time.sleep(0.5)
+            check(c.waitFor("set_action_bar_text", b"hunger lets go", 5, mark) is not None, "a Blighted Creature gives relief from the hunger")
+            bread = '@e[type=item,nbt={Item:{id:"minecraft:bread"}},limit=1]'
+            _, out = s.run(f"item replace entity {c.name} weapon.mainhand from entity {bread} contents", r"Replaced|No entity|no|Unknown|Incorrect", 10)
+            check("food:special" in data(c.name, "SelectedItem"), "it carries Grave Bread: " + bt.tail(out[-1]))
+            s.run(f"item replace entity {c.name} enderchest.0 from entity {c.name} weapon.mainhand", r"Replaced")   # for after the restart
+            deadline = time.monotonic() + 40
+            while "is here" not in query() and time.monotonic() < deadline:
+                time.sleep(1)
+            second = next((i for i in IDS if data(f"@e[tag=faf.champion.{i},tag=faf.order.2,limit=1]", "Health")), None)
+            check(second not in (None, "barren_gale"), f"the kills draw out another Scourge ({second})")
+            s.send("kill @e[tag=faf.order.2]")
 
         # --- surge
         mark = c.mark()
@@ -500,10 +527,29 @@ def main():
         time.sleep(4)
         here = query()
         check("Starved" in here and "is here" in here, "after a restart the same Scourge is still here: " + bt.tail(here)[-90:])
-        s.run("faf scourge roll", r"already had its Scourge")
+        s.run("faf scourge roll", r"is already here")
         check(c.waitFor("boss_event", b"Starved", 10) is not None, "its boss bar returns")
         if not folia:
             check(re.search(r"riptide\"?: 5", data(c.name, "Inventory")) is not None, "the trident still has Riptide V")
+            # --- the special food, without what was left of the relief
+            s.run(f"item replace entity {c.name} weapon.mainhand from entity {c.name} enderchest.0", r"Replaced")
+            s.run(f"effect give {c.name} minecraft:hunger 2 200", r"Applied")
+            time.sleep(3)
+            before, mark = int(re.search(r"(\d+)", data(c.name, "foodLevel")).group(1)), c.mark()
+            c.useItem()
+            time.sleep(2.5)
+            after = int(re.search(r"(\d+)", data(c.name, "foodLevel")).group(1))
+            check(before <= 14 and before + 5 <= after <= before + 6, f"Grave Bread feeds as in Balance ({before} -> {after})")
+            check(c.waitFor("set_action_bar_text", b"hunger lets go", 5, mark) is not None, "and gives relief")
+
+        # --- one file back to its default
+        loot, default = cfg / "loot.yaml", (a.config / "loot.yaml").read_text(encoding="utf-8")
+        edited = loot.read_text(encoding="utf-8")
+        s.run("faf config reset loot", r"loot.yaml has its default again")
+        check(edited != default and loot.read_text(encoding="utf-8") == default, "`/faf config reset loot`")
+        check((cfg / "storage/backups/reset/loot.yaml").read_text(encoding="utf-8") == edited, "the file as it was is kept")
+        s.run("faf config reset advanced/scourges/barren_gale.yaml", r"barren_gale.yaml has its default again")
+        s.run("faf config reset file_only", r"a Scourge of your own")
         s.send(f"gamemode creative {c.name}")   # it would stay a few minutes for someone it fights
         time.sleep(2)
         mark = c.mark()

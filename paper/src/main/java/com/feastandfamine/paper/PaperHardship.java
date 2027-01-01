@@ -122,6 +122,19 @@ final class PaperHardship implements HardshipPlatform {
         }, none, 1)) none.run();
     }
 
+    @Override
+    public void feed(UUID player, int food, double saturation) {
+        Player p = Bukkit.getPlayer(player);
+        if (p == null) return;
+        p.getScheduler().execute(plugin, () -> {
+            if (p.isDead()) return;
+            int level = Math.max(p.getFoodLevel(), Math.min(20, p.getFoodLevel() + food));
+            p.setFoodLevel(level);
+            p.setSaturation(Math.max(p.getSaturation(), (float) Math.min(level, p.getSaturation() + saturation)));
+            p.sendHealthUpdate();
+        }, null, 1);
+    }
+
     // --- placing mobs --------------------------------------------------------------------------------
 
     @Override

@@ -36,15 +36,19 @@ final class MissingOptions {
             new Option("merge", "{}", "{ <enchantment>: <level> }: two in an anvil raise it, up to this level"),
             new Option("reach", "0", "extra attack reach in blocks"));
 
+    private final YamlText yaml;
     private final String text;
+    private final boolean all;
     private final String newLine;
     /** What to add, by where. */
     private final TreeMap<Integer, StringBuilder> added = new TreeMap<>();
     /** An anchor in YAML has one node for all its uses. */
     private final Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private MissingOptions(String text) {
+    private MissingOptions(String text, boolean all) {
+        this.yaml = new YamlText(text);
         this.text = text;
+        this.all = all;
         this.newLine = text.contains("\r\n") ? "\r\n" : "\n";
     }
 
@@ -52,15 +56,18 @@ final class MissingOptions {
      * {@code text} with its missing options; the same text when there are none. Null when the file has a
      * problem, or when something in it is written in a way that this cannot add to safely.
      */
-    static String add(String file, String text) {
+    static String add(String file, String text) { return add(file, text, true); }
+
+    /** @param all also those that 1.0-dev.17 has added already, unless the owner has taken them out since */
+    static String add(String file, String text, boolean all) {
         try {
             HardshipConfig before = read(file, text);
             if (before == null) return null;
-            MissingOptions m = new MissingOptions(text);
+            MissingOptions m = new MissingOptions(text, all);
             if (!(new Yaml().compose(new StringReader(text)) instanceof MappingNode root)) return text;
-            if (file.startsWith(HardshipLoader.CHAMPIONS)) m.scourge(root);
+            if (file.startsWith(HardshipLoader.CHAMPIONS) && all) m.scourge(root);
             else if (file.equals(HardshipLoader.BOUNTIES)) m.bounties(root);
-            else if (file.equals(HardshipLoader.HARDSHIP)) m.hardship(root);
+            else if (file.equals(HardshipLoader.HARDSHIP) && all) m.hardship(root);
             StringBuilder out = new StringBuilder(text);
             m.added.descendingMap().forEach((at, what) -> out.insert(at, what));
             String after = out.toString();
@@ -71,8 +78,13 @@ final class MissingOptions {
     }
 
     /** What the file means, or null if it has problems. */
-    private static HardshipConfig read(String file, String text) {
-        Object doc = new Yaml().load(text);
+    static HardshipConfig read(String file, String text) {
+        Object doc;
+        try {
+            doc = new Yaml().load(text);
+        } catch (YAMLException e) {
+            return null;
+        }
         if (doc != null && !(doc instanceof Map<?, ?>)) return null;
         Map<?, ?> map = doc == null ? Map.of() : (Map<?, ?>) doc;
         List<String> problems = new ArrayList<>();
@@ -121,7 +133,9 @@ final class MissingOptions {
     private static String number(double d) { return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d); }
 
     private void bounties(MappingNode root) {
-        each(value(root, "bounties"), (id, bounty) -> complete(bounty, List.of(new Option("enabled", "true", ""))));
+        each(value(root, "bounties"), (id, bounty) -> complete(bounty, List.of(
+                all ? new Option("enabled", "true", "") : place("enabled"), place("name"), place("description"), place("objective"),
+                new Option("rotates", "false", ""), new Option("deathless", "false", ""))));
     }
 
     private void hardship(MappingNode root) {
@@ -131,9 +145,8 @@ final class MissingOptions {
     // --- places in the text --------------------------------------------------------------------------
 
     private static Node value(Node in, String key) {
-        if (!(in instanceof MappingNode m)) return null;
-        for (NodeTuple t : m.getValue()) if (t.getKeyNode() instanceof ScalarNode k && k.getValue().equals(key)) return t.getValueNode();
-        return null;
+        NodeTuple t = in instanceof MappingNode m ? YamlText.tuple(m, key) : null;
+        return t == null ? null : t.getValueNode();
     }
 
     private static void each(Node in, java.util.function.BiConsumer<String, MappingNode> what) {
@@ -154,7 +167,7 @@ final class MissingOptions {
                 if (o.value() != null && value(in, o.key()) == null) out.append(out.isEmpty() && there.isEmpty() ? " " : ", ").append(o.key()).append(": ").append(o.value());
             }
             if (out.isEmpty()) return;
-            at(there.isEmpty() ? offset(in.getStartMark().getIndex()) + 1 : end(there.get(there.size() - 1).getValueNode())).append(out).append(there.isEmpty() ? " " : "");
+            at(there.isEmpty() ? yaml.start(in) + 1 : yaml.end(there.get(there.size() - 1).getValueNode())).append(out).append(there.isEmpty() ? " " : "");
             return;
         }
         if (there.isEmpty()) return;
@@ -172,44 +185,13 @@ final class MissingOptions {
             if (!o.comment().isEmpty()) line = String.format("%-" + (indent.length() + 30) + "s # %s", line, o.comment());
             if (after == null) {
                 // Before the first one, whose indentation is there already (also after "- ").
-                at(offset(first.getStartMark().getIndex())).append(line.substring(indent.length())).append(newLine).append(indent);
+                at(yaml.start(first)).append(line.substring(indent.length())).append(newLine).append(indent);
                 continue;
             }
-            int end = lineEnd(end(after.getValueNode()), indent.length());
-            if (end < 0) at(text.length()).append(newLine).append(line);
-            else at(end > 0 && text.charAt(end - 1) == '\r' ? end - 1 : end).append(newLine).append(line);
+            int end = yaml.lineEnd(yaml.end(after.getValueNode()), indent.length());
+            at(end < text.length() && text.charAt(end - 1) == '\r' ? end - 1 : end).append(newLine).append(line);
         }
     }
 
     private StringBuilder at(int offset) { return added.computeIfAbsent(offset, k -> new StringBuilder()); }
-
-    /** Where the last thing in {@code n} ends; that of a block includes the comments after it. */
-    private int end(Node n) {
-        if (n instanceof MappingNode m && m.getFlowStyle() != DumperOptions.FlowStyle.FLOW && !m.getValue().isEmpty()) {
-            return end(m.getValue().get(m.getValue().size() - 1).getValueNode());
-        }
-        if (n instanceof SequenceNode s && s.getFlowStyle() != DumperOptions.FlowStyle.FLOW && !s.getValue().isEmpty()) {
-            return end(s.getValue().get(s.getValue().size() - 1));
-        }
-        int end = offset(n.getEndMark().getIndex());
-        // The end of | and > is the start of the line after them.
-        if (n instanceof ScalarNode s && (s.getScalarStyle() == DumperOptions.ScalarStyle.LITERAL || s.getScalarStyle() == DumperOptions.ScalarStyle.FOLDED)) {
-            while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
-        }
-        return end;
-    }
-
-    /** The end of the line at {@code from}, or of the comments below it that are further in than {@code column}; -1: the text has no more line ends. */
-    private int lineEnd(int from, int column) {
-        int end = text.indexOf('\n', from);
-        while (end >= 0) {
-            int next = text.indexOf('\n', end + 1), start = end + 1;
-            while (start < text.length() && text.charAt(start) == ' ') start++;
-            if (start - end - 1 <= column || start >= text.length() || text.charAt(start) != '#') break;
-            end = next;
-        }
-        return end;
-    }
-
-    private int offset(int codePoints) { return text.offsetByCodePoints(0, codePoints); }
 }

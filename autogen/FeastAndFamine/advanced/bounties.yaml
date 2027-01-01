@@ -2,10 +2,21 @@
 # part. Each can be completed once per hardship (from the first famine until Balance returns).
 # Unfinished progress is kept for the next one.
 #
-#   objective   kill_blighted, kill_scourges, kill_different_scourges or surge_kills
-#               (surge_kills: monsters defeated within one surge)
+# Those with rotates: true are only there when they are drawn for a Blight. They can be completed once in
+# each Blight they are drawn for, and start over in every one.
+#
+#   objective   kill_blighted
+#               kill_different_traits     Blighted Creatures with different traits
+#               kill_scourges
+#               kill_different_scourges
+#               surge_kills               monsters defeated within one surge
+#               kill_in_different_surges  a Blighted Creature in each of several surges
+#               survive_blight            defeat this many Blighted Creatures in a Blight, and be online when it ends
 #   enabled     false turns this one off
+#   rotates     true: only in some Blights
+#   deathless   true: dying loses the progress
 #   scourge     only this Scourge counts (the name of its file, without .yaml)
+#   order       only the Scourge that comes as this one in its Blight counts (3: the third; 0: any)
 #   states      where progress counts; all of them if left out
 #   rewards     items as in loot.yaml. They go to the inventory; what does not fit waits for
 #               /faf bounties claim.
@@ -20,12 +31,19 @@ completed:
   subtitle: ""
   sound: { id: "minecraft:ui.toast.challenge_complete", volume: 0.7 }
 
+# How many of those with rotates: true each Blight has.
+rotation: 3
+drawn:
+  chat: "{prefix}&7Bounties of this Blight: &f{bounties}&7. See /faf bounties"
+
 bounties:
   cull:
     enabled: true
     name: "Cull the Blighted"
     description: "Defeat 10 Blighted Creatures"
     objective: kill_blighted
+    rotates: false
+    deathless: false
     count: 10
     rewards:
       - { item: "minecraft:diamond", count: 3 }
@@ -35,6 +53,9 @@ bounties:
     name: "Named Prey"
     description: "Defeat a Scourge"
     objective: kill_scourges
+    rotates: false
+    deathless: false
+    order: 0
     count: 1
     rewards:
       - { item: "minecraft:diamond", count: 5 }
@@ -44,6 +65,8 @@ bounties:
     name: "Ride the Surge"
     description: "Defeat 8 monsters in a single Blight Surge"
     objective: surge_kills
+    rotates: false
+    deathless: false
     count: 8
     states: [blight]
     rewards:
@@ -54,6 +77,9 @@ bounties:
     name: "Three Crowns"
     description: "Defeat 3 different Scourges"
     objective: kill_different_scourges
+    rotates: false
+    deathless: false
+    order: 0
     count: 3
     states: [blight]
     rewards:
@@ -64,9 +90,85 @@ bounties:
     name: "Shatter the Mirage"
     description: "Defeat The Mirage"
     objective: kill_scourges
+    rotates: false
+    deathless: false
     scourge: mirage
+    order: 0
     count: 1
     states: [blight]
     rewards:
       - { item: "minecraft:enchanted_golden_apple" }
       - { item: "minecraft:netherite_ingot" }
+  long_hunt:
+    enabled: true
+    name: "The Long Hunt"
+    description: "Defeat 30 Blighted Creatures in this Blight"
+    objective: kill_blighted
+    rotates: true
+    deathless: false
+    count: 30
+    states: [blight]
+    rewards:
+      - { item: "minecraft:diamond", count: 6 }
+      - { item: "minecraft:netherite_scrap" }
+  four_afflictions:
+    enabled: true
+    name: "Four Afflictions"
+    description: "Defeat a Ravenous, an Ashen, a Swift and a Bulwark Blighted Creature"
+    objective: kill_different_traits
+    rotates: true
+    deathless: false
+    count: 4
+    states: [blight]
+    rewards:
+      - { item: "minecraft:golden_apple", count: 3 }
+      - { item: "minecraft:diamond", count: 3 }
+  unbroken:
+    enabled: true
+    name: "Unbroken"
+    description: "Defeat 10 Blighted Creatures without dying"
+    objective: kill_blighted
+    rotates: true
+    deathless: true
+    count: 10
+    states: [blight]
+    rewards:
+      - { item: "minecraft:totem_of_undying" }
+      - { item: "minecraft:experience_bottle", count: 16 }
+  the_last_crown:
+    enabled: true
+    name: "The Last Crown"
+    description: "Defeat the third Scourge of this Blight"
+    objective: kill_scourges
+    rotates: true
+    deathless: false
+    order: 3
+    count: 1
+    states: [blight]
+    rewards:
+      - { item: "minecraft:netherite_ingot" }
+      - { item: "minecraft:enchanted_golden_apple" }
+  storm_chaser:
+    enabled: true
+    name: "Storm Chaser"
+    description: "Defeat Blighted Creatures in 2 different surges"
+    objective: kill_in_different_surges
+    rotates: true
+    deathless: false
+    count: 2
+    states: [blight]
+    rewards:
+      - { item: "minecraft:diamond", count: 5 }
+      - { item: "minecraft:book", enchant-with-levels: 30 }
+  until_the_dawn:
+    enabled: true
+    name: "Until the Dawn"
+    description: "Defeat 15 Blighted Creatures, and be here when the Blight ends"
+    objective: survive_blight
+    rotates: true
+    deathless: false
+    count: 15
+    states: [blight]
+    rewards:
+      - { item: "minecraft:diamond", count: 8 }
+      - { item: "minecraft:golden_apple", count: 4 }

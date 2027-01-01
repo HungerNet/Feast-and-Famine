@@ -2,6 +2,7 @@ package com.feastandfamine.fabric;
 
 import com.feastandfamine.common.command.CommandSender;
 import com.feastandfamine.common.command.FafCommandHandler;
+import com.feastandfamine.common.config.ConfigFolder;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.FafConfig;
 import com.feastandfamine.common.message.FafMessage;
@@ -36,6 +37,7 @@ import java.util.function.Supplier;
  * /faf bounties [claim]
  * /faf scourge [query] | set &lt;scourge|none&gt; | roll | spawn|weapon &lt;scourge&gt; [player]
  * /faf surge [query|start|stop]
+ * /faf config reset &lt;config&gt;
  * /faf info | reload | balance [check] | debug [evaluate|webhook|hardship]
  * </pre>
  */
@@ -97,6 +99,12 @@ final class FabricCommandRegistrar {
 
         root.then(FabricCompat.require(literal("info", runtime, "info"), level(runtime, "info")));
         root.then(FabricCompat.require(literal("reload", runtime, "reload"), level(runtime, "reload")));
+        root.then(FabricCompat.require(literal("config", runtime, "config"), level(runtime, "reload"))
+                .then(literal("reset", runtime, "config", "reset")
+                        // To the end of the line, because a path has characters that a word cannot have.
+                        .then(Commands.argument("config", FabricCompat.lineArgument())
+                                .suggests(FabricCompat.suggestions(ctx -> ConfigFolder.names()))
+                                .executes(ctx -> run(runtime, ctx.getSource(), "config", "reset", FabricCompat.getWord(ctx, "config"))))));
         root.then(FabricCompat.require(literal("balance", runtime, "balance"), level(runtime, "debug"))
                 .then(literal("check", runtime, "balance", "check")));
         root.then(FabricCompat.require(literal("debug", runtime, "debug"), level(runtime, "debug"))

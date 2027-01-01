@@ -5,9 +5,9 @@ name: "&5The Hollow"
 mob: "minecraft:enderman"
 color: purple
 weight: 1
-health: 100
-damage: 9
-ranged-damage: 9               # with projectiles
+health: 240
+damage: 11
+ranged-damage: 11              # with projectiles
 speed: 1                       # multiplier
 knockback-resistance: 0.5      # 0: none, 1: cannot be knocked back
 scale: 1                       # size
@@ -19,8 +19,20 @@ abilities:
   # Level II, because Famine III and Blight already weaken everyone with level I.
   on_hit_effect: { effect: "minecraft:weakness", level: 2, duration: 4s }
   blink_strike: { cooldown: 10s, warning: 0.75s, range: 16 }
-  swap_places: { below-health: 50%, warning: 0.5s, range: 24 }
-phases: []                     # { below, message, abilities }: more abilities as its health falls
+phases:
+  - below: 60%
+    message: "{prefix}{scourge} &7is where you were."
+    abilities:
+      blink_strike: { cooldown: 7s, warning: 0.75s, range: 20 }
+      swap_places: { below-health: 60%, warning: 0.5s, range: 24 }
+      curse: { effect: "minecraft:darkness", level: 1, duration: 6s, cooldown: 20s, warning: 1.5s, range: 14 }
+  - below: 30%
+    message: "{prefix}{scourge} &7is not alone in there."
+    abilities:
+      blink_strike: { cooldown: 5s, warning: 0.75s, range: 24 }
+      swap_places: { below-health: 30%, warning: 0.5s, range: 24 }
+      decoys: { count: 2, swap-every: 10s, cooldown: 25s }
+      curse: { effect: "minecraft:darkness", level: 1, duration: 6s, cooldown: 16s, warning: 1.5s, range: 14 }
 
 weapon-chance: 50%
 weapons:

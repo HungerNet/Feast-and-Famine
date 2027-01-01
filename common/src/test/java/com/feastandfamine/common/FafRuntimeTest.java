@@ -68,6 +68,7 @@ class FafRuntimeTest {
 
         @Override public WorldEffects<?> effects(WorldEngine engine) {
             return new WorldEffects<Player>(engine) {
+                @Override protected UUID id(Player p) { return p.id(); }
                 @Override protected Collection<Player> onlinePlayers() { return online; }
                 @Override protected void apply(Player p, float drain, List<Effects.PotionEffect> effects, int ticks) {
                     applied.add(p.name() + " " + drain + " " + effects.size() + " " + ticks);
@@ -107,7 +108,7 @@ class FafRuntimeTest {
     @AfterEach
     void stop() {
         if (runtime != null) runtime.stop();
-        assertEquals(1f, GameplayModifiers.exhaustion(1f), "a stopped server leaves no modifiers behind");
+        assertEquals(1f, GameplayModifiers.exhaustion(null, 1f), "a stopped server leaves no modifiers behind");
     }
 
     @Test
@@ -125,7 +126,7 @@ class FafRuntimeTest {
         assertTrue(bar.title().contains("Famine I"), bar.title());
 
         ticks(1);
-        assertEquals(2f, GameplayModifiers.exhaustion(1f));
+        assertEquals(2f, GameplayModifiers.exhaustion(null, 1f));
         assertEquals(0f, GameplayModifiers.regeneration(1f));
         assertEquals(0f, GameplayModifiers.regenerationCost(6f), "healing that is off costs no hunger");
         assertEquals(List.of("Steve 0.5 1 160", "Alex 0.5 1 160"), applied, "6 per minute, every 5 seconds, unscaled");

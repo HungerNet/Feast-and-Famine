@@ -3,6 +3,7 @@ package com.feastandfamine.common.command;
 import com.feastandfamine.common.balance.WorldForecast;
 import com.feastandfamine.common.config.Balancing;
 import com.feastandfamine.common.config.ConfigException;
+import com.feastandfamine.common.config.ConfigFolder;
 import com.feastandfamine.common.config.ConfigLoader;
 import com.feastandfamine.common.config.Effects;
 import com.feastandfamine.common.config.FafConfig;
@@ -22,6 +23,8 @@ import com.feastandfamine.common.player.PlayerSettings;
 import com.feastandfamine.common.state.WorldState;
 import com.feastandfamine.common.webhook.WebhookPublisher;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -61,6 +64,7 @@ public final class FafCommandHandler {
             new Usage("/faf scourge weapon <weapon> [player]", "scourge", "give a Scourge's weapon"),
             new Usage("/faf surge [query|start|stop]", "surge", "the Blight Surge"),
             new Usage("/faf reload", "reload", "reload the configuration folder"),
+            new Usage("/faf config reset <config>", "reload", "give one configuration file its default again"),
             new Usage("/faf balance [check]", "debug", "what the balancing adds up to; check: the files on disk"),
             new Usage("/faf debug [evaluate|webhook|hardship]", "debug", "internals; evaluate now; test webhook; hardship"));
 
@@ -96,6 +100,9 @@ public final class FafCommandHandler {
                 }
                 case "surge" -> {
                     if (permitted(ctx, sender, "surge", "Blight Surge", out)) surge(ctx, sender, args, out);
+                }
+                case "config" -> {
+                    if (permitted(ctx, sender, "reload", "Config", out)) config(ctx, sender, args, out);
                 }
                 case "reload" -> {
                     if (permitted(ctx, sender, "reload", "Reload", out)) reload(ctx, out);
@@ -154,6 +161,7 @@ public final class FafCommandHandler {
                     if (allowed(ctx.engine(), sender, node)) options.add(node);
                 }
                 if (allowed(ctx.engine(), sender, "debug")) options.add("balance");
+                if (allowed(ctx.engine(), sender, "reload")) options.add("config");
             }
             case 2 -> {
                 if (sub.equals("state")) {
@@ -172,6 +180,8 @@ public final class FafCommandHandler {
                     options.addAll(SURGE_COMMANDS);
                 } else if (sub.equals("balance") && allowed(ctx.engine(), sender, "debug")) {
                     options.add("check");
+                } else if (sub.equals("config") && allowed(ctx.engine(), sender, "reload")) {
+                    options.add("reset");
                 }
             }
             case 3 -> {
@@ -179,6 +189,7 @@ public final class FafCommandHandler {
                 else if (sub.equals("state") && second.equals("next") && next) options.addAll(List.of("query", "set", "roll", "clear"));
                 else if (sub.equals("settings") && allowed(ctx.engine(), sender, "settings")) options.addAll(List.of("true", "false"));
                 else if (sub.equals("scourge") && allowed(ctx.engine(), sender, "scourge")) options.addAll(championIds(ctx, second));
+                else if (sub.equals("config") && second.equals("reset") && allowed(ctx.engine(), sender, "reload")) options.addAll(ConfigFolder.names());
             }
             case 4 -> {
                 if (sub.equals("state") && second.equals("set") && set) options.addAll(tierIds(args[2]));
@@ -463,6 +474,34 @@ public final class FafCommandHandler {
             out.add(FafMessage.detail("Effects", String.join(", ", potions)));
         }
         if (ctx.hardship() != null && !ctx.hardship().danger().isEmpty()) out.add(FafMessage.detail("Expect", ctx.hardship().danger()));
+    }
+
+    private static void config(Context ctx, CommandSender sender, String[] args, List<FafMessage> out) {
+        if (args.length != 3 || !lower(args[1]).equals("reset")) {
+            usage(ctx, sender, out, "/faf config");
+            out.add(FafMessage.info("Files: " + String.join(", ", ConfigFolder.names())));
+            return;
+        }
+        Path dir = ctx.engine().configDir();
+        String file = ConfigFolder.find(args[2]);
+        if (file == null) {
+            out.add(FafMessage.error(ConfigFolder.own(dir, args[2]) ? args[2] + " is a Scourge of your own, so it has no default"
+                    : "Unknown file: " + args[2] + ". One of: " + String.join(", ", ConfigFolder.names())));
+            return;
+        }
+        String kept;
+        try {
+            kept = ConfigFolder.reset(dir, file);
+        } catch (IOException e) {
+            out.add(FafMessage.error("Could not reset " + file + ": " + e.getMessage()));
+            return;
+        }
+        if (kept == null) {
+            out.add(FafMessage.info(file + " has its default already"));
+            return;
+        }
+        out.add(FafMessage.success(file + " has its default again" + (kept.isEmpty() ? "" : ". Yours is in " + kept)));
+        reload(ctx, out);
     }
 
     private static void reload(Context ctx, List<FafMessage> out) {

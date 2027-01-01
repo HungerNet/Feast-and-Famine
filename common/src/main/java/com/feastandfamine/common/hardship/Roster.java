@@ -42,8 +42,8 @@ public final class Roster {
     }
 
     /** It is in the world now. On the mob's thread. */
-    ChampionBrain champion(MobBody body, Champion champion, boolean summoned, long visit) {
-        ChampionBrain brain = new ChampionBrain(champion, body, summoned, visit, random.get(), events);
+    ChampionBrain champion(MobBody body, Champion champion, Set<String> tags) {
+        ChampionBrain brain = new ChampionBrain(champion, body, tags, random.get(), events);
         champions.put(body.id(), brain);
         body.every(ChampionBrain.THINK_TICKS, brain::think);
         return brain;
@@ -107,7 +107,7 @@ public final class Roster {
         // Who fought it before is forgotten, so the fight starts over.
         body.heal(body.maxHealth());
         if (champion.totems() > 0) body.giveTotem();
-        champion(body, champion, summoned, visit);
+        champion(body, champion, tags);
     }
 
     /** Drops what is gone. Engine thread, once a second. */

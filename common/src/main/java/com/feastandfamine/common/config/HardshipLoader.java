@@ -114,7 +114,7 @@ final class HardshipLoader {
     // --- hardship.yaml -------------------------------------------------------------------------
 
     private static Hardship hardship(YamlNode root, List<String> w) {
-        ConfigLoader.unknownKeys(root, Set.of("enabled", "worlds", "states", "scourge", "night", "surge", "limits"), w);
+        ConfigLoader.unknownKeys(root, Set.of("enabled", "worlds", "states", "scourge", "hunt", "night", "surge", "limits"), w);
         Map<WorldState, Rates> states = new EnumMap<>(WorldState.class);
         YamlNode statesNode = root.child("states");
         for (WorldState s : hardshipStates(statesNode)) {
@@ -125,17 +125,53 @@ final class HardshipLoader {
         YamlNode l = root.child("limits");
         ConfigLoader.unknownKeys(l, Set.of("blighted-per-player", "blighted"), w);
         Set<String> worlds = root.has("worlds") ? ids(root, "worlds") : Set.of("minecraft:overworld");
-        return new Hardship(root.bool("enabled", true), worlds, states, championPlan(root.child("scourge"), w),
+        ChampionPlan champion = championPlan(root.child("scourge"), w);
+        return new Hardship(root.bool("enabled", true), worlds, states, champion, hunt(root, champion.chance() > 0, w),
                 night(root.child("night"), w), surge(root.child("surge"), w),
                 new Limits(l.integer("blighted-per-player", 10, 0, 1_000), l.integer("blighted", 60, 0, 10_000)));
     }
 
+    /**
+     * A section that older files do not have: what it leaves out is as in the file that comes with the mod,
+     * so that the two cannot differ.
+     */
+    private static YamlNode section(YamlNode root, String file, String key) {
+        Map<Object, Object> all = new LinkedHashMap<>();
+        if (shipped(file).get(key) instanceof Map<?, ?> m) all.putAll(m);
+        all.putAll(root.child(key).raw());
+        return root.nested(all, key);
+    }
+
+    private static Map<?, ?> shipped(String file) {
+        return SHIPPED.computeIfAbsent(file, f -> {
+            try {
+                return (Map<?, ?>) new org.yaml.snakeyaml.Yaml().load(ConfigFolder.shipped(f));
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+    }
+
+    private static final Map<String, Map<?, ?>> SHIPPED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** @param wanted whether a Blight brings champions at all: who turned that off did not ask for a hunt either */
+    private static HardshipConfig.Hunt hunt(YamlNode root, boolean wanted, List<String> w) {
+        YamlNode n = section(root, HARDSHIP, "hunt"), b = n.child("bossbar");
+        ConfigLoader.unknownKeys(n, Set.of("enabled", "max-scourges", "kills", "kills-per-player", "stronger", "weapon-chance", "more-loot", "bossbar", "start"), w);
+        ConfigLoader.unknownKeys(b, Set.of("text", "color"), w);
+        return new HardshipConfig.Hunt(root.child("hunt").has("enabled") ? n.bool("enabled", true) : wanted, n.integer("max-scourges", 3, 1, 100),
+                n.integer("kills", 12, 1, 100_000), n.integer("kills-per-player", 6, 0, 10_000), share(n, "stronger", 0.25),
+                share(n, "weapon-chance", 0.5), n.integer("more-loot", 2, 0, 64), b.string("text", ""), b.choice("color", "red", ConfigLoader.BOSSBAR_COLORS),
+                message(n, "start"));
+    }
+
     private static ChampionPlan championPlan(YamlNode n, List<String> w) {
-        ConfigLoader.unknownKeys(n, Set.of("enabled", "chance", "appears-after", "warning", "ready"), w);
+        ConfigLoader.unknownKeys(n, Set.of("enabled", "chance", "appears-after", "warning", "health-per-player", "ready"), w);
         if (n.raw().isEmpty()) return ChampionPlan.OFF;
         Timing after = n.timing("appears-after", 0);
         if (after == null) after = ChampionPlan.OFF.after();
-        return new ChampionPlan(n.bool("enabled", true), share(n, "chance", 0.75), after, n.duration("warning", 120), message(n, "ready"));
+        return new ChampionPlan(n.bool("enabled", true), share(n, "chance", 0.75), after, n.duration("warning", 120), share(n, "health-per-player", 0.7),
+                message(n, "ready"));
     }
 
     private static Night night(YamlNode n, List<String> w) {
@@ -164,7 +200,7 @@ final class HardshipLoader {
     // --- blighted.yaml -------------------------------------------------------------------------
 
     private static Blighted blighted(YamlNode root, List<String> w) {
-        ConfigLoader.unknownKeys(root, Set.of("enabled", "name", "scale", "particles", "follow-range", "bonus-loot", "strength", "traits", "mobs"), w);
+        ConfigLoader.unknownKeys(root, Set.of("enabled", "name", "scale", "particles", "follow-range", "bonus-loot", "strength", "traits", "spoils", "special-food", "mobs"), w);
         YamlNode s = root.child("strength");
         ConfigLoader.unknownKeys(s, Set.of("health", "damage", "speed"), w);
         BlightedMob base = new BlightedMob(s.decimal("health", 2, 0.1, 100), s.decimal("damage", 1.4, 0, 100),
@@ -179,7 +215,22 @@ final class HardshipLoader {
                     n.decimal("speed", base.speed(), 0.1, 5), traits(n, base.traits())));
         }
         return new Blighted(root.bool("enabled", true), root.string("name", "&4Blighted {mob}"), root.decimal("scale", 1.1, 0.1, 5),
-                root.bool("particles", true), root.decimal("follow-range", 64, 1, 128), root.decimal("bonus-loot", 4, 0, 1_000), Collections.unmodifiableMap(mobs));
+                root.bool("particles", true), root.decimal("follow-range", 64, 1, 128), root.decimal("bonus-loot", 4, 0, 1_000),
+                spoils(root, w), specialFood(root, w), Collections.unmodifiableMap(mobs));
+    }
+
+    private static HardshipConfig.Spoils spoils(YamlNode root, List<String> w) {
+        YamlNode n = section(root, BLIGHTED, "spoils");
+        ConfigLoader.unknownKeys(n, Set.of("enabled", "states", "food", "saturation", "relief", "relief-at-most", "message"), w);
+        return new HardshipConfig.Spoils(n.bool("enabled", true), states(n, "states", Set.of(WorldState.BLIGHT)), n.integer("food", 2, 0, 20),
+                n.decimal("saturation", 2, 0, 20), n.duration("relief", 60), n.duration("relief-at-most", 300), message(n, "message"));
+    }
+
+    private static HardshipConfig.SpecialFood specialFood(YamlNode root, List<String> w) {
+        YamlNode n = section(root, BLIGHTED, "special-food");
+        ConfigLoader.unknownKeys(n, Set.of("enabled", "chance", "surge-multiplier", "relief", "item"), w);
+        return new HardshipConfig.SpecialFood(n.bool("enabled", true), share(n, "chance", 0.12), n.decimal("surge-multiplier", 2, 0, 100),
+                n.duration("relief", 180), item(n.child("item"), w, Set.of(), HardshipConfig.SpecialFood.MARKER));
     }
 
     private static List<Trait> traits(YamlNode node, List<Trait> fallback) {
@@ -334,14 +385,14 @@ final class HardshipLoader {
     // --- bounties.yaml -------------------------------------------------------------------------
 
     private static Bounties bounties(YamlNode root, List<String> w, Set<String> champions) {
-        ConfigLoader.unknownKeys(root, Set.of("enabled", "completed", "bounties"), w);
+        ConfigLoader.unknownKeys(root, Set.of("enabled", "completed", "rotation", "drawn", "bounties"), w);
         Map<String, Bounty> out = new LinkedHashMap<>();
         YamlNode list = root.child("bounties");
         for (Object key : list.raw().keySet()) {
             String id = String.valueOf(key);
             YamlNode n = list.child(id);
             if (!CHAMPION_ID.matcher(id).matches()) list.problem(id, "may only use lowercase letters, digits and _");
-            ConfigLoader.unknownKeys(n, Set.of("enabled", "name", "description", "objective", "count", "scourge", "states", "rewards"), w);
+            ConfigLoader.unknownKeys(n, Set.of("enabled", "name", "description", "objective", "rotates", "deathless", "count", "scourge", "order", "states", "rewards"), w);
             if (!n.bool("enabled", true)) continue;
             Objective objective = null;
             if (n.has("objective")) objective = parse(Objective.class, n.string("objective", ""));
@@ -355,10 +406,12 @@ final class HardshipLoader {
             }
             List<ItemSpec> rewards = new ArrayList<>();
             for (YamlNode r : n.mappings("rewards")) rewards.add(item(r, w, Set.of(), ""));
-            out.put(id, new Bounty(id, n.string("name", id), n.string("description", ""), objective, n.integer("count", 1, 1, 100_000),
-                    champion, states(n, "states", new LinkedHashSet<>(STATES)), List.copyOf(rewards)));
+            out.put(id, new Bounty(id, n.string("name", id), n.string("description", ""), objective, n.bool("rotates", false), n.bool("deathless", false),
+                    n.integer("count", 1, 1, 100_000), champion, n.integer("order", 0, 0, 100), states(n, "states", new LinkedHashSet<>(STATES)), List.copyOf(rewards)));
         }
-        return new Bounties(root.bool("enabled", true), Collections.unmodifiableMap(out), message(root, "completed"));
+        YamlNode drawn = root.has("drawn") ? root : new YamlNode(shipped(BOUNTIES), "", new ArrayList<>());
+        return new Bounties(root.bool("enabled", true), root.integer("rotation", 3, 0, 1_000), Collections.unmodifiableMap(out), message(root, "completed"),
+                message(drawn, "drawn"));
     }
 
     // --- shared --------------------------------------------------------------------------------
